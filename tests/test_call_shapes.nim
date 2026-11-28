@@ -3,7 +3,8 @@ import std/unittest
 
 # Answers for call shapes that a change to how functions are entered must keep:
 # recursion, nested calls of zero to three arguments, typed parameters, errors
-# raised in a callee, tail calls, names resolved through module bindings,
+# raised in a callee, a fexpr that reads its non-leaf caller's locals through
+# caller_env (the case a scope-register change breaks first), tail calls, names resolved through module bindings,
 # rebinding, closures in the caller. Each expected value is what main prints;
 # the cases are not about speed. Written ahead of the non-leaf scopeless call
 # work (tmp/performance-claude.md item 6), which runs bodies with their defining
@@ -34,6 +35,12 @@ const cases = [
      "12"),
     ("returns_value_kinds", "(fn s [x] \"s\") (fn l [x] [x x]) (fn m [x] {^k x}) (fn top [n] [(s n) (l n) (m n)]) (top 3)",
      "[\"s\" [3 3] {^k 3}]"),
+    ("fexpr_reads_caller_local",
+     "(fn run_it! [form] (eval form ^in caller_env)) (fn top [n] (let k (+ n 1)) (run_it! (+ k 10))) [(top 1) (top 5)]",
+     "[12 16]"),
+    ("fexpr_through_a_second_call",
+     "(fn run_it! [form] (eval form ^in caller_env)) (fn viaCallee [n] (let m (* n 2)) (run_it! m)) (viaCallee 4)",
+     "8"),
     ("rebinding", "(fn a [x] (+ x 1)) (fn b [x] (+ x 100)) (var cur a) (fn top [n] (cur n)) [(top 1) (do (set cur b) (top 1))]",
      "[2 101]"),
 ]
