@@ -21017,13 +21017,25 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
        else: frames.len == 0 or not scope.scopeHasOtherOwners or
          not tailTransferStrandsCycle(scope, calleeScope))
 
+  template scopelessTailWouldKeepFrame(target: FunctionProto, tailMarked,
+                                       mayCapture: bool): bool =
+    ## A tail call from a frame that owns its scope cannot replace it while its
+    ## arguments stay on the operand stack and might hold that scope, which is
+    ## how a scopeless callee takes them; the classic callee binds them and can.
+    ## A callee that runs on its defining scope (`scopelessInDefining`) may
+    ## recurse, so it takes the classic entry here and the call still elides
+    ## its frame. A leaf callee ends, and a borrowing caller owns nothing to
+    ## strand, so both keep the scopeless entry.
+    tailMarked and mayCapture and target.scopelessInDefining and
+      not chunk.borrowsScope
+
   template canReplaceBorrowedTailCall(): bool =
     ## The frame of a body that runs on its callee's defining scope
     ## (`chunk.borrowsScope`) owns no scope and keeps its arguments and locals
     ## on the operand stack. Replacing it drops those cells, and no scope can
-    ## be stranded or captured by that. What the classic test says about
     ## operands, captured scopes and abandoned cycles concerns an owned
-    ## activation scope; the rest is the same.
+    ## activation scope, so a map or list argument that might hold a scope
+    ## does not stop the transfer either; the rest is the same.
     (ownershipLeases.len == 0 or ownershipLeases[^1].depth < frames.len) and
       curInitializationLease == nil and
       curFrameKind == fkNormal and returnDepth == frames.len and
@@ -21238,7 +21250,6 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
         # borrowed the caller's scope (a leaf body) would return into a frame
         # whose scope differs and retire the shared one.
         if (nextChunk.borrowsScope or nextScope != scope) and
-            (not keepOperands or not boundValuesMayCapture) and
             canReplaceBorrowedTailCall():
           var tailBase = operandBase
           if keepOperands:
@@ -22843,6 +22854,8 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                   spush native.value
                   continue
               if proto.scopelessChunk != nil and argCount == proto.params.len and
+                  not scopelessTailWouldKeepFrame(proto, inst[].tail,
+                                                  callValuesMayCapture) and
                   proto.canBypassCallBudget(calleeScope, scope) and
                   proto.scopelessFieldReadsOk(calleeScope, scope) and
                   (not proto.scopelessNeedsIntArgs or
@@ -23451,6 +23464,8 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                   continue
               if namedCount == 0 and proto.scopelessChunk != nil and
                   argCount == proto.params.len and
+                  not scopelessTailWouldKeepFrame(proto, inst[].tail,
+                                                  callValuesMayCapture) and
                   proto.canBypassCallBudget(calleeScope, scope) and
                   proto.scopelessFieldReadsOk(calleeScope, scope) and
                   (not proto.scopelessNeedsIntArgs or

@@ -304,6 +304,28 @@ suite "VM — scope ownership and reuse":
     check missing.strVal == "unchanged"
 
 suite "VM — proper tail calls":
+  test "tail chains whose arguments are maps or lists keep physical frames flat":
+    # Both functions run on their defining scope, so each call could keep its
+    # argument on the operand stack; a map or list that might hold a scope must
+    # not make the transfer give up its frame.
+    for source in [
+        "(fn a [box] (if (== box/n 0) 0 else (b {^n (- box/n 1)}))) " &
+        "(fn b [box] (a box)) (a {^n 10000})",
+        "(fn a [xs] (if (== xs/0 0) 0 else (b [(- xs/0 1)]))) " &
+        "(fn b [xs] (a xs)) (a [10000])",
+        # A frame that owns its scope (a function literal keeps it classic)
+        # calling one that does not.
+        "(fn a [box] (let hold (fn [] 0)) " &
+        "  (if (== box/n 0) 0 else (b {^n (- box/n 1)}))) " &
+        "(fn b [box] (a box)) (a {^n 10000})"]:
+      beginTailCallStats()
+      let value = runStr(source)
+      let stats = finishTailCallStats()
+      check value == newInt(0)
+      check stats.transfers >= 9_000
+      check stats.fallbacks == 0
+      check stats.maxPhysicalFrames <= 2
+
   test "mutual and higher-order tail chains keep physical frames flat":
     beginTailCallStats()
     let mutual = runStr(
@@ -805,6 +827,32 @@ suite "compiler — GIR emission":
     for inst in loopFn.chunk.matches[0].elseBody.instructions:
       sawTailCall = sawTailCall or inst.tail
     check sawTailCall
+
+  test "GIR restoration takes the scope-ownership flag from the validated alternate only":
+    let chunk = compileSource(
+      "(fn f [x] (+ x 1)) (fn top [n] (+ (f n) 1)) (top 1)")
+    let artifact = ExecutableGir(entryIdentity: "test/borrows",
+      modules: @[CompiledModule(identity: "test/borrows", chunk: chunk,
+        macroExports: initTable[string, MacroDef](), syntaxFnExports: @[],
+        compileInterface: CompileNamespaceInterface(
+          entries: initTable[string, CompileInterfaceEntry]()))])
+    let payload = encodeExecutableGir(artifact)
+    # The writer never emits the flag set; a hostile payload that does must not
+    # make an ordinary body (or a leaf alternate) run as one that owns no scope.
+    check "\"borrowsScope\":false" in payload
+    let forged = payload.replace("\"borrowsScope\":false", "\"borrowsScope\":true")
+    let decoded = decodeExecutableGir(forged).modules[0].chunk
+    check not decoded.borrowsScope
+    for fn in decoded.functions:
+      check not fn.chunk.borrowsScope
+      if fn.scopelessChunk != nil:
+        check fn.scopelessChunk.borrowsScope == fn.scopelessInDefining
+    let top = decoded.functions[1]
+    check top.scopelessChunk != nil
+    check top.scopelessInDefining
+    check top.scopelessChunk.borrowsScope
+    check not decoded.functions[0].scopelessChunk.borrowsScope
+    check run(decoded, newGlobalScope()).print() == "3"
 
   test "GIR retains standalone and inline impl source locations":
     let chunk = compileSource(
