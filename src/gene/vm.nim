@@ -19551,7 +19551,8 @@ proc fastLoopForScope(loopChunk: Chunk, scope: Scope, stack: var seq[Value],
           break
         var inlineOk = proto.nativeOp == ncoNone and
           proto.scopelessChunk != nil and argc == proto.params.len and
-          not proto.scopelessReadsFields and scanInlineLeaf(proto)
+          not proto.scopelessReadsFields and not proto.scopelessInDefining and
+          scanInlineLeaf(proto)
         if inlineOk and proto.scopelessNeedsIntArgs:
           # Typed parameters: the same kind sweep runLoop makes, stricter, so
           # anything it would send to the classic convention goes there.
@@ -20379,7 +20380,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
         releaseOwnershipLeases(ownershipLeases, frames.len)
     if unlikely(not recycleScope) and frames.len > 0 and not target and
         curFrameKind in {fkNormal, fkForBody} and frames[^1].scope != scope and
-        scope.scopeHasOtherOwners:
+        not chunk.borrowsScope and scope.scopeHasOtherOwners:
       retireReturnedCallScope(scope)
 
   proc scopeChainContains(start, target: Scope): bool {.inline.} =
@@ -20540,7 +20541,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
       releaseOwnershipLeases(ownershipLeases, depth)
     releaseFrameCallScope(f)
     if owned and not f.recycleScope and f.kind in {fkNormal, fkForBody} and
-        f.scope.scopeHasOtherOwners:
+        not f.chunk.borrowsScope and f.scope.scopeHasOtherOwners:
       retireReturnedCallScope(f.scope)
     f.scope = nil
 
@@ -20675,7 +20676,8 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
     # same-scope recursive call returns into a frame that still owns its scope.
     # `retValue` holds its own count, so a returned binding stays owned.
     if unlikely(not recycleScope) and curFrameKind == fkNormal and
-        frames.len > 0 and frames[^1].scope != scope:
+        frames.len > 0 and frames[^1].scope != scope and
+        not chunk.borrowsScope:
       finishUnpooledReturn(scope, retValue)
     releaseCurrentCallScope()
     if curFrameKind == fkNormal:
@@ -20811,7 +20813,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
     discardFrameLoops()
     trimTailTraceFrames(frames.len)
     if unlikely(not recycleScope) and frames.len > 0 and
-        frames[^1].scope != scope:
+        frames[^1].scope != scope and not chunk.borrowsScope:
       finishUnpooledReturn(scope)
     releaseCurrentCallScope()
     if frames.len == 0:
@@ -21015,6 +21017,24 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
        else: frames.len == 0 or not scope.scopeHasOtherOwners or
          not tailTransferStrandsCycle(scope, calleeScope))
 
+  template canReplaceBorrowedTailCall(): bool =
+    ## The frame of a body that runs on its callee's defining scope
+    ## (`chunk.borrowsScope`) owns no scope and keeps its arguments and locals
+    ## on the operand stack. Replacing it drops those cells, and no scope can
+    ## be stranded or captured by that. What the classic test says about
+    ## operands, captured scopes and abandoned cycles concerns an owned
+    ## activation scope; the rest is the same.
+    (ownershipLeases.len == 0 or ownershipLeases[^1].depth < frames.len) and
+      curInitializationLease == nil and
+      curFrameKind == fkNormal and returnDepth == frames.len and
+      not validateImplRequirements and
+      returnType.kind == vkNil and returnLabel.len == 0 and
+      not curChecksErrors and
+      curEnsureBody == nil and curForItems.len == 0 and
+      curForStream.kind != vkStream and curOwnedScope == nil and
+      curPendingError == nil and
+      curPendingCancel == nil and curPendingReturn == nil
+
   template canCollapseTailExpressionFrames(calleeScope: Scope,
                                             operandBase: int,
                                             boundValuesMayCapture: bool): bool =
@@ -21105,7 +21125,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
           inc tailTraceSummaries[traceDepth].omitted
     # The replaced frame is this scope's return: check it for a closure cycle.
     if unlikely(not recycleScope) and frames.len > 0 and
-        scope.scopeHasOtherOwners:
+        not chunk.borrowsScope and scope.scopeHasOtherOwners:
       retireAbandonedCallScope(scope, nextScope)
     releaseCurrentCallScope()
     chunk = nextChunk
@@ -21213,15 +21233,35 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                                           boundValuesMayCapture):
         collapseTailExpressionFrames(nextScope, operandBase, keepOperands,
                                      boundValuesMayCapture)
-      let replaceCurrent = scope.strictErrorLease == nil and
-          (not keepOperands or not boundValuesMayCapture) and
-          canReplaceCurrentTailCall(nextScope, true, operandBase,
-                                    boundValuesMayCapture)
-      if replaceCurrent:
-        enterTailCallFrame(nextChunk, nextScope, nextRecycleScope,
-          nextValidateImpls, nextReturnType, nextReturnLabel,
-          nextChecksErrors, nextErrorTypes, nextFnName, operandBase,
-          keepOperands)
+      if chunk.borrowsScope:
+        # The callee must own its scope or borrow one itself: a frame that
+        # borrowed the caller's scope (a leaf body) would return into a frame
+        # whose scope differs and retire the shared one.
+        if (nextChunk.borrowsScope or nextScope != scope) and
+            (not keepOperands or not boundValuesMayCapture) and
+            canReplaceBorrowedTailCall():
+          var tailBase = operandBase
+          if keepOperands:
+            # The new arguments take the place of the cells that go.
+            let argCount = sp - operandBase
+            for i in 0 ..< argCount:
+              stack[curStackBase + i] = stack[operandBase + i]
+            strunc(curStackBase + argCount)
+            tailBase = curStackBase
+          enterTailCallFrame(nextChunk, nextScope, nextRecycleScope,
+            nextValidateImpls, nextReturnType, nextReturnLabel,
+            nextChecksErrors, nextErrorTypes, nextFnName, tailBase,
+            keepOperands)
+      else:
+        let replaceCurrent = scope.strictErrorLease == nil and
+            (not keepOperands or not boundValuesMayCapture) and
+            canReplaceCurrentTailCall(nextScope, true, operandBase,
+                                      boundValuesMayCapture)
+        if replaceCurrent:
+          enterTailCallFrame(nextChunk, nextScope, nextRecycleScope,
+            nextValidateImpls, nextReturnType, nextReturnLabel,
+            nextChecksErrors, nextErrorTypes, nextFnName, operandBase,
+            keepOperands)
       # The reason is only read by the statistics and the fallback report;
       # working it out walks every bound value's graph.
       if collectTailCallStats or reportTailFallbacks:
@@ -22641,8 +22681,9 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                   proto.canBypassCallBudget(calleeScope, scope) and
                   proto.scopelessFieldReadsOk(calleeScope, scope):
                 # Scopeless 0-arg call (see the direct-call site).
-                let callerScope = scope
-                enterBytecodeCall(proto.scopelessChunk, callerScope, false,
+                let frameScope =
+                  if proto.scopelessInDefining: calleeScope else: scope
+                enterBytecodeCall(proto.scopelessChunk, frameScope, false,
                   false, NIL, "", false, @[], callee.fnName,
                   sp, inst[].tail,
                   boundValuesMayCapture = false)
@@ -22819,8 +22860,9 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                 # native-fast fallbacks (scope.application). No scope is
                 # acquired, bound, or released; the normal return truncation
                 # to curStackBase discards the args.
-                let callerScope = scope
-                enterBytecodeCall(proto.scopelessChunk, callerScope, false,
+                let frameScope =
+                  if proto.scopelessInDefining: calleeScope else: scope
+                enterBytecodeCall(proto.scopelessChunk, frameScope, false,
                   false, NIL, "", false, @[], callee.fnName,
                   argsStart, inst[].tail,
                   keepOperands = true,
@@ -23422,8 +23464,9 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                 for i in calleeIndex ..< sp - 1:
                   stack[i] = stack[i + 1]
                 strunc(sp - 1)
-                let callerScope = scope
-                enterBytecodeCall(proto.scopelessChunk, callerScope, false,
+                let frameScope =
+                  if proto.scopelessInDefining: calleeScope else: scope
+                enterBytecodeCall(proto.scopelessChunk, frameScope, false,
                   false, NIL, "", false, @[], callee.fnName,
                   calleeIndex, inst[].tail,
                   keepOperands = true,

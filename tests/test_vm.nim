@@ -523,6 +523,9 @@ suite "VM — proper tail calls":
     for inst in operandChunk.functions[1].chunk.instructions.mitems:
       if inst.name == "target":
         inst.tail = true
+    # The damage is to the classic body; the derived scopeless one is intact
+    # and would run instead, so leave only the damaged body to run.
+    operandChunk.functions[1].scopelessChunk = nil
     beginTailCallStats()
     let operandValue = run(operandChunk, newGlobalScope())
     let operandStats = finishTailCallStats()
@@ -532,6 +535,7 @@ suite "VM — proper tail calls":
     let validationChunk = compileSource(
       "(fn target [] 1) (fn caller [] (target)) (caller)")
     validationChunk.functions[1].frameNeedsImplValidation = true
+    validationChunk.functions[1].scopelessChunk = nil
     beginTailCallStats()
     let validationValue = run(validationChunk, newGlobalScope())
     let validationStats = finishTailCallStats()

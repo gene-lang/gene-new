@@ -457,6 +457,10 @@ type
     scopelessReadsFields*: bool  # scopelessChunk reads a one-key field; VM
                                  # sites enter it only while no module
                                  # reference is pending on either side
+    scopelessInDefining*: bool   # scopelessChunk reads or calls through its
+                                 # scope register, which VM sites then set to
+                                 # the callee's defining scope instead of the
+                                 # caller's (see deriveScopelessChunk)
 
   ImportSelection* = object
     name*: string         # slash-separated path to the source export
@@ -925,6 +929,10 @@ type
     localNames*: seq[string]
     privateLocalSlots*: seq[int] # storage for confined inline macro-result locals
     mirrorSlots*: bool
+    borrowsScope*: bool # a scopeless body whose frame runs on its callee's
+                        # defining scope (FunctionProto.scopelessInDefining):
+                        # the frame owns no scope, so none of its exits may
+                        # retire one. Derived, never serialized.
     immutableBindings*: seq[string]
     moduleRefNames*: seq[string] # predeclared before source-unit execution
     exportExcludedNames*: seq[string] # ^private declarations and non-reexported imports
@@ -3876,7 +3884,7 @@ GENE_AOT_INLINE GeneStatus gene_aot_report_error(GeneContext *ctx, GeneNativeErr
   lines.add "/* Gene generated module end. */"
   lines.join("\n")
 
-const scopelessOps = {
+const scopelessOps* = {
   opNoop, opPushConst, opPop, opNot,
   opLoadLocal, opLoadLocalFast,
   opJump, opJumpIfFalse, opJumpIfFalseOrPop, opJumpIfTrueOrPop,
@@ -3900,8 +3908,25 @@ const scopelessOps = {
   opSetPath,
   opExplicitReturn, opReturn, opReturnBareInt}
 
-const scopelessJumpOps = {opJump, opJumpIfFalse, opJumpIfFalseOrPop,
+const scopelessJumpOps* = {opJump, opJumpIfFalse, opJumpIfFalseOrPop,
   opJumpIfTrueOrPop, opJumpIfPresentOrPop, opJumpIfAbsent}
+
+const scopelessDerivedOps* =
+  scopelessOps - {opLoadLocal, opLoadLocalFast} +
+    {opLoadArg, opStoreArg, opApplySelectorTop}
+  ## What a derived scopeless chunk can hold when it runs on the caller's scope.
+
+const definingDerivedOps* = {opLoadOuterLocal, opCallLocal0, opCallLocal1,
+  opCallOuterLocal0, opCallOuterLocal1}
+  ## What deriving rewrites `definingScopeOps` into, for a chunk that runs on its
+  ## callee's defining scope in addition to `scopelessDerivedOps`.
+
+const definingScopeOps* = {opLoadOuterLocal, opCallParentLocal0,
+  opCallParentLocal1, opCallOuterLocal0, opCallOuterLocal1}
+  ## What a scopeless body may add once its scope register is the callee's
+  ## defining scope: reads of, and calls through, a slot of that scope or of one
+  ## above it. The activation scope they were written against no longer
+  ## exists, so each depth drops by one.
 
 proc localsDefinedWhereUsed(chunk: Chunk, params: int): bool =
   ## For a body whose jumps all go forward: whether every read and `set` of a
@@ -4005,6 +4030,18 @@ proc deriveScopelessChunk*(proto: FunctionProto) =
   ## only the VM's direct-call fast path uses scopelessChunk, so a call path
   ## without the integration degrades to the classic convention instead of
   ## misreading the stack.
+  ##
+  ## A body that also calls functions of its defining scope, or reads that
+  ## scope's slots (`definingScopeOps`), is admitted too, and then
+  ## `scopelessInDefining` is set: the VM sites give the frame the callee's
+  ## DEFINING scope as its scope register, where the classic convention gave
+  ## it a fresh activation scope whose parent that was. Every depth the body
+  ## names drops by one, and a call through a parent slot becomes a call
+  ## through a slot of the register. The frame never makes a scope, so nothing
+  ## can see its cells by name or capture them: the body holds no `fn` literal
+  ## and no op that resolves a name, evaluates, or defines one. A tail call
+  ## replaces the frame as always, dropping its cells (the VM slides the
+  ## callee's arguments down over them).
   # Typed admission: all-bare-Int params with a body-proven Int return
   # (fastBind*Int + returnKnownBareInt) are as scopeless-safe as untyped —
   # binding-time adaptation reduces to "each arg is vkInt", which the VM
@@ -4044,10 +4081,25 @@ proc deriveScopelessChunk*(proto: FunctionProto) =
   if chunk == nil or chunk.functions.len != 0 or chunk.subchunks.len != 0:
     return
   var readsFields = false
+  var inDefining = false
   let extra = proto.localNames.len - proto.params.len
   if extra > 64:
     return
   for i, inst in chunk.instructions:
+    if inst.op in definingScopeOps:
+      if inst.intArg < 0 or proto.frameNeedsImplValidation:
+        return
+      if inst.op in {opLoadOuterLocal, opCallOuterLocal0, opCallOuterLocal1} and
+          inst.depth < 1:
+        return
+      # A call to itself is recursion, which the compiler rewrites on the
+      # classic body to a cheaper form (opRecur1 and its fused variants) after
+      # this derivation; the classic convention keeps that.
+      if inst.op in {opCallParentLocal0, opCallParentLocal1} and
+          inst.intArg == proto.selfParentSlot and inst.name == proto.name:
+        return
+      inDefining = true
+      continue
     if inst.op == opApplySelectorTop:
       # A one-key read of a constant path, such as `p/x` or `self/value`. Its
       # only use of the scope is to materialize a module reference read from
@@ -4083,8 +4135,7 @@ proc deriveScopelessChunk*(proto: FunctionProto) =
     if inst.op notin scopelessOps:
       return
   if extra > 0 and not chunk.localsDefinedWhereUsed(proto.params.len):
-    return
-  # The cells are pushed before the body runs, so every instruction index
+    return  # The cells are pushed before the body runs, so every instruction index
   # moves by `extra`.
   var nilConstant = -1
   var rewritten = newSeqOfCap[Instruction](chunk.instructions.len + extra)
@@ -4103,6 +4154,10 @@ proc deriveScopelessChunk*(proto: FunctionProto) =
     of opLoadLocal, opLoadLocalFast: copied.op = opLoadArg
     of opDefineLocal, opSetLocal: copied.op = opStoreArg
     of scopelessJumpOps: copied.intArg += extra
+    of opLoadOuterLocal, opCallOuterLocal0, opCallOuterLocal1:
+      dec copied.depth
+    of opCallParentLocal0: copied.op = opCallLocal0
+    of opCallParentLocal1: copied.op = opCallLocal1
     else: discard
     rewritten.add copied
   for loc in chunk.instructionLocs:
@@ -4113,6 +4168,12 @@ proc deriveScopelessChunk*(proto: FunctionProto) =
   alt.instructionLocs = move locs
   alt.localNames = chunk.localNames
   alt.owner = proto
+  alt.borrowsScope = inDefining
+  if inDefining:
+    # Call sites are keyed by instruction index, which the cells moved.
+    for index, site in chunk.callSites:
+      alt.callSites[index + extra] = site
   proto.scopelessNeedsIntArgs = proto.hasParamTypes
   proto.scopelessReadsFields = readsFields
+  proto.scopelessInDefining = inDefining
   proto.scopelessChunk = alt

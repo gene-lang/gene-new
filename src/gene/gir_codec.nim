@@ -522,6 +522,7 @@ proc toJsonHook(chunk: Chunk,
   portable.spawnPublished = false
   portable.spawnPublishedSuperBits = 0
   portable.plainLoopBody = 0
+  portable.borrowsScope = false
   portable.macroRuntimeLease = nil
   toJson(portable, options)
 
@@ -592,6 +593,17 @@ proc restoreChunkOwners(root: Chunk, allowRuntimeState = false) =
             valid = false
       if valid:
         for inst in alt.instructions:
+          # The derived body holds only what deriving produces: the leaf set,
+          # and for a body on its callee's defining scope the reads and calls
+          # through that scope too.
+          if inst.op notin scopelessDerivedOps and
+              not (fn.scopelessInDefining and inst.op in definingDerivedOps):
+            valid = false
+          if inst.op in definingDerivedOps and
+              (inst.intArg < 0 or inst.depth < 0 or
+               (inst.op in {opCallOuterLocal0, opCallOuterLocal1} and
+                inst.depth < 1)):
+            valid = false
           case inst.op
           of opLoadArg:
             if inst.intArg < 0 or inst.intArg >= fn.localNames.len: valid = false
@@ -607,6 +619,7 @@ proc restoreChunkOwners(root: Chunk, allowRuntimeState = false) =
       if not valid:
         raise newException(ValueError,
           "encoded GIR contains an invalid scopeless frame layout")
+      alt.borrowsScope = fn.scopelessInDefining
     for defaultValue in fn.paramDefaults:
       restoreChunk(defaultValue.defaultChunk, nil)
     for parameter in fn.namedParams:
