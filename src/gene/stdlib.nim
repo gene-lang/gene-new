@@ -5575,8 +5575,9 @@ when not defined(geneWasm):
     var existingValues: seq[string]
     let scopeVars {.cursor.} = session.scope.vars
     for name in scopeVars.keys: existingValues.add name
+    let privateSlots {.cursor.} = session.scope.privateSlots
     for index, name in session.scope.slotNames:
-      if index notin session.scope.privateSlots and name notin existingValues:
+      if index notin privateSlots and name notin existingValues:
         existingValues.add name
     session.busy = true
     try:

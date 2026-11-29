@@ -1453,7 +1453,9 @@ proc hasScopeExtras*(scope: Scope): bool {.inline.} =
 proc readScopeExtras*(scope: Scope): lent ScopeExtras {.inline.} =
   ## Bind a cursor to this view before iterating its collections. Nim copies
   ## a getter expression used as an iterator argument, which would add Value
-  ## and Scope owners during cycle analysis and publication walks.
+  ## and Scope owners during cycle analysis and publication walks. The same
+  ## goes for a getter called inside a loop over `scope.slotNames`, which makes
+  ## Nim copy every name. tests/test_scope_discipline.nim fails on both shapes.
   if scope.extras == nil:
     return emptyScopeExtras
   return scope.extras[]

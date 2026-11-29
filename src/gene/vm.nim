@@ -17616,8 +17616,9 @@ proc materializeCallerEvalParent(callerEnv: Value): Scope =
     for name, value in scopeVars:
       if name.len == 0 or name[0] != '\0':
         result.defineOverlay(name, value)
+    let itemPrivateSlots {.cursor.} = item.privateSlots
     for index, name in item.slotNames:
-      if name.len > 0 and name[0] != '\0' and index notin item.privateSlots and item.slotDefined(index):
+      if name.len > 0 and name[0] != '\0' and index notin itemPrivateSlots and item.slotDefined(index):
         result.defineOverlay(name, item.slots[index])
     let scopeImpls {.cursor.} = item.impls
     for impl in scopeImpls:
@@ -25635,8 +25636,9 @@ proc runReplSession*(scope: Scope,
         var existingValues: seq[string]
         let scopeVars {.cursor.} = scope.vars
         for name in scopeVars.keys: existingValues.add name
+        let scopePrivateSlots {.cursor.} = scope.privateSlots
         for index, name in scope.slotNames:
-          if index notin scope.privateSlots and name notin existingValues:
+          if index notin scopePrivateSlots and name notin existingValues:
             existingValues.add name
         let chunk = compileReplSource(unit, macros = context,
           history = if context != nil: context.history else: @[],
@@ -27697,8 +27699,9 @@ proc visibleProtocolQualifiers(scope: Scope): seq[tuple[value: Value, path: stri
         continue
       let owner = ns.nsScope
       var seen = initHashSet[string]()
+      let ownerExcluded {.cursor.} = owner.exportExcludedNames
       for index, name in owner.slotNames:
-        if name in owner.exportExcludedNames or index >= owner.slots.len or
+        if name in ownerExcluded or index >= owner.slots.len or
             not owner.slotDefined(index):
           continue
         seen.incl name
@@ -29703,8 +29706,9 @@ proc replBindingNames*(scope: Scope): tuple[local, builtin: seq[string]] =
         else:
           result.local.add name
   while current != nil:
+    let currentPrivateSlots {.cursor.} = current.privateSlots
     for index, name in current.slotNames:
-      if index notin current.privateSlots:
+      if index notin currentPrivateSlots:
         consider(name, current.slotDefined(index))
     let scopeVars {.cursor.} = current.vars
     for name in scopeVars.keys:
@@ -29751,8 +29755,9 @@ proc replMemberNames*(target: Value): seq[string] =
       if canReadExport(ns, owner, name):
         result.add name
     if owner.varsDirty:
+      let ownerPrivateSlots {.cursor.} = owner.privateSlots
       for i, name in owner.slotNames:
-        if i notin owner.privateSlots and owner.slotDefined(i) and
+        if i notin ownerPrivateSlots and owner.slotDefined(i) and
             canReadExport(ns, owner, name):
           result.add name
   of vkType:
