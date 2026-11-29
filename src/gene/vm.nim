@@ -1982,8 +1982,13 @@ proc checkSlot(scope: Scope, index: int, name: string) =
     raise newException(GeneError, "invalid local slot for symbol: " & name)
 
 proc slotIndex(scope: Scope, name: string): int =
-  for index, slotName in scope.slotNames:
-    if slotName == name and index notin scope.privateSlots:
+  # `privateSlots` is a call on `scope`. Left in the loop body, it makes Nim
+  # copy every `slotName` it visits (a string allocation per slot); bind both
+  # reads outside the loop and say that nothing here changes either one.
+  let privateSlots {.cursor.} = scope.privateSlots
+  for index in 0 ..< scope.slotNames.len:
+    let slotName {.cursor.} = scope.slotNames[index]
+    if slotName == name and index notin privateSlots:
       return index
   -1
 
@@ -2009,8 +2014,10 @@ proc materializeMirroredVars*(scope: Scope) =
   if not scope.varsDirty:
     return
   scope.varsDirty = false
-  for i, name in scope.slotNames:
-    if name.len > 0 and name[0] != '\0' and i notin scope.privateSlots and scope.slotDefined(i):
+  let privateSlots {.cursor.} = scope.privateSlots
+  for i in 0 ..< scope.slotNames.len:
+    let name {.cursor.} = scope.slotNames[i]
+    if name.len > 0 and name[0] != '\0' and i notin privateSlots and scope.slotDefined(i):
       scope.writableScopeExtras.vars[name] = scope.slots[i]
   # No stamp: this only settles `vars` to the view the slot writes, each
   # stamped when it happened, had already established.
@@ -2203,8 +2210,10 @@ proc loadNamedSlot(scope: Scope, name: string, value: var Value): bool =
   false
 
 proc syncSlot(scope: Scope, name: string, v: Value) =
-  for index, slotName in scope.slotNames:
-    if slotName == name and index notin scope.privateSlots:
+  let privateSlots {.cursor.} = scope.privateSlots   # see slotIndex
+  for index in 0 ..< scope.slotNames.len:
+    let slotName {.cursor.} = scope.slotNames[index]
+    if slotName == name and index notin privateSlots:
       scope.slots[index] = v
       scope.markSlotDefined(index)
       return
@@ -15435,11 +15444,14 @@ proc activateStagedImpls(stage: Scope) =
   if stage.impls.len == 0:
     stage.sealCoreWitnessPlans(corePlans)
     return
+  # Nothing below replaces the stage's impls until `commitRecomposedImpls`,
+  # after the last read of this view.
+  let stageImpls {.cursor.} = stage.impls
   let app = stage.application()
   let root = app.builtinsScope()
   # Validate the prospective module base scope and canonical registry before
   # publishing either. Overlay entries remain outside the enumerable index.
-  for i, pending in stage.impls:
+  for i, pending in stageImpls:
     if pending.visibility == ivCanonical:
       discard root.validateImplAgainstChain(pending)
       for affected in app.affectedIndexedScopes(pending):
@@ -15450,14 +15462,14 @@ proc activateStagedImpls(stage: Scope) =
       # impl must fail at assembly (proposal §4) — initial load is an
       # assembly, exactly as reload's validateProspectiveBase enforces.
       discard root.validateImplAgainstChain(pending)
-    for j in i + 1 ..< stage.impls.len:
-      discard stage.impls[j].validateImplConflict(pending)
+    for j in i + 1 ..< stageImpls.len:
+      discard stageImpls[j].validateImplConflict(pending)
 
   var retained: seq[ProtocolImpl]
   var changed = false
   let retainCandidateCanonical = stage.sandboxGenerationId != 0
   var canonical = root.impls
-  for pending in stage.impls:
+  for pending in stageImpls:
     if pending.visibility == ivCanonical:
       canonical.add pending
     if pending.visibility != ivCanonical or retainCandidateCanonical:
@@ -15466,8 +15478,8 @@ proc activateStagedImpls(stage: Scope) =
   for update in prospectiveScopes.mitems:
     if update.scope == stage:
       update.impls = retained
-  let recomposed = recomposeImplSets(app, canonical, prospectiveScopes, stage.impls)
-  for pending in stage.impls:
+  let recomposed = recomposeImplSets(app, canonical, prospectiveScopes, stageImpls)
+  for pending in stageImpls:
     case pending.visibility
     of ivCanonical:
       changed = true
