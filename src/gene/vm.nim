@@ -1690,8 +1690,7 @@ proc inheritScopeContext(scope, parent: Scope,
 
 proc newScope*(parent: Scope = nil,
                application: RuntimeContext = nil): Scope =
-  # Tables and seqs stay at Nim's zero-value empty state until a scope actually
-  # needs named declarations, impls, or required protocol checks.
+  # Ordinary slot-only activations never allocate the optional scope state.
   result = Scope()
   result.inheritScopeContext(parent, application)
 
@@ -1699,7 +1698,7 @@ proc registerOwnedActor(scope: Scope, actor: Value) =
   var s = scope
   while s != nil:
     if s.ownsActors:
-      s.ownedActors.add actor
+      s.writableScopeExtras.ownedActors.add actor
       return
     s = s.parent
 
@@ -1707,7 +1706,7 @@ proc registerOwnedTask(scope: Scope, task: Value) =
   var s = scope
   while s != nil:
     if s.ownsTasks:
-      s.ownedTasks.add task
+      s.writableScopeExtras.ownedTasks.add task
       return
     s = s.parent
 
@@ -1727,7 +1726,7 @@ proc registerIoTask(scope: Scope, task: Value) =
   var current = scope
   while current != nil:
     if current.ownsTasks:
-      current.ownedTasks.add task
+      current.writableScopeExtras.ownedTasks.add task
       return
     current = current.parent
   let app = if scope == nil: currentApplication() else: scope.application()
@@ -1738,7 +1737,7 @@ proc registerIoCleanupTask(scope: Scope, task: Value) =
   var current = scope
   while current != nil:
     if current.ownsTasks:
-      current.ownedCleanupTasks.add task
+      current.writableScopeExtras.ownedCleanupTasks.add task
       return
     current = current.parent
   let app = if scope == nil: currentApplication() else: scope.application()
@@ -1752,7 +1751,7 @@ proc unregisterOwnedTask(scope: Scope, task: Value): bool =
       var i = 0
       while i < s.ownedTasks.len:
         if s.ownedTasks[i].taskSharesState(task):
-          s.ownedTasks.delete(i)
+          s.writableScopeExtras.ownedTasks.delete(i)
           result = true
         else:
           inc i
@@ -1770,15 +1769,17 @@ proc requestTaskCancellation(task: Value) =
 
 proc waitOwnedCleanupTasks(scope: Scope) =
   try:
-    for task in scope.ownedCleanupTasks:
+    for i in 0 ..< scope.ownedCleanupTasks.len:
+      let task = scope.ownedCleanupTasks[i]
       if task.kind == vkTask and not task.taskDone:
         pumpUntilDone(task)
   finally:
     var unresolved: seq[Value]
-    for task in scope.ownedCleanupTasks:
+    let scopeOwnedCleanupTasks {.cursor.} = scope.ownedCleanupTasks
+    for task in scopeOwnedCleanupTasks:
       if task.kind == vkTask and not task.taskDone:
         unresolved.add task
-    scope.ownedCleanupTasks.setLen(0)
+    scope.writableScopeExtras.ownedCleanupTasks.setLen(0)
     if unresolved.len > 0:
       # A scheduler failure must not make native retirement disappear with the
       # scope. Keep an Application root so diagnostics report pending cleanup.
@@ -1800,7 +1801,7 @@ proc cancelOwnedTasks(scope: Scope) =
       if not task.taskDone:
         pumpUntilDone(task)
   finally:
-    scope.ownedTasks.setLen(0)
+    scope.writableScopeExtras.ownedTasks.setLen(0)
     scope.waitOwnedCleanupTasks()
 
 proc waitOwnedTasks(scope: Scope) =
@@ -1819,7 +1820,7 @@ proc waitOwnedTasks(scope: Scope) =
     scope.cancelOwnedTasks()
     raise
   finally:
-    scope.ownedTasks.setLen(0)
+    scope.writableScopeExtras.ownedTasks.setLen(0)
 
 proc closeOwnedActors(scope: Scope) =
   if scope.ownedActors.len == 0:
@@ -1827,7 +1828,7 @@ proc closeOwnedActors(scope: Scope) =
   for i in countdown(scope.ownedActors.high, 0):
     if scope.ownedActors[i].kind == vkActorRef:
       cancelOwnedActor(scope.ownedActors[i])
-  scope.ownedActors.setLen(0)
+  scope.writableScopeExtras.ownedActors.setLen(0)
 
 proc actorOwnerFailureStrategy(scope: Scope): ActorFailureStrategy =
   var s = scope
@@ -1899,7 +1900,8 @@ proc prepareSlots(scope: Scope, names: seq[string], mirror = false) =
   if names.len > 64:
     scope.slotDefinedOverflow = newSeq[bool](names.len - 64)
   scope.slotNames = names
-  scope.privateSlots.setLen(0)
+  if scope.privateSlots.len != 0:
+    scope.writableScopeExtras.privateSlots.setLen(0)
   scope.slotMirror = mirror
   if scope.namesGen != 0:
     # New slot names change what a by-name read finds here. A scope never
@@ -1960,7 +1962,7 @@ proc prepareChunkScope(scope: Scope, chunk: Chunk, layoutInstalled = false) =
         scope.touchNames()     # private slots are hidden from by-name reads
   if chunk.exportExcludedNames.len > 0:
     for name in chunk.exportExcludedNames:
-      scope.exportExcludedNames.incl name
+      scope.writableScopeExtras.exportExcludedNames.incl name
     scope.touchNames()
   for name in chunk.moduleRefNames:
     discard scope.ensureModuleRefEntry(name)
@@ -1995,7 +1997,7 @@ proc markSlotDefined(scope: Scope, index: int) {.inline.} =
   if index < 64:
     scope.slotDefinedBits = scope.slotDefinedBits or (1'u64 shl index)
   else:
-    scope.slotDefinedOverflow[index - 64] = true
+    scope.writableScopeExtras.slotDefinedOverflow[index - 64] = true
 
 proc materializeMirroredVars*(scope: Scope) =
   ## Mirrored scopes (module/eval top level, ns bodies) defer the vars-hash
@@ -2009,7 +2011,7 @@ proc materializeMirroredVars*(scope: Scope) =
   scope.varsDirty = false
   for i, name in scope.slotNames:
     if name.len > 0 and name[0] != '\0' and i notin scope.privateSlots and scope.slotDefined(i):
-      scope.vars[name] = scope.slots[i]
+      scope.writableScopeExtras.vars[name] = scope.slots[i]
   # No stamp: this only settles `vars` to the view the slot writes, each
   # stamped when it happened, had already established.
 
@@ -2078,15 +2080,15 @@ proc declareType(scope: Scope, name: string, typeExpr: Value) =
   let index = scope.slotIndex(name)
   if index >= 0:
     if scope.slotTypes.len < scope.slots.len:
-      scope.slotTypes.setLen(scope.slots.len)
-    scope.slotTypes[index] = binding
+      scope.writableScopeExtras.slotTypes.setLen(scope.slots.len)
+    scope.writableScopeExtras.slotTypes[index] = binding
   else:
-    scope.varTypes[name] = binding
+    scope.writableScopeExtras.varTypes[name] = binding
 
 proc declareSlotType(scope: Scope, index: int, typeExpr: Value) {.inline.} =
   if scope.slotTypes.len < scope.slots.len:
-    scope.slotTypes.setLen(scope.slots.len)
-  scope.slotTypes[index] = TypeBinding(expr: typeExpr,
+    scope.writableScopeExtras.slotTypes.setLen(scope.slots.len)
+  scope.writableScopeExtras.slotTypes[index] = TypeBinding(expr: typeExpr,
                                        weakScope: cast[pointer](scope))
 
 proc removedNameMessage(name: string): string =
@@ -2117,7 +2119,7 @@ proc raiseUndefinedSymbol(name: string) {.noReturn.} =
 proc retireManagedBindingPins(scope: Scope, name: string) {.noinline.} =
   if scope.managedBindingPins.hasKey(name):
     var retired = scope.managedBindingPins[name]
-    scope.managedBindingPins.del(name)
+    scope.writableScopeExtras.managedBindingPins.del(name)
     reset(retired) # after the former Value slot has been replaced
 
 proc clearManagedBindingPins(scope: Scope, name: string) {.inline.} =
@@ -2161,7 +2163,7 @@ proc storeSlot(scope: Scope, index: int, name: string, v: Value,
          scope.managedBindingPins.hasKey(name)):
       # A stale reflection mirror must not keep a retired strict executable's
       # proof lease alive after the binding and its escaped values are gone.
-      scope.vars[name] = stored
+      scope.writableScopeExtras.vars[name] = stored
     # Deferred mirror: top-level loops set slots far more often than anything
     # reads .vars; materializeMirroredVars settles the hash on demand.
     scope.varsDirty = true
@@ -2262,7 +2264,7 @@ proc assignSlot(scope: Scope, index: int, name: string, v: Value) =
     scope.slots[index] = v
     if scope.slotMirror:
       if scope.managedBindingPins.hasKey(name) and scope.vars.hasKey(name):
-        scope.vars[name] = v
+        scope.writableScopeExtras.vars[name] = v
       scope.varsDirty = true
       scope.touchSlots()
     scope.clearManagedBindingPins(name)
@@ -2289,17 +2291,17 @@ proc lookup*(scope: Scope, name: string): Value =
       s = s.parent
       continue
     s.vars.withValue(name, value):
-      return value[]
+      return value
     s.wildcardFallbacks.withValue(name, fallback):
-      if fallback[].parentCollision or fallback[].conflicts.len > 0:
-        var sources = @[fallback[].source]
-        for source in fallback[].conflicts:
+      if fallback.parentCollision or fallback.conflicts.len > 0:
+        var sources = @[fallback.source]
+        for source in fallback.conflicts:
           sources.add source
-        if fallback[].parentCollision:
+        if fallback.parentCollision:
           sources.add "gene/prelude"
         raise newException(GeneError,
           "ambiguous imported name '" & name & "' from " & sources.join(", "))
-      return fallback[].value
+      return fallback.value
     s = s.parent
   raiseUndefinedSymbol(name)
 
@@ -2316,18 +2318,18 @@ proc lookupOptional*(scope: Scope, name: string, value: var Value): bool =
       s = s.parent
       continue
     s.vars.withValue(name, found):
-      value = found[]
+      value = found
       return true
     s.wildcardFallbacks.withValue(name, fallback):
-      if fallback[].parentCollision or fallback[].conflicts.len > 0:
-        var sources = @[fallback[].source]
-        for source in fallback[].conflicts:
+      if fallback.parentCollision or fallback.conflicts.len > 0:
+        var sources = @[fallback.source]
+        for source in fallback.conflicts:
           sources.add source
-        if fallback[].parentCollision:
+        if fallback.parentCollision:
           sources.add "gene/prelude"
         raise newException(GeneError,
           "ambiguous imported name '" & name & "' from " & sources.join(", "))
-      value = fallback[].value
+      value = fallback.value
       return true
     s = s.parent
   false
@@ -2352,14 +2354,14 @@ proc nameResolvable(scope: Scope, name: string): bool =
 
 proc addWildcardFallback(scope: Scope, name: string, value: Value,
                          source: string) =
-  scope.wildcardFallbacks.withValue(name, existing):
+  scope.writableScopeExtras.wildcardFallbacks.withValue(name, existing):
     if source != existing[].source and source notin existing[].conflicts:
       existing[].conflicts.add source
     return
   do:
     let parentCollision = scope.parent != nil and
       scope.parent.nameResolvable(name)
-    scope.wildcardFallbacks[name] = WildcardFallback(
+    scope.writableScopeExtras.wildcardFallbacks[name] = WildcardFallback(
       value: value, source: source, parentCollision: parentCollision)
     scope.touchNames()
 
@@ -2373,7 +2375,7 @@ proc define*(scope: Scope, name: string, v: Value) =
   if scope.vars.hasKey(name):
     raise newException(GeneError, "duplicate binding: " & name)
   checkStrictBindingUpdate(scope, name, v)
-  scope.vars[name] = functionForScopeStorage(v, scope, binding = true)
+  scope.writableScopeExtras.vars[name] = functionForScopeStorage(v, scope, binding = true)
   scope.touchNames()
   scope.clearManagedBindingPins(name)
 
@@ -2391,7 +2393,7 @@ proc redefine*(scope: Scope, name: string, v: Value) =
                           permitRedefine = true):
     return
   checkStrictBindingUpdate(scope, name, v)
-  scope.vars[name] = functionForScopeStorage(v, scope, binding = true)
+  scope.writableScopeExtras.vars[name] = functionForScopeStorage(v, scope, binding = true)
   scope.touchNames()
   scope.clearManagedBindingPins(name)
 
@@ -2399,7 +2401,7 @@ proc defineOverlay(scope: Scope, name: string, v: Value) =
   ## Internal overlay write for Env materialization: child Env bindings should
   ## shadow copied parent bindings without acting like source declarations.
   checkStrictBindingUpdate(scope, name, v)
-  scope.vars[name] = v
+  scope.writableScopeExtras.vars[name] = v
   scope.touchNames()
   scope.clearManagedBindingPins(name)
 
@@ -2408,13 +2410,13 @@ proc assign*(scope: Scope, name: string, v: Value) =
   while s != nil:
     if s.storeNamedSlot(name, v, requireExisting = true):
       return
-    s.vars.withValue(name, current):
+    if s.vars.hasKey(name):
       let value =
         if s.varTypes.hasKey(name): s.assignmentValue(name, v, s.varTypes[name])
         else: v
       let stored = functionForScopeStorage(value, s, binding = true)
       checkStrictBindingUpdate(s, name, stored)
-      s.vars[name] = stored
+      s.writableScopeExtras.vars[name] = stored
       s.touchNames()
       s.touchSlots()
       s.syncSlot(name, stored)
@@ -5199,7 +5201,8 @@ proc scopeCarriesConstruction(scope: Scope, seenValues: var HashSet[uint64],
     return false
   seenScopes.incl key
   scope.materializeMirroredVars()
-  for _, item in scope.vars:
+  let scopeVars {.cursor.} = scope.vars
+  for _, item in scopeVars:
     if carriesConstruction(item, seenValues, seenScopes):
       return true
   for i, item in scope.slots:
@@ -5334,10 +5337,11 @@ proc patchModuleRefScope(scope: Scope, name: string, target: Value,
       scope.slots[i] = patchModuleRefValue(scope.slots[i], name, target,
                                            seenScopes, seenValues)
   var varNames: seq[string]
-  for key in scope.vars.keys:
+  let scopeVars {.cursor.} = scope.vars
+  for key in scopeVars.keys:
     varNames.add key
   for key in varNames:
-    scope.vars[key] = patchModuleRefValue(scope.vars[key], name, target,
+    scope.writableScopeExtras.vars[key] = patchModuleRefValue(scope.vars[key], name, target,
                                           seenScopes, seenValues)
   scope.touchNames()
   scope.touchSlots()
@@ -6347,7 +6351,8 @@ proc keySegmentLookupId(name: string, segment: Value): int32 =
 
 proc sortedBindingNames(scope: Scope): seq[string] =
   scope.materializeMirroredVars()
-  for key in scope.vars.keys:
+  let scopeVars {.cursor.} = scope.vars
+  for key in scopeVars.keys:
     if key.len == 0 or key[0] != '\0':
       result.add key
   result.sort()
@@ -7596,7 +7601,8 @@ proc validatePatchedModuleRefScope(scope, root: Scope,
   if scope == nil or seenScopes.containsOrIncl(cast[pointer](scope)):
     return
   scope.materializeMirroredVars()
-  for _, value in scope.vars:
+  let scopeVars {.cursor.} = scope.vars
+  for _, value in scopeVars:
     validatePatchedModuleRefValue(value, root, seenValues, seenScopes)
   for i, value in scope.slots:
     if scope.slotDefined(i):
@@ -10903,7 +10909,7 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
                              ],
                              @[sendProtocol], result)
   result.define("ActorFailure", actorFailure)
-  result.impls.add ProtocolImpl(protocol: sendProtocol,
+  result.writableScopeExtras.impls.add ProtocolImpl(protocol: sendProtocol,
                                 receiver: actorFailure)
   app.nativeAdd = builtinNativeFn("+", biAdd)
   app.nativeSub = builtinNativeFn("-", biSub)
@@ -11619,17 +11625,19 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
   # you where it comes from. Operators stay bare — they are a closed,
   # language-defined set that users cannot declare anyway.
   let geneScope = newScope(result)
-  for name, value in result.vars:
+  let scopeVars {.cursor.} = result.vars
+  for name, value in scopeVars:
     geneScope.define(name, value)
   # Prune the lexical root to what `staysBare` keeps. GENE_BARE_BUILTINS=1
   # restores the old full surface; it exists only so the bare-name lint can be
   # collected against pre-migration sources.
   if getEnv("GENE_BARE_BUILTINS").len == 0:
     var bare: seq[(string, Value)]
-    for name, value in result.vars:
+    let scopeVars {.cursor.} = result.vars
+    for name, value in scopeVars:
       if staysBare(name):
         bare.add (name, value)
-    result.vars.clear()
+    result.writableScopeExtras.vars.clear()
     result.touchNames()
     for entry in bare:
       result.define(entry[0], entry[1])
@@ -11647,7 +11655,8 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
   # Foreign native threads can look up canonical implementations without first
   # spawning a Gene task, so their manual Value edges must already use atomic
   # reference counts when this root becomes visible.
-  for impl in result.impls:
+  let scopeImpls {.cursor.} = result.impls
+  for impl in scopeImpls:
     markImplValuesShared(impl)
 
 var gApplication: Application
@@ -11959,8 +11968,9 @@ proc closureCaptureScope(source: Scope, plan: CapturePlan): Scope =
       copy.slotDefinedOverflow = newSeq[bool](width - 64)
     if plan.slotNames[i].len > 0:
       copy.slotNames = plan.slotNames[i]
-    for slot in src.privateSlots:
-      if slot < width: copy.privateSlots.add slot
+    let scopePrivateSlots {.cursor.} = src.privateSlots
+    for slot in scopePrivateSlots:
+      if slot < width: copy.writableScopeExtras.privateSlots.add slot
     for slot in slots:
       copy.slots[slot] = escapeWeakFunctions(src.slots[slot], boundary)
       copy.markSlotDefined(slot)
@@ -12213,11 +12223,13 @@ proc sandboxedBuiltins*(app: Application, grants: seq[string]): Scope =
   # shared contracts and later generations must not see a stale copied list.
   # Partial grants retain their isolated implementation boundary.
   let root = newScope(if completeGrants: full else: nil, application = app)
-  for name, value in full.vars:
+  let scopeVars {.cursor.} = full.vars
+  for name, value in scopeVars:
     if name != "gene":
       root.define(name, value)
   let restricted = newScope(root)
-  for name, value in app.stdlib.vars:
+  let stdlibVars {.cursor.} = app.stdlib.vars
+  for name, value in stdlibVars:
     if name in sandboxableNamespaces and name notin grants:
       continue
     restricted.define(name, value)
@@ -13183,7 +13195,7 @@ proc bindMatchedValues(scope: Scope, binds: Table[string, Value],
         continue
       if scope.vars.hasKey(k):
         let stored = functionForScopeStorage(v, scope, binding = true)
-        scope.vars[k] = stored
+        scope.writableScopeExtras.vars[k] = stored
         scope.touchNames()
         scope.touchSlots()
         scope.syncSlot(k, stored)
@@ -13352,14 +13364,16 @@ proc resetCallScopeSlots(scope: Scope, names: seq[string],
   if scope.slots.len != names.len:
     scope.slots.setLen(names.len)
   scope.slotDefinedBits = 0
-  if scope.privateSlots.len != 0:
-    scope.privateSlots.setLen(0)
   if names.len > 64:
-    scope.slotDefinedOverflow.setLen(names.len - 64)
-  elif scope.slotDefinedOverflow.len != 0:
-    scope.slotDefinedOverflow.setLen(0)
-  if scope.slotTypes.len != 0:
-    scope.slotTypes.setLen(0)
+    scope.writableScopeExtras.slotDefinedOverflow.setLen(names.len - 64)
+  if scope.hasScopeExtras:
+    let extra = addr scope.writableScopeExtras
+    if extra.privateSlots.len != 0:
+      extra.privateSlots.setLen(0)
+    if names.len <= 64 and extra.slotDefinedOverflow.len != 0:
+      extra.slotDefinedOverflow.setLen(0)
+    if extra.slotTypes.len != 0:
+      extra.slotTypes.setLen(0)
   if keepSlotNames:
     # Assigning copies every name. A loop iteration reusing its scope, and a
     # pooled scope handed back to the function that just released it, already
@@ -13402,21 +13416,21 @@ proc resetCallScope(scope, parent: Scope, names: seq[string], mirror = false) =
   scope.typeBoundarySnapshot = false
   scope.annotationSelfType = NIL
   if scope.vars.len > 0:
-    scope.vars.clear()
+    scope.writableScopeExtras.vars.clear()
     scope.touchNames()
   if scope.wildcardFallbacks.len > 0:
-    scope.wildcardFallbacks.clear()
+    scope.writableScopeExtras.wildcardFallbacks.clear()
     scope.touchNames()
   if scope.exportExcludedNames.len > 0:
-    scope.exportExcludedNames.clear()
+    scope.writableScopeExtras.exportExcludedNames.clear()
     scope.touchNames()
   scope.varsDirty = false
   if scope.varTypes.len > 0:
-    scope.varTypes.clear()
+    scope.writableScopeExtras.varTypes.clear()
   if scope.impls.len != 0:
-    scope.impls.setLen(0)
+    scope.writableScopeExtras.impls.setLen(0)
   if scope.corePendingTypes.len != 0:
-    scope.corePendingTypes.setLen(0)
+    scope.writableScopeExtras.corePendingTypes.setLen(0)
   scope.implAssembly = nil
   scope.implValidationEpoch = 0
   scope.implOverlayRoot = false
@@ -13426,18 +13440,18 @@ proc resetCallScope(scope, parent: Scope, names: seq[string], mirror = false) =
   scope.loadedModuleBase = false
   scope.moduleStatic = false
   if scope.requiredImplTypes.len != 0:
-    scope.requiredImplTypes.setLen(0)
+    scope.writableScopeExtras.requiredImplTypes.setLen(0)
   scope.ownsTasks = false
   if scope.ownedTasks.len != 0:
-    scope.ownedTasks.setLen(0)
+    scope.writableScopeExtras.ownedTasks.setLen(0)
   if scope.ownedCleanupTasks.len != 0:
-    scope.ownedCleanupTasks.setLen(0)
+    scope.writableScopeExtras.ownedCleanupTasks.setLen(0)
   scope.ownsActors = false
   scope.actorFailureStrategy = afsStop
   scope.supervisorEvents = NIL
   scope.supervisorDeadLetters = NIL
   if scope.ownedActors.len != 0:
-    scope.ownedActors.setLen(0)
+    scope.writableScopeExtras.ownedActors.setLen(0)
   scope.resetCallScopeSlots(names)
 
 proc acquireCallScope(pools: var VmPools, parent: Scope,
@@ -13469,19 +13483,23 @@ proc acquireSimpleCallScope(pools: var VmPools, parent: Scope,
   result.inheritScopeContext(parent)
   result.slotMirror = false
   result.simpleCallScope = true
-  result.runtimeMacroSlots = nil
-  result.privateSlots.setLen(0)
-  result.moduleExecutionPolicy = nil
+  if result.hasScopeExtras:
+    result.runtimeMacroSlots = nil
+    if result.privateSlots.len != 0:
+      result.writableScopeExtras.privateSlots.setLen(0)
+    result.moduleExecutionPolicy = nil
   if resetSlots:
     result.resetCallScopeSlots(names, keepSlotNames)
   else:
     if result.slots.len != names.len:
       result.slots.setLen(names.len)
     result.slotDefinedBits = 0
-    if result.slotDefinedOverflow.len != 0:
-      result.slotDefinedOverflow.setLen(0)
-    if result.slotTypes.len != 0:
-      result.slotTypes.setLen(0)
+    if result.hasScopeExtras:
+      let extra = addr result.writableScopeExtras
+      if extra.slotDefinedOverflow.len != 0:
+        extra.slotDefinedOverflow.setLen(0)
+      if extra.slotTypes.len != 0:
+        extra.slotTypes.setLen(0)
     if keepSlotNames:
       if result.slotNames != names:
         result.slotNames = names
@@ -13730,7 +13748,7 @@ proc clearDefinedCallSlots(scope: Scope) {.inline.} =
         let slot = i + 64
         if slot < scope.slots.len:
           scope.slots[slot] = NIL
-        scope.slotDefinedOverflow[i] = false
+        scope.writableScopeExtras.slotDefinedOverflow[i] = false
 
 proc clearSlotRange(scope: Scope, first, count: int) {.noinline.} =
   ## Undefines `count` slots from `first`, releasing what they hold: an inlined
@@ -13742,20 +13760,22 @@ proc clearSlotRange(scope: Scope, first, count: int) {.noinline.} =
       if slot < 64:
         scope.slotDefinedBits = scope.slotDefinedBits and not (1'u64 shl slot)
       else:
-        scope.slotDefinedOverflow[slot - 64] = false
+        scope.writableScopeExtras.slotDefinedOverflow[slot - 64] = false
 
 proc releaseCallScope(pools: var VmPools, scope: Scope) =
   # A closure holds a scope holdCallScope marked; it is never recycled.
   if scope == nil or scope.closureHeld:
     return
-  scope.strictErrorLease = nil
-  scope.compilerMacros = nil
-  scope.runtimeMacroSlots = nil
-  scope.implAssembly = nil
+  if scope.hasScopeExtras:
+    let extra = addr scope.writableScopeExtras
+    extra.strictErrorLease = nil
+    extra.compilerMacros = nil
+    extra.runtimeMacroSlots = nil
+    extra.implAssembly = nil
   if scope.simpleCallScope:
     scope.clearDefinedCallSlots()
     if scope.slotTypes.len != 0:
-      scope.slotTypes.setLen(0)
+      scope.writableScopeExtras.slotTypes.setLen(0)
     # A scope whose parent is a loaded module's root keeps what it inherited
     # from it (parent, Application, module base and refs, budget): the next
     # call of a function of that module stores none of it again, and
@@ -13775,16 +13795,18 @@ proc releaseCallScope(pools: var VmPools, scope: Scope) =
       const keepContext = false
     if not keepContext:
       scope.inheritScopeContext(nil)
-    scope.moduleExecutionPolicy = nil
     scope.moduleRoot = false
     scope.loadedModuleBase = false
     scope.moduleStatic = false
-    if scope.wildcardFallbacks.len != 0:
-      scope.wildcardFallbacks.clear()
-      scope.touchNames()
-    if scope.exportExcludedNames.len != 0:
-      scope.exportExcludedNames.clear()
-      scope.touchNames()
+    if scope.hasScopeExtras:
+      scope.moduleExecutionPolicy = nil
+      let extra = addr scope.writableScopeExtras
+      if extra.wildcardFallbacks.len != 0:
+        extra.wildcardFallbacks.clear()
+        scope.touchNames()
+      if extra.exportExcludedNames.len != 0:
+        extra.exportExcludedNames.clear()
+        scope.touchNames()
     if pools.callScopesLen < MaxCallScopePool:
       pools.callScopes[pools.callScopesLen] = scope
       inc pools.callScopesLen
@@ -13801,27 +13823,27 @@ proc releaseCallScope(pools: var VmPools, scope: Scope) =
   # Composite annotations own managed values too. A pooled scope must not
   # retain the last invocation's contract until the next acquisition.
   if scope.slotTypes.len != 0:
-    scope.slotTypes.setLen(0)
+    scope.writableScopeExtras.slotTypes.setLen(0)
   scope.slotDefinedBits = 0
   if scope.slotDefinedOverflow.len != 0:
     for i in 0 ..< scope.slotDefinedOverflow.len:
-      scope.slotDefinedOverflow[i] = false
+      scope.writableScopeExtras.slotDefinedOverflow[i] = false
   if scope.vars.len != 0:
-    scope.vars.clear()
+    scope.writableScopeExtras.vars.clear()
     scope.touchNames()
   if scope.wildcardFallbacks.len != 0:
-    scope.wildcardFallbacks.clear()
+    scope.writableScopeExtras.wildcardFallbacks.clear()
     scope.touchNames()
   if scope.exportExcludedNames.len != 0:
-    scope.exportExcludedNames.clear()
+    scope.writableScopeExtras.exportExcludedNames.clear()
     scope.touchNames()
   scope.varsDirty = false
   if scope.varTypes.len != 0:
-    scope.varTypes.clear()
+    scope.writableScopeExtras.varTypes.clear()
   if scope.impls.len != 0:
-    scope.impls.setLen(0)
+    scope.writableScopeExtras.impls.setLen(0)
   if scope.corePendingTypes.len != 0:
-    scope.corePendingTypes.setLen(0)
+    scope.writableScopeExtras.corePendingTypes.setLen(0)
   scope.implOverlayRoot = false
   scope.implStageRoot = false
   scope.forceOverlayImpls = false
@@ -13829,20 +13851,20 @@ proc releaseCallScope(pools: var VmPools, scope: Scope) =
   scope.loadedModuleBase = false
   scope.moduleStatic = false
   if scope.requiredImplTypes.len != 0:
-    scope.requiredImplTypes.setLen(0)
+    scope.writableScopeExtras.requiredImplTypes.setLen(0)
   if scope.ownsTasks:
     scope.ownsTasks = false
   if scope.ownedTasks.len != 0:
-    scope.ownedTasks.setLen(0)
+    scope.writableScopeExtras.ownedTasks.setLen(0)
   if scope.ownedCleanupTasks.len != 0:
-    scope.ownedCleanupTasks.setLen(0)
+    scope.writableScopeExtras.ownedCleanupTasks.setLen(0)
   if scope.ownsActors:
     scope.ownsActors = false
   scope.actorFailureStrategy = afsStop
   scope.supervisorEvents = NIL
   scope.supervisorDeadLetters = NIL
   if scope.ownedActors.len != 0:
-    scope.ownedActors.setLen(0)
+    scope.writableScopeExtras.ownedActors.setLen(0)
   scope.inheritScopeContext(nil)
   if pools.callScopesLen < MaxCallScopePool:
     pools.callScopes[pools.callScopesLen] = scope
@@ -14005,7 +14027,8 @@ proc captureTypeBoundaryScope(scope: Scope): Scope =
   let app = origin.application()
   let builtins = app.builtinsScope()
   var hasOverlay = false
-  for impl in origin.impls:
+  let scopeImpls {.cursor.} = origin.impls
+  for impl in scopeImpls:
     if impl.visibility == ivOverlay:
       hasOverlay = true
       break
@@ -14020,7 +14043,8 @@ proc captureTypeBoundaryScope(scope: Scope): Scope =
   result.typeBoundarySnapshot = true
   var current = origin
   while current != nil and current != builtins:
-    for impl in current.impls:
+    let scopeImpls {.cursor.} = current.impls
+    for impl in scopeImpls:
       # This is a detached conformance proof, not a live composition owner.
       # Retaining the original assembly scope would recreate Cell -> snapshot
       # -> original Scope -> Cell across the manual-RC/ORC boundary.
@@ -14030,7 +14054,7 @@ proc captureTypeBoundaryScope(scope: Scope): Scope =
       proof.localMessages = @[]
       proof.bodySources = @[]
       proof.managedContract = false
-      result.impls.add proof
+      result.writableScopeExtras.impls.add proof
     current = current.parent
 
 proc qualifiedMessageName(message: Value): string =
@@ -14439,7 +14463,8 @@ proc classifyInlineImpl(scope: Scope, staticTopLevel: bool): ImplVisibility =
     ivOverlay
 
 proc duplicateImplIn(scope: Scope, protocol, receiver: Value): bool =
-  for impl in scope.impls:
+  let scopeImpls {.cursor.} = scope.impls
+  for impl in scopeImpls:
     if same(impl.protocol, protocol) and same(impl.receiver, receiver):
       return true
   false
@@ -14460,7 +14485,7 @@ proc resolveTypeContract(scope: Scope, pending: PendingTypeContract) =
   let proto = pending.proto
   let parent = typ.typeParent
   let annotationScope = newScope(scope)
-  annotationScope.vars[proto.name] = typ
+  annotationScope.writableScopeExtras.vars[proto.name] = typ
   annotationScope.touchNames()
   for message in proto.messages:
     let inherited = if parent.kind == vkType:
@@ -14566,7 +14591,8 @@ proc validateImplAgainstChain(scope: Scope, pending: ProtocolImpl,
                               identicalIsDuplicate = false): bool =
   var current = scope
   while current != nil:
-    for existing in current.impls:
+    let scopeImpls {.cursor.} = current.impls
+    for existing in scopeImpls:
       if existing.validateImplConflict(pending, identicalIsDuplicate):
         return true
     current = current.parent
@@ -14639,7 +14665,8 @@ proc ancestorImpls(scope: Scope, receiver: Value): seq[ProtocolImpl] =
   while parent.kind == vkType:
     var current = scope
     while current != nil:
-      for impl in current.impls:
+      let scopeImpls {.cursor.} = current.impls
+      for impl in scopeImpls:
         if same(impl.receiver, parent):
           result.add impl
       current = current.parent
@@ -14727,7 +14754,7 @@ proc registerCoreValueType(scope: Scope, typ: Value) =
   let root = scope.coreValueUnitRoot()
   if root != nil:
     typ.markTypeCoreWitnessesPending()
-    root.corePendingTypes.add typ
+    root.writableScopeExtras.corePendingTypes.add typ
 
 type CoreWitnessPlan = tuple[typ: Value, witnesses: CoreValueWitnesses]
 
@@ -14736,7 +14763,8 @@ proc coreWitnessPlans(scope: Scope, onlyTyp: Value = NIL): seq[CoreWitnessPlan] 
     return
   let app = scope.application()
   let canonical = app.builtinsScope().impls
-  for typ in scope.corePendingTypes:
+  let scopeCorePendingTypes {.cursor.} = scope.corePendingTypes
+  for typ in scopeCorePendingTypes:
     if onlyTyp.kind != vkNil and not same(typ, onlyTyp):
       continue
     var witnesses: CoreValueWitnesses
@@ -14791,7 +14819,8 @@ proc sealCoreWitnessPlans(scope: Scope, plans: seq[CoreWitnessPlan]) =
   for plan in plans:
     plan.typ.sealTypeCoreWitnesses(plan.witnesses)
   var pending: seq[Value]
-  for typ in scope.corePendingTypes:
+  let scopeCorePendingTypes {.cursor.} = scope.corePendingTypes
+  for typ in scopeCorePendingTypes:
     if not typ.typeCoreWitnessesSealed:
       pending.add typ
   scope.corePendingTypes = pending
@@ -14990,7 +15019,7 @@ proc publishImpl(scope: Scope, pending: ProtocolImpl) =
   of ivCanonical:
     if stage != nil:
       discard stage.validateImplAgainstChain(pending)
-      stage.impls.add pending.implForScopeStorage(stage)
+      stage.writableScopeExtras.impls.add pending.implForScopeStorage(stage)
     else:
       let app = scope.application()
       let root = app.builtinsScope()
@@ -15009,7 +15038,7 @@ proc publishImpl(scope: Scope, pending: ProtocolImpl) =
       raise newException(GeneError, "scoped impl requires a module scope")
     discard target.validateImplAgainstChain(pending)
     if stage != nil:
-      target.impls.add pending.implForScopeStorage(target)
+      target.writableScopeExtras.impls.add pending.implForScopeStorage(target)
     else:
       let app = scope.application()
       var prospective = app.currentImplScopeSets(target)
@@ -15022,7 +15051,7 @@ proc publishImpl(scope: Scope, pending: ProtocolImpl) =
       inc app.implEpoch
   of ivOverlay:
     discard scope.validateImplAgainstChain(pending)
-    scope.impls.add pending.implForScopeStorage(scope)
+    scope.writableScopeExtras.impls.add pending.implForScopeStorage(scope)
     inc scope.application().implEpoch
 
 proc staticImplOperand(scope: Scope, expr: Value): Value =
@@ -15474,7 +15503,8 @@ proc importScopedImpl(importingScope, sourceScope: Scope,
     raise newException(GeneError, "import_impl requires a module scope")
   var found = false
   var selected: ProtocolImpl
-  for candidate in sourceScope.impls:
+  let scopeImpls {.cursor.} = sourceScope.impls
+  for candidate in scopeImpls:
     if candidate.visibility == ivScoped and candidate.exported and
         same(candidate.protocol, protocol) and same(candidate.receiver, receiver):
       if found:
@@ -15534,7 +15564,8 @@ proc hasVisibleImpl(scope: Scope, protocol, receiver: Value): bool =
   # (archive/docs/spec/protocols.md — structural subtyping from the impl).
   var s = scope
   while s != nil:
-    for impl in s.impls:
+    let scopeImpls {.cursor.} = s.impls
+    for impl in scopeImpls:
       if protocolIsOrInherits(impl.protocol, protocol) and
           receiver.isSubtypeOf(impl.receiver):
         return true
@@ -15557,7 +15588,8 @@ proc findHiddenImpls(app: Application, protocol, receiver: Value,
   for scope in app.baseScopes:
     if scope == nil:
       continue
-    for impl in scope.impls:
+    let scopeImpls {.cursor.} = scope.impls
+    for impl in scopeImpls:
       if impl.visibility != ivScoped:
         continue
       if impl.imported:
@@ -16398,8 +16430,8 @@ proc copyChunkCapturesToSnapshots(source: Scope, chunk: Chunk,
       var value: Value
       if not source.lookupOptional(name, value):
         raiseUndefinedSymbol(name)
-      rootSnapshot.vars[name] = value
-      rootSnapshot.vars[name] = cloneForCapturedSnapshot(value, scopeMap)
+      rootSnapshot.writableScopeExtras.vars[name] = value
+      rootSnapshot.writableScopeExtras.vars[name] = cloneForCapturedSnapshot(value, scopeMap)
       rootSnapshot.touchNames()
 
 proc snapshotTypeBinding(binding: TypeBinding,
@@ -16441,12 +16473,15 @@ proc snapshotScopeChain(source: Scope,
       result.slotDefinedOverflow = newSeq[bool](source.slots.len - 64)
   result.slotNames = source.slotNames
   result.privateSlots = source.privateSlots
-  for binding in source.slotTypes:
-    result.slotTypes.add snapshotTypeBinding(binding, scopeMap)
+  let scopeSlotTypes {.cursor.} = source.slotTypes
+  for binding in scopeSlotTypes:
+    result.writableScopeExtras.slotTypes.add snapshotTypeBinding(binding, scopeMap)
   result.slotMirror = source.slotMirror
-  for name, binding in source.varTypes:
-    result.varTypes[name] = snapshotTypeBinding(binding, scopeMap)
-  for impl in source.impls:
+  let scopeVarTypes {.cursor.} = source.varTypes
+  for name, binding in scopeVarTypes:
+    result.writableScopeExtras.varTypes[name] = snapshotTypeBinding(binding, scopeMap)
+  let scopeImpls {.cursor.} = source.impls
+  for impl in scopeImpls:
     var messages: seq[ImplMessage]
     for entry in impl.messages:
       messages.add ImplMessage(message: entry.message,
@@ -16461,7 +16496,7 @@ proc snapshotScopeChain(source: Scope,
     if source != nil:
       copied.assemblyScope = scopeMap.getOrDefault(cast[pointer](source), source)
       copied.weakAssemblyScope = nil
-    result.impls.add copied.implForScopeStorage(result)
+    result.writableScopeExtras.impls.add copied.implForScopeStorage(result)
   result.requiredImplTypes = source.requiredImplTypes
   result.evalBudget = source.evalBudget
 
@@ -16979,14 +17014,17 @@ proc publishSpawnScope(scope: Scope, seenScopes: var HashSet[pointer],
         atBuiltins = true
     if completePublication:
       publishSpawnScope(current.moduleBase, seenScopes, seenValues, seenChunks)
-      for fallback in current.wildcardFallbacks.values:
+      let scopeWildcardFallbacks {.cursor.} = current.wildcardFallbacks
+      for fallback in scopeWildcardFallbacks.values:
         publishSpawnValue(fallback.value, seenScopes, seenValues, seenChunks)
       if current.moduleRefs != nil:
         for entry in current.moduleRefs.entries.values:
           publishSpawnValue(entry.value, seenScopes, seenValues, seenChunks)
-      for value in current.corePendingTypes:
+      let scopeCorePendingTypes {.cursor.} = current.corePendingTypes
+      for value in scopeCorePendingTypes:
         publishSpawnValue(value, seenScopes, seenValues, seenChunks)
-      for task in current.ownedCleanupTasks:
+      let scopeOwnedCleanupTasks {.cursor.} = current.ownedCleanupTasks
+      for task in scopeOwnedCleanupTasks:
         publishSpawnValue(task, seenScopes, seenValues, seenChunks)
     for value in macroContextValues(current.compilerMacros, seenChunks):
       publishSpawnValue(value, seenScopes, seenValues, seenChunks)
@@ -16995,20 +17033,24 @@ proc publishSpawnScope(scope: Scope, seenScopes: var HashSet[pointer],
       if current.slotDefined(i):
         publishSpawnValue(current.slots[i], seenScopes, seenValues, seenChunks)
     current.materializeMirroredVars()
-    for _, value in current.vars:
+    let scopeVars {.cursor.} = current.vars
+    for _, value in scopeVars:
       publishSpawnValue(value, seenScopes, seenValues, seenChunks)
-    for binding in current.slotTypes:
+    let scopeSlotTypes {.cursor.} = current.slotTypes
+    for binding in scopeSlotTypes:
       publishSpawnValue(binding.expr, seenScopes, seenValues, seenChunks)
       publishSpawnScope(binding.typeBindingScope, seenScopes, seenValues,
                         seenChunks)
-    for _, binding in current.varTypes:
+    let scopeVarTypes {.cursor.} = current.varTypes
+    for _, binding in scopeVarTypes:
       publishSpawnValue(binding.expr, seenScopes, seenValues, seenChunks)
       publishSpawnScope(binding.typeBindingScope, seenScopes, seenValues,
                         seenChunks)
     # Built-in impls are read by every worker during protocol lookup. Mark
     # their Value edges for atomic RC, but do not recurse into a formatter's
     # defining scope: that would publish unrelated module state.
-    for impl in current.impls:
+    let scopeImpls {.cursor.} = current.impls
+    for impl in scopeImpls:
       if completePublication:
         if not atBuiltins:
           publishSpawnScope(impl.implAssemblyScope, seenScopes, seenValues, seenChunks)
@@ -17020,15 +17062,18 @@ proc publishSpawnScope(scope: Scope, seenScopes: var HashSet[pointer],
         for entry in impl.messages:
           publishSpawnValue(entry.message, seenScopes, seenValues, seenChunks)
           publishSpawnValue(entry.fn, seenScopes, seenValues, seenChunks)
-    for value in current.requiredImplTypes:
+    let scopeRequiredImplTypes {.cursor.} = current.requiredImplTypes
+    for value in scopeRequiredImplTypes:
       publishSpawnValue(value, seenScopes, seenValues, seenChunks)
     publishSpawnValue(current.supervisorEvents, seenScopes, seenValues,
                       seenChunks)
     publishSpawnValue(current.supervisorDeadLetters, seenScopes, seenValues,
                       seenChunks)
-    for task in current.ownedTasks:
+    let scopeOwnedTasks {.cursor.} = current.ownedTasks
+    for task in scopeOwnedTasks:
       publishSpawnValue(task, seenScopes, seenValues, seenChunks)
-    for actor in current.ownedActors:
+    let scopeOwnedActors {.cursor.} = current.ownedActors
+    for actor in scopeOwnedActors:
       publishSpawnValue(actor, seenScopes, seenValues, seenChunks)
     current = current.parent
 
@@ -17088,7 +17133,8 @@ proc validateRequiredImplType(scope: Scope, typ: Value) =
         "type " & typ.typeName & " requires impl " & protocol.protocolName)
 
 proc validateRequiredImpls(scope: Scope) =
-  for typ in scope.requiredImplTypes:
+  let scopeRequiredImplTypes {.cursor.} = scope.requiredImplTypes
+  for typ in scopeRequiredImplTypes:
     scope.validateRequiredImplType(typ)
 
 proc isErrorValue(scope: Scope, value: Value): bool =
@@ -17554,14 +17600,16 @@ proc materializeCallerEvalParent(callerEnv: Value): Scope =
     let item = chain[i]
     # vars before slots: on mirrored scopes a not-yet-materialized vars
     # entry may be stale, and the slot overlay must win.
-    for name, value in item.vars:
+    let scopeVars {.cursor.} = item.vars
+    for name, value in scopeVars:
       if name.len == 0 or name[0] != '\0':
         result.defineOverlay(name, value)
     for index, name in item.slotNames:
       if name.len > 0 and name[0] != '\0' and index notin item.privateSlots and item.slotDefined(index):
         result.defineOverlay(name, item.slots[index])
-    for impl in item.impls:
-      result.impls.add impl
+    let scopeImpls {.cursor.} = item.impls
+    for impl in scopeImpls:
+      result.writableScopeExtras.impls.add impl
 
   let captured = newEnv(initTable[string, Value]())
   captureEnvMacros(captured, asMacroBindings(callerEnv.envCompilerMacros), source)
@@ -17593,7 +17641,8 @@ proc collectProtocolMatches(scope: Scope, recvType, message: Value,
                             bestDepth: var int, matches: var seq[Value]) =
   # Nearest-receiver selection is independent for each exact message
   # identity. Unrelated same-name identities are compared only afterward.
-  for impl in scope.impls:
+  let scopeImpls {.cursor.} = scope.impls
+  for impl in scopeImpls:
     let depth = recvType.receiverDistance(impl.receiver)
     if depth < 0 or (bestDepth >= 0 and depth > bestDepth):
       continue
@@ -17786,20 +17835,23 @@ proc validateLookupImpls(scope: Scope) =
   var local: seq[ProtocolImpl]
   var current = context
   while current != nil and current != root:
-    for impl in current.impls:
+    let scopeImpls {.cursor.} = current.impls
+    for impl in scopeImpls:
       local.add impl
     current = current.parent
   for i, impl in local:
     for j in i + 1 ..< local.len:
       discard impl.validateImplConflict(local[j], identicalIsDuplicate = true)
-    for canonical in root.impls:
+    let scopeImpls {.cursor.} = root.impls
+    for canonical in scopeImpls:
       discard impl.validateImplConflict(canonical, identicalIsDuplicate = true)
   var changes = root.impls
   changes.add local
   let recomposed = recomposeImplSets(app, root.impls,
     @[(scope: context, impls: context.impls)], changes)
   var stored: seq[ProtocolImpl]
-  for impl in recomposed.scopes[0].impls:
+  let scopeImpls {.cursor.} = recomposed.scopes[0].impls
+  for impl in scopeImpls:
     stored.add impl.implForScopeStorage(context)
   context.replaceScopeImpls(stored)
   context.implValidationEpoch = app.implEpoch
@@ -18117,7 +18169,7 @@ when dispatchCacheEnabled:
       var outerStamp = 0'u64
       if root.vars.len > 0:
         root.vars.withValue(name, bound):
-          value = bound[]
+          value = bound
           found = true
       if not found:
         if root.wildcardFallbacks.len > 0 and
@@ -18128,7 +18180,7 @@ when dispatchCacheEnabled:
             outer.slotIndex(name) >= 0:
           break resolve
         outer.vars.withValue(name, bound):
-          value = bound[]
+          value = bound
           found = true
           outerStamp = outer.namesGen
         if not found:
@@ -18406,8 +18458,8 @@ proc defineRuntimeMacro(scope: Scope, specification: RuntimeMacroDefinition,
       scope.slotNames.setLen(scope.slots.len)
     scope.slotNames[slot] = "\x00gene_macro:" & $slot
     if scope.slots.len > 64:
-      scope.slotDefinedOverflow.setLen(scope.slots.len - 64)
-    scope.privateSlots.add slot
+      scope.writableScopeExtras.slotDefinedOverflow.setLen(scope.slots.len - 64)
+    scope.writableScopeExtras.privateSlots.add slot
   scope.slots[slot] = functionForScopeStorage(function, scope, binding = true)
   scope.markSlotDefined(slot)
   if not found:
@@ -18600,7 +18652,8 @@ proc annotateDefaultReturnFailure(error: ref GeneError, proto: FunctionProto,
   var matches = 0
   var visible = callers[^1].scope
   while visible != nil:
-    for impl in visible.impls:
+    let scopeImpls {.cursor.} = visible.impls
+    for impl in scopeImpls:
       if not impl.managedContract:
         continue
       let depth = recvType.receiverDistance(impl.receiver)
@@ -20478,7 +20531,8 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
     for i in 0 ..< candidate.slots.len:
       if candidate.slotDefined(i) and valueCapturesScope(candidate.slots[i], target, seen):
         return true
-    for item in candidate.vars.values:
+    let scopeVars {.cursor.} = candidate.vars
+    for item in scopeVars.values:
       if valueCapturesScope(item, target, seen):
         return true
     false
@@ -20650,12 +20704,14 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
     discardFrameLoops()
     if fiber != nil and curFrameKind == fkTaskScopeBody and curOwnedScope != nil:
       var pending = NIL
-      for task in curOwnedScope.ownedTasks:
+      let scopeOwnedTasks {.cursor.} = curOwnedScope.ownedTasks
+      for task in scopeOwnedTasks:
         if task.kind == vkTask and not task.taskDone:
           pending = task
           break
       if pending.kind == vkNil:
-        for task in curOwnedScope.ownedCleanupTasks:
+        let scopeOwnedCleanupTasks {.cursor.} = curOwnedScope.ownedCleanupTasks
+        for task in scopeOwnedCleanupTasks:
           if task.kind == vkTask and not task.taskDone:
             pending = task
             break
@@ -22349,7 +22405,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
             scope.forceOverlayImpls = savedForceOverlay
           if proto.requiredImplCount > 0:
             if proto.staticTopLevel:
-              scope.requiredImplTypes.add typ
+              scope.writableScopeExtras.requiredImplTypes.add typ
             else:
               scope.validateRequiredImplType(typ)
           spush typ
@@ -22404,7 +22460,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
           let enumType = newEnum(proto.name, proto.typeParams, variants,
                                  proto.backingType, scope, messages)
           let annotationScope = newScope(scope)
-          annotationScope.vars[proto.name] = enumType
+          annotationScope.writableScopeExtras.vars[proto.name] = enumType
           annotationScope.touchNames()
           for message in proto.messages:
             if message.declaresOverride:
@@ -25410,7 +25466,7 @@ proc abandonReplInput(scope: Scope, chunk: Chunk, requiredTypesLen: int) =
       assembly.scope = nil
       scope.implAssembly = nil
   if scope.requiredImplTypes.len > requiredTypesLen:
-    scope.requiredImplTypes.setLen(requiredTypesLen)
+    scope.writableScopeExtras.requiredImplTypes.setLen(requiredTypesLen)
 
 proc run*(chunk: Chunk, scope: Scope, validateImplRequirements = true): Value =
   enterVm()
@@ -25555,7 +25611,8 @@ proc runReplSession*(scope: Scope,
         if options.finishDraft != nil: options.finishDraft()
         let context = scopeMacroBindings(scope)
         var existingValues: seq[string]
-        for name in scope.vars.keys: existingValues.add name
+        let scopeVars {.cursor.} = scope.vars
+        for name in scopeVars.keys: existingValues.add name
         for index, name in scope.slotNames:
           if index notin scope.privateSlots and name notin existingValues:
             existingValues.add name
@@ -27591,7 +27648,8 @@ proc visibleProtocolQualifiers(scope: Scope): seq[tuple[value: Value, path: stri
       visibleRoots.incl name
       let path = if name == CurrentNamespaceBindingName: "" else: name
       pending.add (value: current.slots[index], path: path)
-    for name, value in current.vars:
+    let scopeVars {.cursor.} = current.vars
+    for name, value in scopeVars:
       if name notin visibleRoots:
         visibleRoots.incl name
         let path = if name == CurrentNamespaceBindingName: "" else: name
@@ -27624,7 +27682,8 @@ proc visibleProtocolQualifiers(scope: Scope): seq[tuple[value: Value, path: stri
         seen.incl name
         let path = if item.path.len == 0: name else: item.path & "/" & name
         pending.add (value: owner.slots[index], path: path)
-      for name, value in owner.vars:
+      let scopeVars {.cursor.} = owner.vars
+      for name, value in scopeVars:
         if name notin seen and name notin owner.exportExcludedNames:
           let path = if item.path.len == 0: name else: item.path & "/" & name
           pending.add (value: value, path: path)
@@ -27645,7 +27704,8 @@ proc visibleProtocolMessageHints(scope: Scope, recvType: Value,
         result.add qualifier.path & ":" & message
   var current = scope
   while current != nil:
-    for impl in current.impls:
+    let scopeImpls {.cursor.} = current.impls
+    for impl in scopeImpls:
       if recvType.receiverDistance(impl.receiver) < 0:
         continue
       for entry in impl.messages:
@@ -29234,7 +29294,8 @@ proc biRuntimeMessages(args: openArray[Value], call: ptr NativeCall): Value {.ni
       let qualifiers = visibleProtocolQualifiers(scope)
       var current = scope
       while current != nil:
-        for impl in current.impls:
+        let scopeImpls {.cursor.} = current.impls
+        for impl in scopeImpls:
           if recvType.receiverDistance(impl.receiver) < 0:
             continue
           for entry in impl.messages:
@@ -29623,9 +29684,11 @@ proc replBindingNames*(scope: Scope): tuple[local, builtin: seq[string]] =
     for index, name in current.slotNames:
       if index notin current.privateSlots:
         consider(name, current.slotDefined(index))
-    for name in current.vars.keys:
+    let scopeVars {.cursor.} = current.vars
+    for name in scopeVars.keys:
       consider(name, true)
-    for name, fallback in current.wildcardFallbacks:
+    let scopeWildcardFallbacks {.cursor.} = current.wildcardFallbacks
+    for name, fallback in scopeWildcardFallbacks:
       consider(name, not fallback.parentCollision and fallback.conflicts.len == 0)
     current = current.parent
 
@@ -29661,7 +29724,8 @@ proc replMemberNames*(target: Value): seq[string] =
   of vkNamespace, vkModule:
     let ns = if target.kind == vkModule: target.moduleRootNamespace else: target
     let owner {.cursor.} = ns.borrowedNsScope
-    for name in owner.vars.keys:
+    let scopeVars {.cursor.} = owner.vars
+    for name in scopeVars.keys:
       if canReadExport(ns, owner, name):
         result.add name
     if owner.varsDirty:
@@ -36324,7 +36388,8 @@ proc validateProspectiveBase(scope: Scope,
   for local in enumerable:
     for global in canonical:
       discard local.validateImplConflict(global)
-  for typ in scope.requiredImplTypes:
+  let scopeRequiredImplTypes {.cursor.} = scope.requiredImplTypes
+  for typ in scopeRequiredImplTypes:
     for protocol in typ.typeRequiredProtocols:
       if not (typ.typeDeclaresMessageFreeProtocol(protocol) or
               enumerable.collectionHasImpl(typ, protocol) or
@@ -36350,7 +36415,8 @@ proc reloadedImporterImpl(old: ProtocolImpl,
 proc rebuildImplScopeIndex(app: Application) =
   app.implScopeIndex.clear()
   for scope in app.baseScopes:
-    for impl in scope.impls:
+    let scopeImpls {.cursor.} = scope.impls
+    for impl in scopeImpls:
       if impl.visibility == ivScoped:
         app.addIndexedScope(scope, impl)
 
@@ -36431,12 +36497,14 @@ proc reloadFileModule*(app: Application, path: string): Value =
     discard run(artifact.chunk, replacementScope)
 
     var canonical: seq[ProtocolImpl]
-    for impl in app.builtinsScope().impls:
+    let canonicalImpls {.cursor.} = app.builtinsScope().impls
+    for impl in canonicalImpls:
       if impl.originPath != absPath:
         canonical.add impl
     var newScoped: seq[ProtocolImpl]
     var retained: seq[ProtocolImpl]
-    for impl in replacementScope.impls:
+    let replacementImpls {.cursor.} = replacementScope.impls
+    for impl in replacementImpls:
       case impl.visibility
       of ivCanonical:
         canonical.add impl
@@ -36454,7 +36522,8 @@ proc reloadFileModule*(app: Application, path: string): Value =
       if scope == oldScope:
         continue
       var prospective: seq[ProtocolImpl]
-      for impl in scope.impls:
+      let scopeImpls {.cursor.} = scope.impls
+      for impl in scopeImpls:
         if impl.imported and impl.originPath == absPath:
           prospective.add impl.reloadedImporterImpl(newScoped, absPath)
         else:
@@ -36466,7 +36535,8 @@ proc reloadFileModule*(app: Application, path: string): Value =
     for impl in oldRootImpls:
       if impl.originPath == absPath:
         changes.add impl
-    for impl in oldScope.impls:
+    let oldImpls {.cursor.} = oldScope.impls
+    for impl in oldImpls:
       if not impl.imported:
         changes.add impl
     let recomposed = recomposeImplSets(app, canonical, updatedScopes, changes)
@@ -37421,7 +37491,8 @@ proc biSandboxGenerationGraph(args: openArray[Value],
 
 proc implsWithoutGeneration(app: Application,
                             owned: openArray[ProtocolImpl]): seq[ProtocolImpl] =
-  for candidate in app.builtinsScope().impls:
+  let scopeImpls {.cursor.} = app.builtinsScope().impls
+  for candidate in scopeImpls:
     var remove = false
     for target in owned:
       if candidate.protocol.bits == target.protocol.bits and

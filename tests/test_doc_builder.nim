@@ -731,7 +731,8 @@ proc docTestMacroNames(scope: Scope): seq[string] =
 
 proc docTestScopeNames(scope: Scope): seq[string] =
   scope.materializeMirroredVars()
-  for name in scope.vars.keys:
+  let scopeVars {.cursor.} = scope.vars
+  for name in scopeVars.keys:
     if name.len == 0 or name[0] == '\0':
       continue
     if name in ["this_mod", "this_pkg"]:

@@ -219,6 +219,25 @@ proc checkPooledPendingReference(generalCall: bool) =
   doAssert raised, "a pooled call must not return an unresolved reference marker"
 
 suite "VM — scope ownership and reuse":
+  test "optional scope state stays absent on reads and empty writes":
+    let parent = newScope()
+    let child = newScope(parent)
+    check child.vars.len == 0
+    check child.impls.len == 0
+    child.strictErrorLease = nil
+    child.slotTypes = @[]
+    child.moduleExecutionPolicy = nil
+    check not child.hasScopeExtras
+
+    parent.define("answer", newInt(42))
+    check parent.hasScopeExtras
+    check child.lookup("answer") == newInt(42)
+    check not child.hasScopeExtras
+    child.define("answer", newInt(7))
+    check child.hasScopeExtras
+    check child.lookup("answer") == newInt(7)
+    check parent.lookup("answer") == newInt(42)
+
   test "simple pooled calls inherit new module and generation metadata":
     checkPooledMetadata(false)
 
@@ -975,7 +994,8 @@ suite "compiler — GIR emission":
       "(fn twice [n] (* n 2)) (fn wrap [n] [n]) " &
       "((1 -> + 2) -> wrap => twice)"), scope)
     scope.materializeMirroredVars()
-    for name, _ in scope.vars:
+    let scopeVars {.cursor.} = scope.vars
+    for name, _ in scopeVars:
       check not name.startsWith("\x00gene_pipeline_")
       check not name.startsWith("\x00gene_iterate_")
       check not name.startsWith("\x00gene_item_")

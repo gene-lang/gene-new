@@ -23,9 +23,9 @@ suite "REPL completion":
     scope.slots = @[NIL, NIL, newInt(2)]
     scope.slotDefinedBits = 0b110'u64
     scope.privateSlots = @[2]
-    scope.vars["shadowed"] = newInt(3) # a stale mirror
-    scope.wildcardFallbacks["imported"] = WildcardFallback(value: NIL)
-    scope.wildcardFallbacks["ambiguous"] = WildcardFallback(value: NIL,
+    scope.writableScopeExtras.vars["shadowed"] = newInt(3) # a stale mirror
+    scope.writableScopeExtras.wildcardFallbacks["imported"] = WildcardFallback(value: NIL)
+    scope.writableScopeExtras.wildcardFallbacks["ambiguous"] = WildcardFallback(value: NIL,
       conflicts: @["other"])
     let choices = scope.completionNames("")
     check choices[0 .. 1] == @["imported", "shadowed"]

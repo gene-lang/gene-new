@@ -64,9 +64,9 @@ when defined(geneAtomicGenerationRetirementProbe):
       # Changing its capacity also detects a collector enumerating stale data.
       while atomicLoadN(addr state.stop, ATOMIC_ACQUIRE) == 0:
         for i in 0 ..< 32:
-          state.value.nsScope.vars["foreign" & $i] = newInt(i)
+          state.value.nsScope.writableScopeExtras.vars["foreign" & $i] = newInt(i)
         for i in 0 ..< 32:
-          state.value.nsScope.vars.del("foreign" & $i)
+          state.value.nsScope.writableScopeExtras.vars.del("foreign" & $i)
         discard atomicFetchAdd(addr state.writes, 1, ATOMIC_RELEASE)
 
   type ForeignTransfer = ref object
@@ -169,7 +169,7 @@ suite "AtomicArc generation retirement qualification":
     check not root.scopeHasOtherOwners()
     check not root.callScopeMayCycle()
     check retireReturningCallScope(root) == 0
-    root.vars.clear() # deliberate teardown of a test-owned cycle
+    root.writableScopeExtras.vars.clear() # deliberate teardown of a test-owned cycle
 
   when not defined(geneAtomicGenerationRetirementProbe):
     test "normal AtomicArc does not enable generation retirement":
@@ -178,7 +178,7 @@ suite "AtomicArc generation retirement qualification":
       check retireReleasedGenerations(roots) == 0
       check roots.len == 1
       check roots[0].lookup("answer").intVal == 42
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
   else:
     test "the AtomicArc header adapter passes its independent layout probe":
       check generationRetirementAvailable()
@@ -364,7 +364,7 @@ suite "AtomicArc generation retirement qualification":
       geneRootRelease(retained)
       check testRetireAtomicGenerationRoots(host, roots) == 0
       check roots[0].scopePublishedForRetirement
-      roots[0].vars.clear() # explicit cleanup; published collection is not enabled
+      roots[0].writableScopeExtras.vars.clear() # explicit cleanup; published collection is not enabled
       roots.setLen(0)
 
     test "publication pins lexical ancestors and weak defining scopes":
@@ -376,7 +376,7 @@ suite "AtomicArc generation retirement qualification":
         check nested.scopePublishedForRetirement
         check roots[0].scopePublishedForRetirement
       check testRetireAtomicGenerationRoots(host, roots) == 0
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "a published candidate retains the whole mixed batch":
@@ -385,7 +385,7 @@ suite "AtomicArc generation retirement qualification":
       check testRetireAtomicGenerationRoots(host, roots) == 0
       check roots.len == 2
       check roots[1].lookup("answer").intVal == 42
-      for root in roots: root.vars.clear()
+      for root in roots: root.writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "native roots publish Scope edges in compiled constants":
@@ -398,7 +398,7 @@ suite "AtomicArc generation retirement qualification":
         geneRootRelease(retained)
         proto.chunk.constants.setLen(0)
       check testRetireAtomicGenerationRoots(host, roots) == 0
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "native Type method code publishes its constant environments":
@@ -414,7 +414,7 @@ suite "AtomicArc generation retirement qualification":
         geneRootRelease(native)
         proto.chunk.constants.setLen(0)
       check testRetireAtomicGenerationRoots(host, roots) == 0
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "code headers and error proof targets publish their environments":
@@ -440,7 +440,7 @@ suite "AtomicArc generation retirement qualification":
           geneRootRelease(native)
           child.chunk.constants.setLen(0)
         check testRetireAtomicGenerationRoots(host, roots) == 0
-        roots[0].vars.clear()
+        roots[0].writableScopeExtras.vars.clear()
         roots.setLen(0)
 
     test "native module Scope exposure stays pinned after its handle drops":
@@ -450,7 +450,7 @@ suite "AtomicArc generation retirement qualification":
         check geneModuleScope(module) == roots[0]
         check roots[0].scopePublishedForRetirement
       check testRetireAtomicGenerationRoots(host, roots) == 0
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "prepared synchronous native callback dispatch Scopes stay pinned":
@@ -460,7 +460,7 @@ suite "AtomicArc generation retirement qualification":
         check callback != nil
         check roots[0].scopePublishedForRetirement
       check testRetireAtomicGenerationRoots(host, roots) == 0
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "published namespace graphs stay pinned even after an owner drops":
@@ -472,7 +472,7 @@ suite "AtomicArc generation retirement qualification":
       check testRetireAtomicGenerationRoots(host, roots) == 0
       check roots[0].lookup("answer").intVal == 42
       # Deliberate test cleanup, not a claim that published collection works.
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "a real worker completes before nested retirement enters its barrier":
@@ -517,7 +517,7 @@ suite "AtomicArc generation retirement qualification":
       finally:
         atomicStoreN(addr reader.stop, 1, ATOMIC_RELEASE)
         joinThread(thread)
-      roots[0].vars.clear() # deliberate cleanup after the foreign thread exits
+      roots[0].writableScopeExtras.vars.clear() # deliberate cleanup after the foreign thread exits
       roots.setLen(0)
 
     test "a foreign Scope writer is never enumerated by retirement":
@@ -539,7 +539,7 @@ suite "AtomicArc generation retirement qualification":
         atomicStoreN(addr state.stop, 1, ATOMIC_RELEASE)
         joinThread(thread)
       check roots[0].lookup("answer").intVal == 42
-      roots[0].vars.clear()
+      roots[0].writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "foreign retain drop transfers remain permanently pinned":
@@ -566,7 +566,7 @@ suite "AtomicArc generation retirement qualification":
         atomicStoreN(addr state.stop, 1, ATOMIC_RELEASE)
         joinThread(thread)
       state.values = [NIL, NIL]
-      for root in roots: root.vars.clear()
+      for root in roots: root.writableScopeExtras.vars.clear()
       roots.setLen(0)
 
     test "late C ingress releases its managed Scope after physical retirement":

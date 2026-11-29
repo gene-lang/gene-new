@@ -546,6 +546,41 @@ type
     conflicts*: seq[string]
     parentCollision*: bool
 
+  ## Optional storage for lexical, module, and structured-concurrency state.
+  ScopeExtras* = object
+    strictErrorLease*: RootRef
+    compilerMacros*: RootRef # immutable compiler context; never a borrowed frame
+    runtimeMacroSlots*: RootRef # immutable definition-to-private-slot registry
+    vars*: Table[string, Value]
+    managedBindingPins*: Table[string, seq[Scope]]
+    wildcardFallbacks*: Table[string, WildcardFallback]
+    exportExcludedNames*: HashSet[string]
+    slotTypes*: seq[TypeBinding]
+    slotDefinedOverflow*: seq[bool]
+    privateSlots*: seq[int] # inline lexical locals are unavailable to name lookup
+    forwardBinder*: string  # ... except this one, the block's own binder
+    typeBoundaryToken*: TypeBoundaryToken
+    varTypes*: Table[string, TypeBinding]
+    impls*: seq[ProtocolImpl]
+    corePendingTypes*: seq[Value] # nominal Types awaiting unit activation
+    implAssembly*: RootRef # VM-owned forward declaration state, lexical for eval
+    implValidationEpoch*: uint64
+    requiredImplTypes*: seq[Value]
+    ## Immutable policy installed by the trusted sandbox host after a
+    ## declaration-only module load. A fresh budget is created whenever an
+    ## external call enters this module, so escaped functions and protocol
+    ## methods cannot bypass the loader's supervision boundary. Written only
+    ## through `moduleExecutionPolicy=`, which keeps `modulePoliciesInstalled`.
+    moduleExecutionPolicy: ModuleExecutionPolicy
+    ownedTasks*: seq[Value]
+    ownedCleanupTasks*: seq[Value] # physical I/O retirement; not user-cancelled
+    actorFailureStrategy*: ActorFailureStrategy
+    supervisorEvents*: Value
+    supervisorDeadLetters*: Value
+    actorMaxRestarts*: int      # supervisor ^max_restarts; <= 0 unlimited
+    actorRestartWindowMs*: int  # supervisor ^within_ms; <= 0 lifetime
+    ownedActors*: seq[Value]
+
   ## Lexical environment for the VM (a Nim ORC ref, so pure scope/namespace
   ## cycles are collectable). A first-class `Env` (design Section 11.1) is a
   ## later, richer concept.
@@ -556,23 +591,18 @@ type
   Scope* = ref object
     retirementPublished: int # permanent raw/worker publication exclusion
     application*: RuntimeContext
-    strictErrorLease*: RootRef
-    compilerMacros*: RootRef # immutable compiler context; never a borrowed frame
-    runtimeMacroSlots*: RootRef # immutable definition-to-private-slot registry
     parent*: Scope
-    vars*: Table[string, Value]
-    managedBindingPins*: Table[string, seq[Scope]]
-    wildcardFallbacks*: Table[string, WildcardFallback]
-    exportExcludedNames*: HashSet[string]
     slots*: seq[Value]
-    slotTypes*: seq[TypeBinding]
     slotDefinedBits*: uint64
-    slotDefinedOverflow*: seq[bool]
     slotNames*: seq[string]
-    privateSlots*: seq[int] # inline lexical locals are unavailable to name lookup
+    evalBudget*: EvalBudget
+    moduleBase*: Scope      # cached ancestor module root; roots identify self via moduleRoot
+    moduleRefs*: ModuleRefTable
+    sandboxGenerationId*: uint64
+    annotationSelfType*: Value # lexical type context of the current method body
+    extras: ref ScopeExtras # owned only by this scope, allocated on demand
     slotMirror*: bool
     forwardDefines*: bool   # an if_present block: declarations go to the parent
-    forwardBinder*: string  # ... except this one, the block's own binder
     varsDirty*: bool  # mirrored slot writes pending materialization into vars
     simpleCallScope*: bool
     captureMirror*: bool    # a closure's copy of values from an activation scope
@@ -580,14 +610,7 @@ type
     closureHeld*: bool      # a closure holds this call scope; never pool it
     nativeTouched*: bool    # a native that is handed the scope ran with it;
                             # a loop reusing the scope then resets all of it
-    typeBoundaryToken*: TypeBoundaryToken
     typeBoundarySnapshot*: bool
-    annotationSelfType*: Value # lexical type context of the current method body
-    varTypes*: Table[string, TypeBinding]
-    impls*: seq[ProtocolImpl]
-    corePendingTypes*: seq[Value] # nominal Types awaiting unit activation
-    implAssembly*: RootRef # VM-owned forward declaration state, lexical for eval
-    implValidationEpoch*: uint64
     implValidationActive*: bool
     implOverlayRoot*: bool  # eval-local impls register here, never application-wide
     implStageRoot*: bool    # module impls remain pending until atomic activation
@@ -597,29 +620,10 @@ type
                             # load, cache, reload and retirement govern its
                             # lifetime; a plain run or eval root is not one
     sandboxGenerationReleased*: bool # generation released or discarded; retirement root
-    moduleBase*: Scope      # cached ancestor module root; roots identify self via moduleRoot
     moduleStatic*: bool     # unconditional module/namespace declaration scope
-    moduleRefs*: ModuleRefTable
     borrowedCallerEnv*: bool # scope or ancestor is inside a live syntax call
-    requiredImplTypes*: seq[Value]
-    evalBudget*: EvalBudget
-    ## Immutable policy installed by the trusted sandbox host after a
-    ## declaration-only module load. A fresh budget is created whenever an
-    ## external call enters this module, so escaped functions and protocol
-    ## methods cannot bypass the loader's supervision boundary. Written only
-    ## through `moduleExecutionPolicy=`, which keeps `modulePoliciesInstalled`.
-    moduleExecutionPolicy: ModuleExecutionPolicy
-    sandboxGenerationId*: uint64
     ownsTasks*: bool
-    ownedTasks*: seq[Value]
-    ownedCleanupTasks*: seq[Value] # physical I/O retirement; not user-cancelled
     ownsActors*: bool
-    actorFailureStrategy*: ActorFailureStrategy
-    supervisorEvents*: Value
-    supervisorDeadLetters*: Value
-    actorMaxRestarts*: int      # supervisor ^max_restarts; <= 0 unlimited
-    actorRestartWindowMs*: int  # supervisor ^within_ms; <= 0 lifetime
-    ownedActors*: seq[Value]
     ## Stamps of this scope's by-name view, which the VM's lookup caches
     ## compare instead of repeating a lookup (see "By-name load cache" and
     ## "Namespace member cache" in vm.nim).
@@ -1438,6 +1442,66 @@ type
     boundScope: Scope     # where the value was written — impls resolve there
     weakScope: pointer    # scope-owned binding back-reference
 
+let emptyScopeExtras = default(ScopeExtras)
+
+proc hasScopeExtras*(scope: Scope): bool {.inline.} =
+  scope.extras != nil
+
+proc readScopeExtras*(scope: Scope): lent ScopeExtras {.inline.} =
+  ## Bind a cursor to this view before iterating its collections. Nim copies
+  ## a getter expression used as an iterator argument, which would add Value
+  ## and Scope owners during cycle analysis and publication walks.
+  if scope.extras == nil:
+    return emptyScopeExtras
+  return scope.extras[]
+
+proc writableScopeExtras*(scope: Scope): var ScopeExtras {.inline.} =
+  ## Allocate only on a write that needs storage. Reads borrow immutable
+  ## defaults when an activation has no extra state.
+  if scope.extras == nil:
+    new(scope.extras)
+  return scope.extras[]
+
+template scopeExtraField(field, setter: untyped) =
+  type FieldType = typeof(emptyScopeExtras.field)
+  proc field*(scope: Scope): lent FieldType {.inline.} =
+    return scope.readScopeExtras.field
+  proc setter*(scope: Scope, value: sink FieldType) {.inline.} =
+    # Resetting an untouched scope to an empty value needs no storage.
+    let populated =
+      when FieldType is (seq | Table | HashSet | string): value.len != 0
+      elif FieldType is Value: value.bits != 0
+      else: value != default(FieldType)
+    if scope.extras != nil or populated:
+      scope.writableScopeExtras.field = value
+
+scopeExtraField(actorFailureStrategy, `actorFailureStrategy=`)
+scopeExtraField(actorMaxRestarts, `actorMaxRestarts=`)
+scopeExtraField(actorRestartWindowMs, `actorRestartWindowMs=`)
+scopeExtraField(compilerMacros, `compilerMacros=`)
+scopeExtraField(corePendingTypes, `corePendingTypes=`)
+scopeExtraField(exportExcludedNames, `exportExcludedNames=`)
+scopeExtraField(forwardBinder, `forwardBinder=`)
+scopeExtraField(implAssembly, `implAssembly=`)
+scopeExtraField(implValidationEpoch, `implValidationEpoch=`)
+scopeExtraField(impls, `impls=`)
+scopeExtraField(managedBindingPins, `managedBindingPins=`)
+scopeExtraField(ownedActors, `ownedActors=`)
+scopeExtraField(ownedCleanupTasks, `ownedCleanupTasks=`)
+scopeExtraField(ownedTasks, `ownedTasks=`)
+scopeExtraField(privateSlots, `privateSlots=`)
+scopeExtraField(requiredImplTypes, `requiredImplTypes=`)
+scopeExtraField(runtimeMacroSlots, `runtimeMacroSlots=`)
+scopeExtraField(slotDefinedOverflow, `slotDefinedOverflow=`)
+scopeExtraField(slotTypes, `slotTypes=`)
+scopeExtraField(strictErrorLease, `strictErrorLease=`)
+scopeExtraField(supervisorDeadLetters, `supervisorDeadLetters=`)
+scopeExtraField(supervisorEvents, `supervisorEvents=`)
+scopeExtraField(typeBoundaryToken, `typeBoundaryToken=`)
+scopeExtraField(varTypes, `varTypes=`)
+scopeExtraField(vars, `vars=`)
+scopeExtraField(wildcardFallbacks, `wildcardFallbacks=`)
+
 var moduleExecutionPolicyInstalled: bool
   ## Set before any scope is given a module execution policy, and never
   ## cleared. Until then no call can enter one, so the call budget code does
@@ -1448,7 +1512,8 @@ proc modulePoliciesInstalled*(): bool {.inline.} =
   atomicLoadN(addr moduleExecutionPolicyInstalled, ATOMIC_ACQUIRE)
 
 proc moduleExecutionPolicy*(scope: Scope): ModuleExecutionPolicy {.inline.} =
-  scope.moduleExecutionPolicy
+  if scope.extras != nil:
+    result = scope.extras.moduleExecutionPolicy
 
 proc `moduleExecutionPolicy=`*(scope: Scope,
                                policy: ModuleExecutionPolicy) {.inline.} =
@@ -1456,7 +1521,8 @@ proc `moduleExecutionPolicy=`*(scope: Scope,
   ## exists while `modulePoliciesInstalled` is false.
   if policy != nil:
     atomicStoreN(addr moduleExecutionPolicyInstalled, true, ATOMIC_RELEASE)
-  scope.moduleExecutionPolicy = policy
+  if scope.extras != nil or policy != nil:
+    scope.writableScopeExtras.moduleExecutionPolicy = policy
 
 # ---------------------------------------------------------------------------
 # Interning (symbols are immediate indices; prop-key strings are deduplicated)
@@ -3273,6 +3339,7 @@ proc scopeOwnedReferences(owner: Scope, target: uint64): int =
   ## held by containers whose *entire* reference count the scope already
   ## accounts for. An externally retained or shared container keeps its
   ## references external, even if it is also stored here.
+  let extra {.cursor.} = owner.readScopeExtras
   var references = initTable[uint64, int]()
   template count(value: Value) =
     block:
@@ -3281,18 +3348,18 @@ proc scopeOwnedReferences(owner: Scope, target: uint64): int =
         references[key] = references.getOrDefault(key) + 1
   for i in 0 ..< owner.slots.len:
     count(owner.slots[i])
-  for value in owner.vars.values:
+  for value in extra.vars.values:
     count(value)
-  for fallback in owner.wildcardFallbacks.values:
+  for fallback in extra.wildcardFallbacks.values:
     count(fallback.value)
-  for binding in owner.slotTypes:
+  for binding in extra.slotTypes:
     count(binding.expr)
-  for binding in owner.varTypes.values:
+  for binding in extra.varTypes.values:
     count(binding.expr)
   count(owner.annotationSelfType)
-  for value in owner.requiredImplTypes:
+  for value in extra.requiredImplTypes:
     count(value)
-  for value in owner.corePendingTypes:
+  for value in extra.corePendingTypes:
     count(value)
   if owner.moduleRefs != nil:
     for entry in owner.moduleRefs.entries.values:
@@ -3300,13 +3367,13 @@ proc scopeOwnedReferences(owner: Scope, target: uint64): int =
         count(entry.value)
   count(owner.supervisorEvents)
   count(owner.supervisorDeadLetters)
-  for value in owner.ownedTasks:
+  for value in extra.ownedTasks:
     count(value)
-  for value in owner.ownedCleanupTasks:
+  for value in extra.ownedCleanupTasks:
     count(value)
-  for value in owner.ownedActors:
+  for value in extra.ownedActors:
     count(value)
-  for impl in owner.impls:
+  for impl in extra.impls:
     count(impl.protocol)
     count(impl.receiver)
     for message in impl.messages:
@@ -3643,6 +3710,7 @@ proc expandRetireScope(g: var RetireGraph, idx: int, counting: static bool) =
   ## and discover their targets. Otherwise only weak edges are collected, for a
   ## live node whose uncounted strong edges already make their targets live.
   let s {.cursor.} = cast[Scope](g.nodes[idx].address)
+  let extra {.cursor.} = s.readScopeExtras
   when counting:
     g.nodes[idx].expanded = true
   template value(v: Value) =
@@ -3659,12 +3727,12 @@ proc expandRetireScope(g: var RetireGraph, idx: int, counting: static bool) =
     scopeRef(s.moduleBase)
     for i in 0 ..< s.slots.len:
       value(s.slots[i])
-    for v in s.vars.values:
+    for v in extra.vars.values:
       value(v)
-    for pins in s.managedBindingPins.values:
+    for pins in extra.managedBindingPins.values:
       for source in pins:
         scopeRef(source)
-    for fallback in s.wildcardFallbacks.values:
+    for fallback in extra.wildcardFallbacks.values:
       value(fallback.value)
     value(s.annotationSelfType)
     for i in 0 ..< s.requiredImplTypes.len:
@@ -3687,11 +3755,11 @@ proc expandRetireScope(g: var RetireGraph, idx: int, counting: static bool) =
     value(s.slotTypes[i].expr)
     scopeRef(s.slotTypes[i].scope)
     weakScope(s.slotTypes[i].weakScope)
-  for binding in s.varTypes.values:
+  for binding in extra.varTypes.values:
     value(binding.expr)
     scopeRef(binding.scope)
     weakScope(binding.weakScope)
-  for impl in s.impls:
+  for impl in extra.impls:
     when counting:
       value(impl.protocol)
       value(impl.receiver)
@@ -3913,26 +3981,28 @@ type RetiredScopeBindings = object
 
 proc takeRetiredBindings(s: Scope): RetiredScopeBindings =
   s.touchNames()
-  result.vars = move s.vars
-  result.managedBindingPins = move s.managedBindingPins
-  result.wildcardFallbacks = move s.wildcardFallbacks
   result.slots = move s.slots
-  result.slotTypes = move s.slotTypes
-  result.varTypes = move s.varTypes
   result.annotationSelfType = move s.annotationSelfType
-  result.impls = move s.impls
-  result.requiredImplTypes = move s.requiredImplTypes
-  result.corePendingTypes = move s.corePendingTypes
   result.moduleRefs = move s.moduleRefs
-  result.supervisorEvents = move s.supervisorEvents
-  result.supervisorDeadLetters = move s.supervisorDeadLetters
-  result.ownedTasks = move s.ownedTasks
-  result.ownedCleanupTasks = move s.ownedCleanupTasks
-  result.ownedActors = move s.ownedActors
+  if s.extras != nil:
+    let extra {.cursor.} = s.extras
+    result.vars = move extra.vars
+    result.managedBindingPins = move extra.managedBindingPins
+    result.wildcardFallbacks = move extra.wildcardFallbacks
+    result.slotTypes = move extra.slotTypes
+    result.varTypes = move extra.varTypes
+    result.impls = move extra.impls
+    result.requiredImplTypes = move extra.requiredImplTypes
+    result.corePendingTypes = move extra.corePendingTypes
+    result.supervisorEvents = move extra.supervisorEvents
+    result.supervisorDeadLetters = move extra.supervisorDeadLetters
+    result.ownedTasks = move extra.ownedTasks
+    result.ownedCleanupTasks = move extra.ownedCleanupTasks
+    result.ownedActors = move extra.ownedActors
+    extra.privateSlots.setLen(0)
+    extra.slotDefinedOverflow.setLen(0)
   s.slotNames.setLen(0)
-  s.privateSlots.setLen(0)
   s.slotDefinedBits = 0
-  s.slotDefinedOverflow.setLen(0)
   s.slotMirror = false
   s.varsDirty = false
 
@@ -3942,7 +4012,7 @@ proc moduleHeldOutside(root: Scope): bool =
   ## would conclude, so a retained generation skips it.
   var bits = 0'u64
   root.vars.withValue("this_mod", binding):
-    bits = binding[].bits
+    bits = binding.bits
   if bits shr TAG_SHIFT != OBJECT_TAG:
     return false
   let data {.cursor.} = cast[GeneObjectData](cast[pointer](bits and PAYLOAD_MASK))
@@ -4323,7 +4393,8 @@ proc callScopeMayCycle*(scope: Scope): bool =
   for i in 0 ..< scope.slots.len:
     if capturesScopeChain(scope.slots[i], scope, budget, seen, nested = false):
       return true
-  for v in scope.vars.values:
+  let scopeVars {.cursor.} = scope.vars
+  for v in scopeVars.values:
     if capturesScopeChain(v, scope, budget, seen, nested = false):
       return true
   false
@@ -4523,7 +4594,8 @@ proc reachesTaskState(v: Value, target: pointer, budget: var int,
         return false
       for i in 0 ..< scope.slots.len:
         if reachesTaskState(scope.slots[i], target, budget, visited): return true
-      for value in scope.vars.values:
+      let scopeVars {.cursor.} = scope.vars
+      for value in scopeVars.values:
         if reachesTaskState(value, target, budget, visited): return true
       for i in 0 ..< scope.ownedTasks.len:
         if reachesTaskState(scope.ownedTasks[i], target, budget, visited): return true
@@ -4808,7 +4880,8 @@ proc bindingReferences(owner: Scope, key: uint64): int =
   for i in 0 ..< owner.slots.len:
     if owner.slots[i].bits == key:
       inc result
-  for value in owner.vars.values:
+  let scopeVars {.cursor.} = owner.vars
+  for value in scopeVars.values:
     if value.bits == key:
       inc result
 
@@ -4880,7 +4953,8 @@ proc shallowOwnedReferences(owner: Scope, target: uint64, exact: var bool): int 
     if not seen:
       root(key)
   var varIndex = 0
-  for value in owner.vars.values:
+  let scopeVars {.cursor.} = owner.vars
+  for value in scopeVars.values:
     let key = value.bits
     var seen = false
     for i in 0 ..< owner.slots.len:
@@ -4889,7 +4963,7 @@ proc shallowOwnedReferences(owner: Scope, target: uint64, exact: var bool): int 
         break
     if not seen:
       var earlier = 0
-      for other in owner.vars.values:
+      for other in scopeVars.values:
         if earlier == varIndex:
           break
         if other.bits == key:
@@ -11251,8 +11325,11 @@ proc replaceScopeImpls*(scope: Scope, impls: sink seq[ProtocolImpl]) =
   ## Releasing an impl's values can walk this scope's references
   ## (weakenOwnedTypeEnvironment -> scopeOwnedReferences). Assigning over the
   ## field destroyed the old list in place, and that walk read it half freed.
-  var previous = move scope.impls
-  scope.impls = impls
+  if scope.extras == nil:
+    scope.impls = impls
+    return
+  var previous = move scope.extras.impls
+  scope.extras.impls = impls
   previous.setLen(0)
 
 proc typeContractPending*(typ: Value): bool {.inline.} =

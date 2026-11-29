@@ -768,7 +768,7 @@ suite "managed native handles":
       check candidate.roots[0].scopePublishedForRetirement
     geneManagedRelease(managed)
     check testRetireAtomicGenerationRoots(host, candidate.roots) == 0
-    candidate.roots[0].vars.clear() # explicit cleanup, not a collection pass
+    candidate.roots[0].writableScopeExtras.vars.clear() # explicit cleanup, not a collection pass
     geneManagedEnvironmentRelease(environment)
 
   test "closed managed Channel cycles retire with queued weak Scopes":
@@ -1005,7 +1005,7 @@ suite "managed native handles":
     geneManagedRelease(candidate.root)
     geneRootRelease(legacy)
     check testRetireAtomicGenerationRoots(host, candidate.roots) == 0
-    candidate.roots[0].vars.clear() # explicit cleanup, not collection evidence
+    candidate.roots[0].writableScopeExtras.vars.clear() # explicit cleanup, not collection evidence
 
   test "shutdown closes admission and waits for owned roots and borrows":
     let root = geneManagedRootFromVm(domain, host, newInt(42))

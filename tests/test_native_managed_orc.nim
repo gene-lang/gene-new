@@ -33,7 +33,7 @@ suite "managed native ORC legacy handoff":
       geneManagedRelease(managed)
       check retireReleasedGenerations(pending) == 0
       check pending[0].lookup("answer").intVal == 42
-    pending[0].vars.clear() # explicit end of the legacy test's app lifetime
+    pending[0].writableScopeExtras.vars.clear() # explicit end of the legacy test's app lifetime
     geneManagedEnvironmentRelease(environment)
 
   test "explicit legacy export keeps weak protocol environment pinned":
@@ -54,7 +54,7 @@ suite "managed native ORC legacy handoff":
     check pending[0].scopePublishedForRetirement
     check retireReleasedGenerations(pending) == 0
     check pending[0].lookup("answer").intVal == 42
-    pending[0].vars.clear()
+    pending[0].writableScopeExtras.vars.clear()
 
   test "Gene Actor snapshot permanently publishes managed weak state":
     var pending: seq[Scope]
@@ -85,7 +85,7 @@ suite "managed native ORC legacy handoff":
     geneManagedEnvironmentRelease(environment)
     check retireReleasedGenerations(pending) == 0
     check pending[0].lookup("answer").intVal == 42
-    pending[0].vars.clear()
+    pending[0].writableScopeExtras.vars.clear()
 
   test "managed weak binding cycle retires after its handles release":
     proc batch(count: int) =

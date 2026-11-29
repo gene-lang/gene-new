@@ -720,7 +720,7 @@ proc geneManagedDefine*(environment: GeneManagedEnvironment,
       pins.add vm.publishManagedRootForRetirement(stored)
       scope.define(name, stored)
       if pins.len > 0:
-        scope.managedBindingPins[name] = pins
+        scope.writableScopeExtras.managedBindingPins[name] = pins
       result.status = gsOk
       result.value = geneManagedRootFromVm(domain, scope, stored)
     except GeneError as e:

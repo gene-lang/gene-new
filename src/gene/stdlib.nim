@@ -5573,7 +5573,8 @@ when not defined(geneWasm):
     var compiled: Chunk
     let context = scopeMacroBindings(session.scope)
     var existingValues: seq[string]
-    for name in session.scope.vars.keys: existingValues.add name
+    let scopeVars {.cursor.} = session.scope.vars
+    for name in scopeVars.keys: existingValues.add name
     for index, name in session.scope.slotNames:
       if index notin session.scope.privateSlots and name notin existingValues:
         existingValues.add name
@@ -7414,7 +7415,8 @@ proc serdeIndexScope(app: Application, scope: Scope, module: string,
     return
   visited.incl key
   scope.materializeMirroredVars()
-  for name, val in scope.vars:
+  let scopeVars {.cursor.} = scope.vars
+  for name, val in scopeVars:
     serdeIndexBinding(app, name, val, module, prefix, visited)
   for i in 0 ..< scope.slots.len:
     if i < scope.slotNames.len and scope.slotDefined(i):
@@ -11156,7 +11158,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   ioScope.define("flush_stdout", builtinNativeFn("io/flush_stdout", biIoFlushStdout))
   csvScope.define("AsyncReader", asyncReader)
   csvScope.define("IoResource", ioResource)
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: csvReaderType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11234,12 +11236,12 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
                                  repr = trNativeWrapper)
   root.define("IoFileReader", ioFileReaderType)
   ioScope.define("FileReader", ioFileReaderType)
-  root.impls.add ProtocolImpl(protocol: asyncReader,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncReader,
     receiver: ioFileReaderType,
     messages: @[ImplMessage(message: asyncReader.protocolMessages["read"],
       fn: builtinNativeCallFn("AsyncReader/read", biIoFileRead,
                               acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ioFileReaderType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11254,7 +11256,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
                                  repr = trNativeWrapper)
   root.define("IoFileWriter", ioFileWriterType)
   ioScope.define("FileWriter", ioFileWriterType)
-  root.impls.add ProtocolImpl(protocol: asyncWriter,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncWriter,
     receiver: ioFileWriterType,
     messages: @[
       ImplMessage(message: asyncWriter.protocolMessages["write"],
@@ -11263,7 +11265,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
       ImplMessage(message: asyncWriter.protocolMessages["flush"],
         fn: builtinNativeCallFn("AsyncWriter/flush", biIoFileFlush,
                                 acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ioFileWriterType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11281,12 +11283,12 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   root.define("IoPipeWriter", ioPipeWriterType)
   ioScope.define("PipeReader", ioPipeReaderType)
   ioScope.define("PipeWriter", ioPipeWriterType)
-  root.impls.add ProtocolImpl(protocol: asyncReader,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncReader,
     receiver: ioPipeReaderType,
     messages: @[ImplMessage(message: asyncReader.protocolMessages["read"],
       fn: builtinNativeCallFn("AsyncReader/read", biIoFileRead,
                               acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: asyncWriter,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncWriter,
     receiver: ioPipeWriterType,
     messages: @[
       ImplMessage(message: asyncWriter.protocolMessages["write"],
@@ -11296,7 +11298,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
         fn: builtinNativeCallFn("AsyncWriter/flush", biIoFileFlush,
                                 acceptsNamed = false))])
   for typ in [ioPipeReaderType, ioPipeWriterType]:
-    root.impls.add ProtocolImpl(protocol: ioResource, receiver: typ,
+    root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource, receiver: typ,
       messages: @[
         ImplMessage(message: ioResource.protocolMessages["close"],
           fn: builtinNativeCallFn("IoResource/close", biIoFileClose,
@@ -11310,12 +11312,12 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
                                 repr = trNativeWrapper)
   root.define("IoTcpStream", ioTcpStreamType)
   ioScope.define("TcpStream", ioTcpStreamType)
-  root.impls.add ProtocolImpl(protocol: asyncReader,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncReader,
     receiver: ioTcpStreamType,
     messages: @[ImplMessage(message: asyncReader.protocolMessages["read"],
       fn: builtinNativeCallFn("AsyncReader/read", biIoFileRead,
                               acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: asyncWriter,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncWriter,
     receiver: ioTcpStreamType,
     messages: @[
       ImplMessage(message: asyncWriter.protocolMessages["write"],
@@ -11324,7 +11326,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
       ImplMessage(message: asyncWriter.protocolMessages["flush"],
         fn: builtinNativeCallFn("AsyncWriter/flush", biIoFileFlush,
                                 acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ioTcpStreamType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11345,7 +11347,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   tcpListenerMessages["local_port"] = builtinNativeCallFn(
     "TcpListener/local_port", biIoTcpLocalPort, acceptsNamed = false)
   ioTcpListenerType.setTypeOwnMessages(tcpListenerMessages, NIL)
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ioTcpListenerType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11362,11 +11364,11 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   let ioTestType = newType("IoTestResource", NIL, @[], @[], root,
                            repr = trNativeWrapper)
   root.define("IoTestResource", ioTestType)
-  root.impls.add ProtocolImpl(protocol: asyncReader, receiver: ioTestType,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncReader, receiver: ioTestType,
     messages: @[ImplMessage(message: asyncReader.protocolMessages["read"],
       fn: builtinNativeCallFn("AsyncReader/read", biIoTestingRead,
                               acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: asyncWriter, receiver: ioTestType,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncWriter, receiver: ioTestType,
     messages: @[
       ImplMessage(message: asyncWriter.protocolMessages["write"],
         fn: builtinNativeCallFn("AsyncWriter/write", biIoTestingWrite,
@@ -11374,7 +11376,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
       ImplMessage(message: asyncWriter.protocolMessages["flush"],
         fn: builtinNativeCallFn("AsyncWriter/flush", biIoTestingFlush,
                                 acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: ioResource, receiver: ioTestType,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource, receiver: ioTestType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
         fn: builtinNativeCallFn("IoResource/close", biIoTestingClose,
@@ -11571,12 +11573,12 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
                                   repr = trNativeWrapper)
   root.define("OwnedHttpBody", ownedHttpBodyType)
   httpClientScope.define("BodyReader", ownedHttpBodyType)
-  root.impls.add ProtocolImpl(protocol: asyncReader,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: asyncReader,
     receiver: ownedHttpBodyType,
     messages: @[ImplMessage(message: asyncReader.protocolMessages["read"],
       fn: builtinNativeCallFn("AsyncReader/read", biOwnedHttpBodyRead,
                               acceptsNamed = false))])
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ownedHttpBodyType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11588,7 +11590,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
                                 acceptsNamed = false))])
   httpClientScope.define("open", builtinNativeCallFn("net/http_client/open",
     biOwnedHttpClientOpen))
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ownedHttpClientType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11614,7 +11616,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
     "NativeIngressSubscription/status", biNativeIngressStatus,
     acceptsNamed = false)
   ingressType.setTypeOwnMessages(ingressMethods, NIL)
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: ingressType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11633,7 +11635,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   nativeModuleMethods["status"] = builtinNativeCallFn(
     "NativeModule/status", biNativeModuleStatus, acceptsNamed = false)
   nativeModuleType.setTypeOwnMessages(nativeModuleMethods, NIL)
-  root.impls.add ProtocolImpl(protocol: ioResource,
+  root.writableScopeExtras.impls.add ProtocolImpl(protocol: ioResource,
     receiver: nativeModuleType,
     messages: @[
       ImplMessage(message: ioResource.protocolMessages["close"],
@@ -11704,7 +11706,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   dbSqliteScope.define("SqliteDb", sqliteDbType)
   dbSqliteScope.define("Db", dbProtocol)
   dbSqliteScope.define("DbError", dbError)
-  root.impls.add ProtocolImpl(
+  root.writableScopeExtras.impls.add ProtocolImpl(
     protocol: dbProtocol, receiver: sqliteDbType,
     messages: @[
       ImplMessage(message: dbMessages["exec"],
@@ -11735,7 +11737,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   dbPostgresScope.define("PostgresDb", postgresDbType)
   dbPostgresScope.define("Db", dbProtocol)
   dbPostgresScope.define("DbError", dbError)
-  root.impls.add ProtocolImpl(
+  root.writableScopeExtras.impls.add ProtocolImpl(
     protocol: dbProtocol, receiver: postgresDbType,
     messages: @[
       ImplMessage(message: dbMessages["exec"],
@@ -11808,7 +11810,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   storeSqliteScope.define("Store", storeProtocol)
   storeSqliteScope.define("StoreError", storeError)
   storeSqliteScope.define("SqliteStore", sqliteStoreType)
-  root.impls.add ProtocolImpl(
+  root.writableScopeExtras.impls.add ProtocolImpl(
     protocol: storeProtocol, receiver: sqliteStoreType,
     messages: @[
       ImplMessage(message: storeMessages["put"],
@@ -11842,7 +11844,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   storeFsScope.define("Store", storeProtocol)
   storeFsScope.define("StoreError", storeError)
   storeFsScope.define("FsStore", fsStoreType)
-  root.impls.add ProtocolImpl(
+  root.writableScopeExtras.impls.add ProtocolImpl(
     protocol: storeProtocol, receiver: fsStoreType,
     messages: @[
       ImplMessage(message: storeMessages["put"],

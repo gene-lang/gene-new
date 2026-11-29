@@ -13576,7 +13576,8 @@ suite "spec — naming convention":
       if scope == nil:
         continue
       scope.materializeMirroredVars()
-      for name, v in scope.vars:
+      let scopeVars {.cursor.} = scope.vars
+      for name, v in scopeVars:
         let qual = if prefix.len > 0: prefix & "/" & name else: name
         if '-' in name or (name.len > 1 and name.endsWith("!")):
           offenders.add qual

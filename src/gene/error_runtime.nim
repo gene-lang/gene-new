@@ -126,12 +126,13 @@ proc strictPrefixContext(registration: StrictErrorRegistration,
     original.materializeMirroredVars()
     let proxy = newScope(original.parent)
     proxy.exportExcludedNames = original.exportExcludedNames
-    for name, member in original.vars: proxy.vars[name] = member
-    proxy.vars[path[i + 1]] = replacement
+    let scopeVars {.cursor.} = original.vars
+    for name, member in scopeVars: proxy.writableScopeExtras.vars[name] = member
+    proxy.writableScopeExtras.vars[path[i + 1]] = replacement
     proxy.touchNames()
     replacement = newNamespace(path[i], proxy)
   result = newScope(declaration)
-  result.vars[path[0]] = replacement
+  result.writableScopeExtras.vars[path[0]] = replacement
   result.touchNames()
 
 proc resolveStrictRegistration(registration: StrictErrorRegistration): Value =
@@ -463,7 +464,8 @@ proc checkStrictScopeReplacement(app: Application, previous, replacement: Scope)
     if oldScope == wanted: return newScope
     oldScope.materializeMirroredVars()
     newScope.materializeMirroredVars()
-    for name, value in oldScope.vars:
+    let scopeVars {.cursor.} = oldScope.vars
+    for name, value in scopeVars:
       if value.kind != vkNamespace or not newScope.vars.hasKey(name): continue
       let fresh = newScope.vars[name]
       if fresh.kind != vkNamespace: continue

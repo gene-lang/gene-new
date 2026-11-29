@@ -924,7 +924,7 @@ proc registerEventNamespace(root: Scope) =
   let emitMessage = eventSinkProtocol.protocolMessages["emit"]
   for receiver in [busType, recordingSinkType, nullSinkType,
                    compositeSinkType]:
-    root.impls.add ProtocolImpl(
+    root.writableScopeExtras.impls.add ProtocolImpl(
       protocol: eventSinkProtocol, receiver: receiver,
       messages: @[ImplMessage(message: emitMessage, fn: emitNative)])
 

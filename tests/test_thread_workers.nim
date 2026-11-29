@@ -139,7 +139,7 @@ suite "threaded scheduler workers":
     let context = RuntimeContext(privateCompilerContext: true,
       compilerOwnerLane: currentEventLane() + 1)
     let root = newScope(application = context)
-    root.vars["value"] = newInt(7)
+    root.writableScopeExtras.vars["value"] = newInt(7)
     var roots: RuntimeContextRoots
     roots.addOwnedScope(root)
     check not retireRuntimeContextScopes(context, roots)
@@ -155,7 +155,7 @@ suite "threaded scheduler workers":
       compilerOwnerLane: currentEventLane())
     let root = newScope(application = context)
     let nested = newScope(root)
-    root.vars["value"] = newInt(7)
+    root.writableScopeExtras.vars["value"] = newInt(7)
     let namespace = newNamespace("published", nested)
     markSharedValue(namespace)
     check nested.scopePublishedForRetirement
