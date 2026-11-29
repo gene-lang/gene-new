@@ -29216,7 +29216,7 @@ proc planNamesCurrent(plan: CheckPlan, scope: Scope): bool =
     if value.bits != entry.binding.bits: return false
   true
 
-proc planCheck(plan: CheckPlan, value: Value, scope: Scope): bool
+proc planCheck(plan: CheckPlan, value: Value, scope: Scope, nested: bool): bool
 
 proc planSingleKind(plan: CheckPlan, kind: var ValueKind): bool {.inline.} =
   ## The one value kind an exact-kind plan admits, for a scalar List element
@@ -29231,7 +29231,7 @@ proc planSingleKind(plan: CheckPlan, kind: var ValueKind): bool {.inline.} =
       return true
   false
 
-proc planCheckList(plan: CheckPlan, value: Value, scope: Scope): bool =
+proc planCheckList(plan: CheckPlan, value: Value, scope: Scope, nested: bool): bool =
   if value.kind != vkList: return false
   let elem = plan.elem
   if elem.kind == cpAny or elem.kind == cpNone: return true
@@ -29241,26 +29241,30 @@ proc planCheckList(plan: CheckPlan, value: Value, scope: Scope): bool =
   # `bareScalarListSatisfied` takes on the general path.
   var scalarKind: ValueKind
   let singleKind = planSingleKind(elem, scalarKind)
-  if singleKind and value.listItemsAllOfKind(scalarKind): return true
+  if singleKind and value.listItemsAllOfKind(scalarKind):
+    # An enclosing proof leans on this list, so it must carry its own current
+    # stamp: a later store retires proofs only through a stamped container.
+    if nested and plan.stamp != 0: stampTypeProof(value, plan.stamp)
+    return true
   let items {.cursor.} = value.listItems
   for i in 0 ..< items.len:
-    if not planCheck(elem, items[i], scope): return false
+    if not planCheck(elem, items[i], scope, true): return false
   if plan.stamp != 0: stampTypeProof(value, plan.stamp)
   if singleKind: value.noteListItemsKind(scalarKind)
   true
 
-proc planCheckSet(plan: CheckPlan, value: Value, scope: Scope): bool =
+proc planCheckSet(plan: CheckPlan, value: Value, scope: Scope, nested: bool): bool =
   if value.kind != vkSet: return false
   let elem = plan.elem
   if elem.kind == cpAny or elem.kind == cpNone: return true
   if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
   let items {.cursor.} = value.setItems
   for i in 0 ..< items.len:
-    if not planCheck(elem, items[i], scope): return false
+    if not planCheck(elem, items[i], scope, true): return false
   if plan.stamp != 0: stampTypeProof(value, plan.stamp)
   true
 
-proc planCheckMap(plan: CheckPlan, value: Value, scope: Scope): bool =
+proc planCheckMap(plan: CheckPlan, value: Value, scope: Scope, nested: bool): bool =
   case value.kind
   of vkMap:
     if plan.kind == cpHashMap: return false
@@ -29269,7 +29273,7 @@ proc planCheckMap(plan: CheckPlan, value: Value, scope: Scope): bool =
     if plan.val.kind == cpAny or plan.val.kind == cpNone: return true
     if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
     for item in entries.borrowedValues:
-      if not planCheck(plan.val, item, scope): return false
+      if not planCheck(plan.val, item, scope, true): return false
     if plan.stamp != 0: stampTypeProof(value, plan.stamp)
     true
   of vkHashMap:
@@ -29280,24 +29284,24 @@ proc planCheckMap(plan: CheckPlan, value: Value, scope: Scope): bool =
       return true
     if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
     for i in 0 ..< entries.len:
-      if not planCheck(plan.key, entries[i].key, scope): return false
-      if not planCheck(plan.val, entries[i].val, scope): return false
+      if not planCheck(plan.key, entries[i].key, scope, true): return false
+      if not planCheck(plan.val, entries[i].val, scope, true): return false
     if plan.stamp != 0: stampTypeProof(value, plan.stamp)
     true
   else:
     false
 
-proc planCheck(plan: CheckPlan, value: Value, scope: Scope): bool =
+proc planCheck(plan: CheckPlan, value: Value, scope: Scope, nested: bool): bool =
   case plan.kind
   of cpNone, cpAny: true
   of cpKind: ((plan.kindMask shr ord(value.kind)) and 1'u64) != 0
   of cpNominal: value.isInstanceOfType(plan.nominal)
-  of cpList: planCheckList(plan, value, scope)
-  of cpSet: planCheckSet(plan, value, scope)
-  of cpMap, cpPropMap, cpHashMap: planCheckMap(plan, value, scope)
+  of cpList: planCheckList(plan, value, scope, nested)
+  of cpSet: planCheckSet(plan, value, scope, nested)
+  of cpMap, cpPropMap, cpHashMap: planCheckMap(plan, value, scope, nested)
   of cpUnion:
     for alt in plan.alts:
-      if planCheck(alt, value, scope): return true
+      if planCheck(alt, value, scope, nested): return true
     false
   of cpFallback: false
 
@@ -29317,7 +29321,7 @@ proc planSatisfied(plan: CheckPlan, value: Value, scope: Scope): bool {.noinline
   when defined(geneCheckPlanTests):
     inc planCheckCount
   result = plan != nil and plan.kind != cpFallback and
-    planNamesCurrent(plan, scope) and planCheck(plan, value, scope)
+    planNamesCurrent(plan, scope) and planCheck(plan, value, scope, false)
   when defined(geneCheckPlanTests):
     if result: inc planHitCount
 

@@ -2779,6 +2779,9 @@ when defined(geneInertStampTests):
 #   token is its address; a function-local type is freed with its activation,
 #   and the next declaration can take the same address.
 #
+# Set and HashMap have no in-place mutator once built, so they need no store
+# hook; a future mutator must call `noteTypeProofStore`.
+#
 # A store into a container with no current proof costs one compare and does
 # nothing: by the invariant, no current proof reaches a container that was
 # never stamped. A container published to another lane is never stamped, since

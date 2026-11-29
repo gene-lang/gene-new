@@ -762,3 +762,18 @@ suite "deep type proofs on collection boundaries":
       (let rows ($freeze [(Row ^id 1) (Row ^id 2)]))
       [(check rows) (check rows)]""",
       "[2 2]"
+
+  test "an inner list whose kind was known still retires the outer proof":
+    # The inner list answered from its remembered item kind with a stale
+    # stamp; the outer proof must still notice a later push into it.
+    planCk """
+      (fn ints [xs : (List Int)] ($size xs))
+      (fn nested [xs : (List (List Int))] ($size xs))
+      (let inner [1])
+      (ints inner)
+      (type Bump)
+      (let outer [inner])
+      (nested outer)
+      (inner .push "bad")
+      [(try (nested outer) catch TypeFault $err/.message)]""",
+      """["parameter 'xs' expected (List (List Int)), got (List (List Any))"]"""
