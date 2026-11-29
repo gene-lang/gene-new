@@ -895,6 +895,9 @@ type
 
   GeneObjectData* = ref object of RootObj
     objKind*: ObjKind
+    transient: bool # a type or enum declared inside a function or block, not at
+                    # a module's top level: freed with its activation, so a
+                    # later one can take its address (see `typeIsTransient`)
     shared*: int
     when defined(geneAtomicGenerationRetirementProbe): rawPublished: int
 
@@ -11355,6 +11358,19 @@ proc typeCoreWitnesses*(typ: Value): CoreValueWitnesses =
 
 proc typeCoreWitness*(typ: Value, operation: CoreValueMethod): Value =
   typ.typeCoreWitnesses[operation]
+
+proc typeIsTransient*(typ: Value): bool =
+  ## True for a type or enum declared outside a module's top level. It dies
+  ## with the activation that made it, and the allocator may give its address to
+  ## the next type declared there. A cache keyed on the address of a receiver
+  ## type (the per-site send cache) must not record it: a stale entry would
+  ## match the new type and call a function the old one owned.
+  typ.tagOf == OBJECT_TAG and objData(typ).transient
+
+proc markTypeTransient*(typ: Value) =
+  if typ.tagOf != OBJECT_TAG or objData(typ).objKind notin {okType, okEnum}:
+    raise newException(FieldDefect, "only a type or an enum can be transient")
+  objData(typ).transient = true
 
 proc markTypeCoreWitnessesPending*(typ: Value) =
   if typ.kind != vkType or typ.isTypeAlias:

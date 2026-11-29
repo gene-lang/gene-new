@@ -18114,6 +18114,12 @@ when dispatchCacheEnabled:
     # Read-admission calls are temporary wrappers, not registry-owned code.
     if site < 0 or callee.isIoReadCall:
       return
+    # The guard compares the receiver type's address. A type declared in a
+    # function or block is freed with its activation and the next declaration
+    # can reuse the address, so an entry for it would match a different type
+    # and call a callee the old one owned.
+    if recvType.typeIsTransient:
+      return
     if chunk.dispatchCache.len < chunk.instructions.len:
       chunk.dispatchCache.setLen(chunk.instructions.len)
     chunk.dispatchCache[site] = DispatchCacheEntry(
@@ -22379,6 +22385,8 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                             else: "",
                             if proto.nativeType != nil: proto.nativeType.contractFingerprint
                             else: "")
+          if not proto.staticTopLevel:
+            typ.markTypeTransient()
           scope.registerCoreValueType(typ)
           let pendingContract = PendingTypeContract(typ: typ, proto: proto,
             messages: messages, ctorFn: ctorFn)
@@ -22471,6 +22479,8 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
                           variant.hasBacking, variant.backing)
           let enumType = newEnum(proto.name, proto.typeParams, variants,
                                  proto.backingType, scope, messages)
+          if not proto.staticTopLevel:
+            enumType.markTypeTransient()
           let annotationScope = newScope(scope)
           annotationScope.writableScopeExtras.vars[proto.name] = enumType
           annotationScope.touchNames()

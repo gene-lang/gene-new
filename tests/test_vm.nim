@@ -3733,6 +3733,37 @@ proc callProtos(chunk: Chunk): seq[FunctionProto] =
       for message in typ.messages: found[].add message.fn)
   found[]
 
+suite "vm — send cache and types declared in functions":
+  # The per-site send cache compares the receiver type's address. A type or enum
+  # declared inside a function is freed with the call, and the next call's
+  # declaration can take its address, so a cached entry would match a different
+  # type and call a callee the old one owned ("function has no VM code").
+  test "a type declared in a function and sent to at one site, call after call":
+    ck """(fn raise_local []
+            (type Local : Error
+              (message message [] : Str ^errors [] ^^override self/_msg))
+            (fail (Local ^_msg "local")))
+          (var n 0)
+          (repeat 60 (try (raise_local) catch Error (do $err/.message (set n (+ n 1)))))
+          n""", "60"
+
+  test "a type with an ordinary message declared in a function":
+    ck """(fn make [k]
+            (type Box ^props {^v Int} (message get [] self/v))
+            (Box ^v k))
+          (var total 0)
+          (repeat 60 (set total (+ total ((make 2) .get))))
+          total""", "120"
+
+  test "an enum declared in a function and sent to at one site":
+    ck """(fn degrees []
+            (enum Direction north east
+              (message degrees [self] : Int (* (self .ordinal) 90)))
+            (Direction/east .degrees))
+          (var n 0)
+          (repeat 60 (set n (+ n (degrees))))
+          n""", "5400"
+
 suite "vm — small integer closures":
   test "closures sharing code read their own captures and preserve numeric promotion":
     ck """(fn scale [k] (fn [x] (* x k)))
