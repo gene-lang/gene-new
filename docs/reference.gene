@@ -107,6 +107,9 @@
   {^for "gene/Fault"
    ^doc "The parent of defects, such as `TypeFault`, `MessageFault`, `AssertionFault`, and `Panic`; `catch Error` does not catch them."
    ^see ["book/errors/errors_and_faults" "book/names/missing_and_wrong_reads"]}
+  {^for "gene/I64"
+   ^doc "A signed 64-bit integer type for native code. A parameter declared `: I64` accepts an `Int` in range and raises a `TypeFault` for a larger one."
+   ^see ["book/native/calling_c_libraries"]}
   {^for "gene/Int"
    ^doc "An integer of arbitrary precision."
    ^see ["book/values/numbers" "book/names/bindings"]}

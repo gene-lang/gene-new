@@ -1,0 +1,3 @@
+(mod png @doc "Validation of a PNG's chunk structure and header facts without decoding pixels.")
+
+{^for "png/inspect_png" ^doc "Takes PNG bytes (optional `^max_bytes`, default 10 MiB) and returns `{^width ^height ^bit_depth ^color_type ^has_alpha ^has_transparent_pixels ^animated}` after validating chunk bounds, order and CRC-32. `has_transparent_pixels` is nil. Raises `PngError` for a malformed or oversized file."}

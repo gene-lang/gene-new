@@ -1,0 +1,5 @@
+(mod buffers @doc "Packing of portable numeric buffers into the little-endian C byte buffers that the native calls accept.")
+
+{^for "buffers/f32_bytes" ^doc "Takes a `(Buffer F32)` and returns a `(Buffer C/UInt8)` of its little-endian float32 bytes, four per value."}
+
+{^for "buffers/u32_bytes" ^doc "Takes a `(Buffer U32)` and returns a `(Buffer C/UInt8)` of its little-endian bytes, four per value."}

@@ -1,0 +1,7 @@
+(mod tzdb @doc "Time-zone conversion over the IANA 2026d rules compiled into the package. It never consults the host time-zone database.")
+
+{^for "tzdb/to_local" ^doc "Takes an instant (DateTime) and a zone name and returns a map with `datetime`, `instant`, `offset_seconds`, `zone` and `tzdb_release`. Raises `PackageResourceError` when the package has no rules for the zone."}
+
+{^for "tzdb/resolve_local" ^doc "Takes a local DateTime and a zone name and returns the same map as `to_local`. `^fold` is `\"reject\"` (default), `\"earlier\"` or `\"later\"`; an ambiguous local time raises `TimeError` under `\"reject\"`, and a nonexistent local time always raises `TimeError`."}
+
+{^for "tzdb/release_id" ^doc "Takes no arguments and returns the IANA release the package carries, the string `\"2026d\"`. The same value is `tzdb_release` in every conversion result."}

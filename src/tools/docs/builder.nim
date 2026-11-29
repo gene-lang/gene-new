@@ -202,30 +202,34 @@ proc packageAndGraph*(startDir: string): tuple[pkg: Package,
       pkg = active
   (pkg, graph, graphDiagnostic)
 
-proc buildPackage*(startDir: string, corpusDir = ""): BuildResult =
-  ## Build one package's corpus. `startDir` is where package discovery starts;
-  ## `corpusDir`, when given, is the directory the walk starts from (a subtree
-  ## such as `src/gene/lib`).
+proc buildPackage*(startDir: string, corpusPaths: seq[string]): BuildResult =
+  ## Build one package's corpus. `startDir` is where package discovery starts.
+  ## `corpusPaths`, when given, are the files and directories the walk reads
+  ## (a subtree such as `src/gene/lib`, or one module). Without them the walk
+  ## reads what the package's reference lists name, or else its source roots.
   let (pkg, graph, graphDiagnostic) = packageAndGraph(startDir)
   if graphDiagnostic.kind.len > 0:
     result.buildDiagnostics.add graphDiagnostic
   var roots: seq[string]
-  if corpusDir.len > 0:
-    let root = normalizedPath(absolutePath(corpusDir))
-    if not dirExists(root):
-      raise newException(ValueError, "corpus directory does not exist: " & root)
-    if not pkg.contains(root) and root != pkg.root:
-      raise newException(ValueError,
-        "corpus directory is outside package " & pkg.name & ": " & root)
-    roots = @[root]
+  if corpusPaths.len > 0:
+    for path in corpusPaths:
+      let root = normalizedPath(absolutePath(path))
+      if not (dirExists(root) or fileExists(root)):
+        raise newException(ValueError, "corpus path does not exist: " & root)
+      if not pkg.contains(root) and root != pkg.root:
+        raise newException(ValueError,
+          "corpus path is outside package " & pkg.name & ": " & root)
+      roots.add root
   else:
-    roots = pkg.sourceRoots()
+    roots = pkg.namespaceScope()
+    if roots.len == 0:
+      roots = pkg.sourceRoots()
     if roots.len == 0:
       roots = @[pkg.root]
   var items: seq[CorpusItem]
   var seenFiles = initTable[string, bool]()
   for root in roots:
-    if not dirExists(root):
+    if not (dirExists(root) or fileExists(root)):
       continue
     for item in corpusItems(pkg, root):
       let key = if item.sourceFile.len > 0: item.sourceFile else: item.sidecarFile
@@ -249,6 +253,10 @@ proc buildPackage*(startDir: string, corpusDir = ""): BuildResult =
                    pkg.relativeToRoot(item.sidecarFile),
                    item.sourceFile.len == 0, graph)
     result.modules.add doc
+
+proc buildPackage*(startDir: string, corpusDir = ""): BuildResult =
+  ## One walk root, or none for the package's own scope.
+  buildPackage(startDir, if corpusDir.len > 0: @[corpusDir] else: @[])
 
 proc summarize*(build: var BuildResult) =
   for doc in build.modules:

@@ -1,0 +1,11 @@
+(mod crypto @doc "Verification of RS256 signatures and OIDC ID tokens, plus unpadded base64url, backed by OpenSSL 3. It never signs.")
+
+{^for "crypto/CryptoError" ^doc "The error `decode_url` and `verify_id_token` raise. The message is generic so that it carries nothing from the token."}
+
+{^for "crypto/verify_rs256" ^doc "Takes the public modulus, exponent, message and signature as bytes and returns true only for a valid RSA PKCS#1 v1.5 SHA-256 signature. Returns false, not an error, for keys outside 2048–8192 bits, messages over 1 MiB or a signature of the wrong length."}
+
+{^for "crypto/encode_url" ^doc "Takes bytes and returns their unpadded RFC 4648 base64url text."}
+
+{^for "crypto/decode_url" ^doc "Takes base64url text and returns its bytes. Raises `CryptoError` for padding, noncanonical or invalid characters, a bad length, or text over 1 MiB of payload."}
+
+{^for "crypto/verify_id_token" ^doc "Takes a token, a JWKS map, the expected issuer, audience and nonce and the current Unix time, and returns the verified claims. Checks the RS256 signature, issuer, audience, subject, issued-at, expiry (5 s skew), optional not-before and nonce; `^access_token` is checked against `at_hash`, and `^require_nonce false` allows an absent nonce on refresh. Raises `CryptoError` for any failure."}

@@ -1,0 +1,1 @@
+(mod timer @doc "Optional adapter providing effect-owned timers as a `timer` service: timeout, interval, sleep, ticks, throttle and debounce. Every task is owned by the requesting plugin and stops when it retires; install `timer_plugin` to provide the service.")

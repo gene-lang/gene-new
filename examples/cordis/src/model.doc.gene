@@ -1,0 +1,15 @@
+{^for "model/RuntimeOptions" ^doc "Takes `^logger` (a `app/*` logger or nil), `^invoker` (a `PluginInvoker`, normally `default_plugin_invoker`) and `^default_limits` (an `InvocationLimits`), and is passed to `new_runtime`."}
+
+{^for "model/LoaderOptions" ^doc "Takes `^plugin_root` (the directory plugin modules are loaded from), `^shared` (the module paths a plugin may import), `^max_namespaces`, `^default_limits` and `^reload_policy`, plus optional publication and retirement hooks. Passed to `Runtime/loader`."}
+
+{^for "model/invocation_limits" ^doc "Takes `^max_memory_mb` (default 64) and `^timeout_ms` (default 2000) and returns the limits applied to each plugin call."}
+
+{^for "model/ReconcileMode" ^doc "The enum `incremental` or `staged`. `incremental` applies each changed manifest entry through the normal lifecycle, so one may fail while the others stay live; `staged` activates every candidate first and publishes the whole composition or none."}
+
+{^for "model/CordisError" ^doc "The base of every error Cordis raises (`ServiceContractError`, `CompositionError`, `PluginActivationError`, `ReloadRejected` and others). It carries `plugin`, `instance_uid` and `entry_id` when known, `_cause` for the wrapped error and `errors` for an aggregate."}
+
+{^for "model/PluginSpec" ^doc "Describes one plugin: `^id`, `^config_schema`, `^requires` (a list of `Requirement`), `^provides` (a list of `ServiceKey`), `^reload` and `^activate`, a function of the activation context and config. A plugin file binds one to the name `plugin`."}
+
+{^for "model/ServiceContractError" ^doc "Raised when a service key was not admitted to the runtime, or a provided value fails the key's check. A `CordisError`."}
+
+{^for "model/CompositionError" ^doc "Raised when a manifest, plugin directory or staged candidate is rejected, or a loader is already disposed. `_cause` holds the underlying failure. A `CordisError`."}

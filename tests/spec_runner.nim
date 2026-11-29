@@ -5,7 +5,7 @@
 ## unit tests. Run after changes:
 ##   nimble spec
 
-import gene/[compiler, gir, gir_codec, package, printer,
+import gene/[compiler, digest, gir, gir_codec, package, printer,
              reader, types, vm, web]
 # Side-effect import: puts the {.exportc, dynlib.} AOT boundary helpers into
 # this test binary's dynamic symbol table so a dlopened AOT library resolves
@@ -13010,6 +13010,93 @@ suite "spec — documentation contract":
       checkpoint offenders.join("\n")
     check offenders.len == 0
     # A marker that stops matching any block would make this vacuously green.
+    check ran > 0
+    check compared > 0
+
+  test "runnable fences in a package book run in a scratch package that depends on it":
+    # A package's `docs/book/` documents code that is reached as a dependency,
+    # so a fence there runs the way a user runs it: inside a package that
+    # depends on this one by relative path and imports it through an alias. The
+    # fence is the body of `(var doc_value (do …))`; its trailing `# …` line
+    # is the printed value. The package's selected resources are installed the
+    # way `gene run <application>` installs them.
+    var packageDirs: seq[string]
+    for kind, path in walkDir("src/genex"):
+      if kind == pcDir and fileExists(path / "package.gene"):
+        packageDirs.add path
+    packageDirs.add "examples/cordis"
+    packageDirs.add "examples/gene-harness"
+    packageDirs.sort()
+    var offenders: seq[string]
+    var ran = 0
+    var compared = 0
+    for dir in packageDirs:
+      let bookDir = dir / "docs" / "book"
+      if not dirExists(bookDir):
+        continue
+      let manifest = readAll(readFile(dir / "package.gene"),
+                             dir / "package.gene")[0]
+      let name = manifest.mapEntries["name"].strVal
+      let version = manifest.mapEntries["version"].strVal
+      let alias = name.split('/')[^1]
+      var chapters: seq[string]
+      for path in walkFiles(bookDir / "*.md"):
+        chapters.add path
+      chapters.sort()
+      for path in chapters:
+        for blk in geneBlocks(path):
+          if not blk.runnable:
+            continue
+          inc ran
+          let lines = blk.src.strip(leading = false).splitLines()
+          let hasValue = lines.len > 0 and lines[^1].startsWith("# ") and
+            "$print" notin blk.src
+          let expected = if hasValue: lines[^1][2 .. ^1].strip() else: ""
+          let body = if hasValue: lines[0 ..< lines.len - 1].join("\n")
+                     else: blk.src
+          let scratch = getCurrentDir() / "build" / "doc_fences" / alias
+          if dirExists(scratch):
+            removeDir(scratch)
+          createDir(scratch / "src")
+          writeFile(scratch / "package.gene",
+            "{^format 1 ^name \"docs/fence\" ^version \"0.0.0\"\n" &
+            " ^applications [(application \"main\" ^entry \"src/main.gene\")]\n" &
+            " ^dependencies {^" & alias & " (dep \"" & name & "\" \"" &
+            version & "\" ^path \"" &
+            relativePath(getCurrentDir() / dir, scratch) & "\")}}\n")
+          writeFile(scratch / "src" / "main.gene",
+            "(var doc_value (do\n" & body & "\n))\n")
+          try:
+            let entry = scratch / "src" / "main.gene"
+            let app = newApplicationForEntryFile(entry)
+            let pkg = app.locatePackage(alias)
+            if pkg.hasLibrary:
+              for recipe in pkg.library.uses:
+                var files: seq[string]
+                try:
+                  files = pkg.resourceRecipeFiles(recipe)
+                except PackageError:
+                  continue
+                for file in files:
+                  let bytes = readFile(pkg.root / file)
+                  app.installPackageResource(pkg.id, file,
+                    "sha256:" & sha256Hex(bytes), int64(bytes.len))
+            let module = app.loadFileModule(entry)
+            let nsScope = module.moduleRootNamespace.nsScope
+            nsScope.materializeMirroredVars()
+            let got = nsScope.vars["doc_value"].print()
+            if hasValue:
+              inc compared
+              if got != expected:
+                offenders.add path & ":" & $blk.line & "  expected " &
+                  expected & ", got " & got
+          except CatchableError as e:
+            offenders.add path & ":" & $blk.line & "  " & e.msg.splitLines()[0]
+          removeDir(scratch)
+    if offenders.len > 0:
+      checkpoint offenders.join("\n")
+    check offenders.len == 0
+    # Without a runnable fence in a package book the check proves nothing.
     check ran > 0
     check compared > 0
 

@@ -95,9 +95,16 @@ or a protocol's requirements, without constructing a value. Each entry's
 
 ## Documentation
 
-`gene doc build` writes a corpus under `build/docs/`. The builder reads source
-without compiling it; the generator, a Gene package under `tools/docs/`, turns
-the builder's data and the book into the pages. The outputs are:
+`gene doc build [dir]` documents one package. Without `dir` it documents the
+package that holds the working directory; with `dir` it documents the package
+that holds `dir`, and a directory inside a package narrows the read to that
+subtree. The corpus goes to `<package>/build/docs/`, so
+`gene doc build src/genex/tzdb` leaves the checkout's own corpus alone. A
+package's authored inputs are `docs/index.gene` (which chapters and namespaces
+the corpus lists) and the Markdown chapters under `docs/book/`, starting with
+`docs/book/overview.md`. The builder reads source without compiling it; the
+generator, a Gene package under `tools/docs/`, turns the builder's data and the
+book into the pages. The outputs are:
 
 - `build/docs/md/<id>.md`, one Markdown page per chapter, section, namespace,
   and entry. An id is addressable: `$str/join` is `lib/gene/str/join`.

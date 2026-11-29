@@ -1266,33 +1266,10 @@ proc findDocGenerator(root: string): string =
         break
       dir = parent
 
-proc docSourceScope(root: string): string =
-  ## A package index may narrow the reference to one source directory:
-  ## `{^source "src/public"}`. The default is the package's own source roots.
-  let path = root / "docs" / "index.gene"
-  if not fileExists(path): return ""
-  let text = readFile(path)
-  const marker = "^source \""
-  let at = text.find(marker)
-  if at < 0: return ""
-  let start = at + marker.len
-  let stop = text.find('"', start)
-  if stop < 0: return ""
-  text[start ..< stop]
-
 proc cmdDocBuild(args: openArray[string]) =
   var dir = ""
-  var packageRoot = ""
-  var i = 0
-  while i < args.len:
-    let arg = args[i]
-    if arg == "--package-root":
-      inc i
-      if i >= args.len:
-        stderr.writeLine "Error: --package-root expects a path"
-        quit(1)
-      packageRoot = args[i]
-    elif arg.startsWith("-"):
+  for arg in args:
+    if arg.startsWith("-"):
       stderr.writeLine "Error: unknown option: " & arg
       quit(1)
     elif dir.len == 0:
@@ -1300,20 +1277,14 @@ proc cmdDocBuild(args: openArray[string]) =
     else:
       stderr.writeLine "Error: unexpected argument: " & arg
       quit(1)
-    inc i
-  # `dir` names a package to document, not just a source subdirectory: its
-  # corpus belongs in that package's `build/docs/`, and the generator must
-  # read that package, not the checkout it happens to sit in.
-  let start = if dir.len > 0: dir
-              elif packageRoot.len > 0: packageRoot
-              else: getCurrentDir()
-  let root = docPackageRoot(start)
-  let builderDir = block:
-    let scope = docSourceScope(root)
-    if scope.len > 0 and (dir.len == 0 or normalizedPath(absolutePath(dir)) == root):
-      root / scope
-    else:
-      dir
+  # `dir` names the package to document: its corpus belongs in that package's
+  # `build/docs/`, and the generator must read that package, not the checkout
+  # it happens to sit in. A directory below the package root also narrows the
+  # walk to that subtree.
+  let root = docPackageRoot(if dir.len > 0: dir else: getCurrentDir())
+  let builderDir =
+    if dir.len > 0 and normalizedPath(absolutePath(dir)) != root: dir
+    else: ""
   # The builder never links the compiler, so the command that does hands the
   # generator the compiler's heads and namespace macros as files.
   writeCompilerDocData(root)

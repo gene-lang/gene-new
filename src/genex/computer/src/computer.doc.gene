@@ -1,0 +1,17 @@
+(mod computer @doc "Scoped transport to Cua Driver 0.34.0: grants, observations, one-shot actions with durable receipts. Failures raise `ComputerError`, whose `code` names the case.")
+
+{^for "computer/open_driver" ^doc "Takes a private state directory (created with owner-only mode) and optional `^command` (default \"cua-driver\"), `^socket` and `^transport` (a function of tool and args that replaces the subprocess). Returns the driver value the other functions take; it starts nothing and changes no permissions."}
+
+{^for "computer/grant_window" ^doc "Takes a driver, an owner string, a positive pid and a positive window id, and returns the target map whose `id` the agent uses. A host operation: do not expose it to an agent. Raises `ComputerError` for non-positive numbers."}
+
+{^for "computer/grant_browser" ^doc "Takes a driver, an owner, a pid and a window id, asks the driver for the browser state and returns a browser target for exactly one active tab. Raises `ComputerError` with code `binding` unless the endpoint binds exactly."}
+
+{^for "computer/observe" ^doc "Takes a driver, an owner and a target id (optional `^query`) and returns `{^observation ^target ^result}`, where `result` has content and structured state, with the screenshot as an image block. Raises `ComputerError` for a target the owner was not granted; a driver error comes back as a result with `isError`."}
+
+{^for "computer/action" ^doc "Takes a driver, owner, target id, observation id, action name, a parameter map and a request id, dispatches once and returns a receipt with `state` \"completed\", \"failed\" or \"unknown\". Consumes the observation. Raises `ComputerError` for a stale observation, an unsupported action or parameter, or a reused request id with different input."}
+
+{^for "computer/action_receipt" ^doc "Takes a driver, owner and request id and returns the stored receipt, also after a restart. Raises `ComputerError` with code `not_found` when there is none."}
+
+{^for "computer/close_session" ^doc "Takes a driver and an owner, revokes the owner's grants and observations and releases the driver session. Does not stop a shared daemon. Raises `ComputerError` with code `cleanup` when the driver cannot release it."}
+
+{^for "computer/ComputerError" ^doc "The error every computer function raises. Its `code` is `invalid_request`, `transport`, `capture`, `binding`, `not_found` or `cleanup`."}

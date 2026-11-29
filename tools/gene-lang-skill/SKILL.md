@@ -159,6 +159,8 @@ To use a name you know: load its entry, `lib/gene/<name path>`
   (`$str/join` is `lib/gene/str/join`; `List.push` is `lib/gene/List/push`).
 To find a library for a job: scan the index's reference groups, then load
   that namespace's page.
+To read a package's docs, build its corpus with `gene doc build <package dir>`;
+  its index is `<package dir>/build/docs/llms.txt`.
 For an error message: `gene doc search "<message>"`.
   Watch out notes quote the messages they explain.
 Load a section or an entry, not a whole chapter or namespace.

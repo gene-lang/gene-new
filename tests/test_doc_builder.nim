@@ -895,7 +895,8 @@ suite "doc builder — runtime conformance":
       build.summarize()
       var files: seq[string]
       for kind, path in walkDir(harnessRoot / "src/public"):
-        if kind == pcFile and path.endsWith(".gene"):
+        if kind == pcFile and path.endsWith(".gene") and
+            not path.endsWith(".doc.gene"):
           files.add path
       files.sort()
       var app: Application
@@ -908,7 +909,10 @@ suite "doc builder — runtime conformance":
             found = true
             if app == nil:
               app = newApplicationForEntryFile(file)
-            docTestCompareModule(app, doc, file)
+            # A sidecar supplies prose the source form does not carry, so
+            # the runtime's `@doc` is compared only for a module without one.
+            docTestCompareModule(app, doc, file,
+              compareDocs = not fileExists(file[0 ..< file.len - 5] & ".doc.gene"))
             break
         check found
       check docTestConformanceFailures == 0
@@ -1129,7 +1133,7 @@ suite "doc builder — no VM linked":
     # Check 3 reports authored summaries per kind and for the book's names,
     # and the manifest reads back: the lookup loads it.
     check "^summaries {^kinds {^fn {^entries " in manifest
-    check "^book_used {^entries 104 ^with_summary 104}" in manifest
+    check "^book_used {^entries 105 ^with_summary 105}" in manifest
     check "^namespace {^entries 52 ^with_summary 52}" in manifest
     let corpus = loadCorpus(root / "build" / "docs")
     check "lib/gene/List/push" in corpus.byId
@@ -1186,10 +1190,8 @@ suite "doc builder — no VM linked":
     # Index summaries are whole words, without the chapter opener.
     check "This chapter " notin index
     check "..." notin index
-    if fileExists(root / "src/genex/archive/build/docs/llms.txt"):
-      check "[genex/archive](src/genex/archive/build/docs/llms.txt)" in index
-    else:
-      check "No corpus is built yet for `genex/" in index
+    # The package rows are checked below, against every package on disk.
+    check "### Packages (experimental)" in index
 
   test "check 4: a head with no section fails the build and names the head":
     let firstRoot = docTestRepoRoot() / "tests/fixtures/docs_reflect"
@@ -1441,3 +1443,193 @@ suite "doc builder — no VM linked":
         checkpoint error.msg
         check expected in error.msg
       check failed
+
+# ---------------------------------------------------------------------------
+# Package corpora: index rows, reference scope, spellings, and status
+# ---------------------------------------------------------------------------
+
+proc docTestBuildPackage(root: string) =
+  ## The builder, then the generator, for one package: what `gene doc build
+  ## <package dir>` does without the compiler's heads.
+  var built = docBuilder.buildPackage(root)
+  built.summarize()
+  built.writeOutputs()
+  docTestRunGenerator(root)
+
+proc docTestPackageDirs(): seq[string] =
+  ## Every package Gene's index lists: `src/genex/*/package.gene` and
+  ## `examples/cordis`, relative to the checkout.
+  for kind, path in walkDir(docTestRepoRoot() / "src/genex"):
+    if kind == pcDir and fileExists(path / "package.gene"):
+      result.add "src/genex" / lastPathPart(path)
+  result.add "examples/cordis"
+  result.sort()
+
+proc docTestManifestField(dir, field: string): string =
+  let text = readFile(docTestRepoRoot() / dir / "package.gene")
+  let marker = "^" & field & " \""
+  let at = text.find(marker)
+  if at < 0:
+    return ""
+  let start = at + marker.len
+  text[start ..< text.find('"', start)]
+
+proc docTestPackageRows(index: string): seq[string] =
+  var inGroup = false
+  for line in index.splitLines:
+    if line.startsWith("### "):
+      inGroup = line == "### Packages (experimental)"
+    elif inGroup and line.startsWith("- ["):
+      result.add line
+
+suite "doc builder — package corpora":
+  test "Gene's index has one row for every package, linked relative to build/docs":
+    let root = docTestRepoRoot()
+    var built = docBuilder.buildPackage(root)
+    built.writeOutputs()
+    writeCompilerDocData(root)
+    docTestRunGenerator(root)
+    let index = readFile(root / "build" / "docs" / "llms.txt")
+    let rows = docTestPackageRows(index)
+    let dirs = docTestPackageDirs()
+    check dirs.len == 12
+    check rows.len == dirs.len
+    for dir in dirs:
+      let name = docTestManifestField(dir, "name")
+      let description = docTestManifestField(dir, "description")
+      let link = "../../" & dir & "/build/docs/llms.txt"
+      let expected = "- [" & name & "](" & link & ") — " & description &
+        "; `experimental`."
+      check expected in rows
+      # Resolved from the index's own directory, the link names the
+      # package's corpus index. The file itself may be absent.
+      check normalizedPath(root / "build" / "docs" / link) ==
+        root / dir / "build" / "docs" / "llms.txt"
+      check fileExists(root / dir / "package.gene")
+    check "No corpus is built yet" notin index
+
+  test "an index row does not depend on whether the package corpus is built":
+    let root = docTestRepoRoot() / "build/m1/docs-package-rows"
+    if dirExists(root): removeDir(root)
+    createDir(root / "src")
+    createDir(root / "docs" / "book")
+    for name in ["a", "b"]:
+      createDir(root / "pkgs" / name)
+      writeFile(root / "pkgs" / name / "package.gene",
+        "{^format 1 ^name \"genex/" & name & "\" ^version \"0.0.0\"\n" &
+        " ^description \"Package " & name & ".\"}\n")
+    writeFile(root / "package.gene",
+      "{^format 1 ^name \"test/rows\" ^version \"0.0.0\"\n" &
+      " ^library {^entry \"src/main.gene\"}}\n")
+    writeFile(root / "src" / "main.gene", "(mod main @doc \"Rows.\")\n")
+    writeFile(root / "docs" / "index.gene",
+      "{^format 1 ^book [\"overview\"]\n" &
+      " ^reference [{^title \"Packages\" ^genex true}]\n" &
+      " ^packages [{^glob \"pkgs/*/package.gene\"}]}\n")
+    writeFile(root / "docs" / "book" / "overview.md",
+      "# Overview\n\nRows for two packages.\n")
+    docTestBuildPackage(root)
+    let without = readFile(root / "build" / "docs" / "llms.txt")
+    check "- [genex/a](../../pkgs/a/build/docs/llms.txt) — Package a.; `experimental`." in without
+    check "- [genex/b](../../pkgs/b/build/docs/llms.txt) — Package b.; `experimental`." in without
+    # Build one of the two corpora; the other index is unchanged.
+    createDir(root / "pkgs" / "a" / "build" / "docs")
+    writeFile(root / "pkgs" / "a" / "build" / "docs" / "llms.txt", "# a\n")
+    docTestRunGenerator(root)
+    check readFile(root / "build" / "docs" / "llms.txt") == without
+    removeDir(root / "pkgs" / "a" / "build")
+    docTestRunGenerator(root)
+    check readFile(root / "build" / "docs" / "llms.txt") == without
+    # An overview with no sections has no `## Sections` heading.
+    let overview = readFile(root / "build" / "docs" / "md" / "book" / "overview.md")
+    check "Rows for two packages." in overview
+    check "## Sections" notin overview
+
+  test "a package page imports through its alias and is spelled as its title":
+    let root = docTestRepoRoot() / "src/genex/audio"
+    docTestBuildPackage(root)
+    let docs = root / "build" / "docs"
+    check "Import with `(import <name> ^from \".\" ^pkg \"audio\")`." in
+      readFile(docs / "md" / "lib" / "audio.md")
+    check "Import with `(import <name> ^from \"./worker\" ^pkg \"audio\")`." in
+      readFile(docs / "md" / "lib" / "worker.md")
+    let names = readFile(docs / "names.gene")
+    check "^spelling \"audio/wav_encode\"" in names
+    check "^spelling \"$audio" notin names
+    check "^spelling \"gene/audio" notin names
+    # The overview has sections, so its page lists them.
+    check "## Sections" in readFile(docs / "md" / "book" / "overview.md")
+    # The recipe reads this package's corpus, not Gene's.
+    let index = readFile(docs / "llms.txt")
+    check "gene doc show <id> --corpus <package dir>" in index
+    check "$docs/show" notin index
+    # Every entry is found by its id and by its title's spelling.
+    let corpus = loadCorpus(findCorpus(root))
+    check "audio/wav_encode" in corpus.showText("audio/wav_encode")
+    check "audio/wav_encode" in corpus.showText("lib/audio/wav_encode")
+
+  test "a genex page is experimental and a Harness page is not":
+    let genex = docTestRepoRoot() / "src/genex/audio"
+    docTestBuildPackage(genex)
+    check "**Status:** experimental" in
+      readFile(genex / "build" / "docs" / "md" / "lib" / "audio" / "wav_encode.md")
+    let harness = docTestRepoRoot() / "examples/gene-harness"
+    docTestBuildPackage(harness)
+    let plugin = readFile(harness / "build" / "docs" / "md" / "lib" / "src" /
+                          "plugin_api" / "Plugin.md")
+    check "**Status:**" notin plugin
+    for path in walkDirRec(harness / "build" / "docs" / "md"):
+      if path.endsWith(".md"):
+        check "**Status:** experimental" notin readFile(path)
+
+  test "the Harness reference covers the public API, the plugin contract, and Outcome":
+    let harness = docTestRepoRoot() / "examples/gene-harness"
+    docTestBuildPackage(harness)
+    let coverage = readFile(harness / "build" / "docs" / "coverage.gene")
+    var modules: seq[string]
+    for line in coverage.splitLines:
+      let at = line.find("{^module \"")
+      if at >= 0:
+        let start = at + 10
+        modules.add line[start ..< line.find('"', start)]
+    var expected = @["src/agents/outcome", "src/plugin_api"]
+    for path in walkFiles(harness / "src" / "public" / "*.gene"):
+      if not path.endsWith(".doc.gene"):
+        expected.add "src/public/" & lastPathPart(path)[0 ..< ^5]
+    expected.sort()
+    modules.sort()
+    check modules == expected
+    # An index that lists only those namespaces leaves every other source file
+    # out, and the Plugin SDK's response helpers are in.
+    check "src/public/response" in modules
+    check "src/runtime/plugin_sdk" notin modules
+
+  test "the Harness index lists each dependency with its description and corpus link":
+    let harness = docTestRepoRoot() / "examples/gene-harness"
+    docTestBuildPackage(harness)
+    let index = readFile(harness / "build" / "docs" / "llms.txt")
+    for (key, name, path) in [("crypto", "genex/crypto", "../../src/genex/crypto"),
+                              ("audio", "genex/audio", "../../src/genex/audio"),
+                              ("cordis", "genex/cordis", "../cordis"),
+                              ("computer", "genex/computer", "../../src/genex/computer"),
+                              ("documents", "genex/documents", "../../src/genex/documents"),
+                              ("raster", "genex/raster", "../../src/genex/raster"),
+                              ("websocket", "genex/websocket", "../../src/genex/websocket")]:
+      let dir = normalizedPath("examples/gene-harness" / path)
+      let description = docTestManifestField(dir, "description")
+      let version = docTestManifestField(dir, "version")
+      check "- `" & name & "` " & version & " — " & description &
+        "; [corpus](../../" & path & "/build/docs/llms.txt)." in index
+    # A dependency with no docs/index.gene says so.
+    let reference = docTestManifestField("tools/gene-lang-skill", "description")
+    check "- `gene/reference` 0.1.0 — " & reference &
+      "; no corpus (no `docs/index.gene`)." in index
+
+  test "a package with FFI declarations builds a manifest the lookup reads":
+    # A declaration kind such as `(path ffi fn)` is a map key in the manifest's
+    # summaries; it must read back as a string key.
+    let root = docTestRepoRoot() / "src/genex/sdl2"
+    docTestBuildPackage(root)
+    check "^\"(path ffi fn)\"" in readFile(root / "build" / "docs" / "manifest.gene")
+    let corpus = loadCorpus(findCorpus(root))
+    check "sdl2/load" in corpus.showText("sdl2/load")

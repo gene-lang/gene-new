@@ -1,0 +1,13 @@
+(mod worker @doc "Length-framed binary and JSON packets over a subprocess's stdin and stdout pipes. Packets keep their boundaries across short reads and writes.")
+
+{^for "worker/open_worker" ^doc "Takes a command string and a list of arguments, starts the process and returns a map with `reader`, `writer`, `task`, `gate` and `closed`. Pass `writer` to `write_packet` and `reader` to `read_packet`, and end with `close_worker`."}
+
+{^for "worker/write_packet" ^doc "Takes a writer and bytes and writes them as one packet, a u32 length followed by the payload. Raises `AudioError` when the peer stops reading."}
+
+{^for "worker/read_packet" ^doc "Takes a reader and returns the next packet's bytes. `^max_bytes` (default 65536) bounds the packet; a larger one, or a pipe that closes inside a frame, raises `AudioError`."}
+
+{^for "worker/write_json" ^doc "Takes a writer and a value and writes the value's JSON text as one packet."}
+
+{^for "worker/read_json" ^doc "Takes a reader and returns the next packet parsed as JSON. Shares the 64 KiB packet limit and the `AudioError` cases of `read_packet`."}
+
+{^for "worker/close_worker" ^doc "Takes the map from `open_worker`, closes both pipes, cancels and joins the process and waits for the pipes to finish closing. A second call returns nil and does nothing."}

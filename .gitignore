@@ -1,6 +1,7 @@
 temp/
 
 .omx/
+.pi/
 
 tests/*
 !tests/*.nim

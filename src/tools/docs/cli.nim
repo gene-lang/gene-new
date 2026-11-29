@@ -7,14 +7,15 @@ import std/[os, strutils]
 import ./builder
 import ../../gene/docs_lookup
 
-const usage = """Usage: gene-doc build [dir] [--package-root <dir>]
+const usage = """Usage: gene-doc build [path...] [--package-root <dir>]
        gene-doc index [--corpus <dir>]
        gene-doc ls [id] [--corpus <dir>]
        gene-doc show <id or name> [--corpus <dir>]
        gene-doc search <text> [--corpus <dir>]
 
-`build` reads every .gene file under the package's source root (or under
-`dir`) and writes the builder's data files. The lookup commands read a
+`build` reads the modules the package's reference lists name, else every
+.gene file under its source root (or under the given files and directories),
+and writes the builder's data files. The lookup commands read a
 generated corpus (build/docs/, or the directory named by --corpus). Nothing
 is compiled or run: a module body never executes."""
 
@@ -59,9 +60,8 @@ proc runDocCli*() =
   case command
   of "build":
     let start = if packageRoot.len > 0: packageRoot else: getCurrentDir()
-    let dir = if positional.len > 0: positional[0] else: ""
     try:
-      var result = buildPackage(start, dir)
+      var result = buildPackage(start, positional)
       result.summarize()
       result.writeOutputs()
       stdout.writeLine "Gene documentation: " & result.packageName

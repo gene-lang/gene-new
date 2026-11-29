@@ -1,0 +1,17 @@
+(mod websocket @doc "Polling WebSocket client over libcurl, called with the native binding that `load` returns. Failures raise `WebSocketError`.")
+
+{^for "websocket/WebSocketError" ^doc "The error every websocket function raises for a failed connection or handshake, a timeout, an invalid limit, a closed or failed socket, or a message of the wrong kind."}
+
+{^for "websocket/load" ^doc "Takes the path of the compiled `libgene_websocket` library and returns the native binding that the other functions take first. Raises `NativeLibraryError` when the library cannot be loaded."}
+
+{^for "websocket/open" ^doc "Takes the native binding and a `ws://` or `wss://` URL, with `^timeout_ms` (5000), `^protocol`, `^ca_file`, `^max_message_bytes` and `^max_queued_bytes`, and returns an owned socket once the upgrade is validated. Cancelling the task while connecting releases the socket. Raises `WebSocketError`; close the socket with `$C/close`."}
+
+{^for "websocket/send_text" ^doc "Takes the native binding, a socket and a string and queues it as one UTF-8 text message. Raises `WebSocketError` when the queue limit is exceeded or the socket has failed."}
+
+{^for "websocket/send" ^doc "Takes the native binding, a socket and a `(Buffer U8)` and queues it as one binary message. Raises `WebSocketError` as `send_text` does."}
+
+{^for "websocket/flush" ^doc "Takes the native binding and a socket, advances pending writes and returns true when libcurl has taken every queued payload. That is not an acknowledgment from the peer. Raises `WebSocketError`."}
+
+{^for "websocket/receive_text" ^doc "Takes the native binding and a socket and returns the next complete text message as a string (`\"\"` for an empty one), or nil while none is ready. Raises `WebSocketError` for a binary message, invalid UTF-8 or a failed socket."}
+
+{^for "websocket/receive" ^doc "Takes the native binding and a socket and returns the next complete message as a `(Buffer U8)` (empty for an empty message), or nil while none is ready. Polling also advances queued writes. Raises `WebSocketError`."}

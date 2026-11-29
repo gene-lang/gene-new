@@ -3418,6 +3418,10 @@ suite "cli — gene pkg (archive/docs/workflows.md)":
                         workingDir = repo)
     check built.exitCode == 0
     check fileExists(pkg / "build" / "docs" / "llms.txt")
+    # The second build walks a `build/docs` left by the first.
+    let rebuilt = runGene(@["doc", "build", "build/cli-doc-package"],
+                          workingDir = repo)
+    check rebuilt.exitCode == 0
     if rootBefore.len > 0:
       check readFile(rootIndexPath) == rootBefore
     var junk = 0
@@ -3425,3 +3429,10 @@ suite "cli — gene pkg (archive/docs/workflows.md)":
     for path in walkDirRec(md):
       if relativePath(path, md).contains("build/docs"): inc junk
     check junk == 0
+    # `--package-root` is not an option of `gene doc build`: the directory
+    # names the package.
+    let rooted = runGene(@["doc", "build", "--package-root", pkg],
+                         workingDir = repo)
+    check rooted.exitCode != 0
+    check "unknown option: --package-root" in rooted.output
+    removeDir(pkg)

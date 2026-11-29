@@ -1,57 +1,84 @@
 # Overview
 
-Gene Harness runs durable conversations in a project workspace. A turn sends
-Gene source to a model, appends the model's code and results to the transcript,
-evaluates the code, and interprets the final value. The operator sees the code,
-labeled results, progress, questions, and expandable live output. The Harness
-itself is a Gene package; workspace plugins extend its conversation without
-changing the language.
+Gene Harness runs durable conversations in a project workspace. In each turn
+the model answers with Gene source, the Harness evaluates it, and the final
+value decides what happens next. The operator sees the code, the labeled
+results, progress, questions, and live output. The Harness is a Gene package,
+and workspace plugins extend a conversation without changing the language.
 
-## A valid response
+## A response
 
-A response is Gene source. It may define values, call the standard library and
-the workspace's plugin functions, and append output with helpers such as
-`append_prompt`. It ends in an `Outcome`, the value the loop interprets. Core
-outcomes are `(Outcome ^^done ^reply "...")` for a finished turn, `(Outcome
-^questions ...)` when the operator must choose, and `(Outcome ^prompt "...")`
-when the turn continues after more input. Extensions may own additional
-Outcome fields. A response that evaluates to something else, or raises, fails
-the turn; the failure and its repair hint stay in the transcript.
+A response is Gene source: forms and `#` comments. Keep prose in comments. An
+uncommented prose line next to code fails the turn, either as an undefined
+symbol (`Here is more prose`) or as a read error (an apostrophe starts a
+character literal). A response with no code line at all is taken as the final
+reply, `(Outcome ^^done ^reply text)`.
 
-File edits use an apply-patch block, not shell redirection. Read and write
-workspace files through the plugin functions the turn makes callable. The
-operator's workspace is the current directory unless the workspace says
-otherwise.
+The response may call the standard library, use `workspace/root` for the
+workspace directory, and call the functions that plugins contribute. Output
+for the next request goes through `(append_prompt "label" value)`. The label
+must be a literal string of lowercase letters, digits, and `_`.
+
+The last value is the outcome:
+
+- `(Outcome ^^done ^reply "...")` ends the turn. The reply must not be empty,
+  and a done outcome rejects `^prompt` and `^questions`.
+- `(Outcome ^prompt "...")` continues at once: the prompt is the next model
+  request, labeled `[N.result]`. A continuing outcome needs a prompt or at least
+  one `append_prompt` item.
+- `(Outcome ^questions [{^id "db" ^prompt "Which database?"}] ^reply "...")`
+  waits. The next request is sent after the operator answers.
+- Any other final value becomes `(Outcome ^prompt value)`. A response that ends
+  in `42` continues the turn with the prompt `42`.
+
+A response that raises, cannot be read, or breaks one of the rules above is an
+error, not an outcome. The error message goes into the next request under
+`[N.error]`, followed by a `[repair]` hint when the Harness has one for that
+message. After three consecutive failed turns the round stops as failed.
+
+Edit files with an apply-patch block after the code, not with shell
+redirection. The patch applies before the code runs; its paths are relative to
+the workspace, and a patch that fails skips the code and reports `[N.patch]`.
+An attachment (`<<<name END`, raw lines, `END`) comes after the code too, and
+`(attachment "name")` reads it. No code may follow the first block.
 
 ## Getting help
 
-Two helpers are always available and do not consume the turn:
+`discover` and `doc` are bound in every response:
 
 - `(discover "topic")` searches documentation and capabilities by name,
-  summary, and tag. All query words must match, so use one focused topic or an
-  exact name per call. It returns owners, callable signatures, and chapter
-  references. Narrow with `^kind "docs"` or `^kind "functions"`, or with
-  `^owner "plugin_id"`. Results page with `^offset`.
-- `(doc "chapter/name")` loads one documentation chapter or page. Section ids
-  are `book/<chapter>/<section>`; a chapter's page lists its sections.
+  summary, and tag; every query word must match. It returns
+  `{^matches [...] ^total n ^next_offset n}`. Narrow with `^kind "docs"` or
+  `^kind "functions"`, or with `^owner "plugin_id"`; page with `^limit` (1 to
+  100) and `^offset`.
+- `(doc "id")` returns the text of one documentation chapter. The ids are the
+  chapters that plugins register, such as `gene/overview`, `harness/objects`,
+  and `harness/cards`. An unknown id raises an error that lists the valid ids;
+  `(discover "topic" ^kind "docs")` finds the chapter for a topic.
 
-The docs index is the first page to load: it lists the book chapters and the
-public API. A workspace plugin's functions become callable in response code,
-`/run`, and the REPL; `discover` finds them after activation.
+A function a workspace plugin contributes is callable in response code, in
+`/run`, and in the REPL once the plugin is active.
+
+## Writing a plugin
+
+A workspace plugin is a Gene module with an `init` function that returns a
+`Plugin`. It imports the shared plugin contract and the public helpers by
+package-relative path:
+
+```gene
+(import Plugin PluginHost ^from "src/plugin_api.gene")
+(import append_prompt show_card ^from "src/public/response.gene")
+```
+
+These two files and the other modules under `src/public/` are the plugin SDK;
+a plugin cannot import other Harness modules. This corpus's reference covers
+`src/plugin_api.gene`, `src/public/`, and `src/agents/outcome.gene`.
+`Outcome` is not imported: the Harness binds it, with `append_prompt` and
+`attachment`, in every response.
 
 ## Managing workspaces
 
 The `gene-harness` launcher serves the manager and a workspace's web UI. The
-manager uses its own workspace root (`$HOME/.gene-harness-root` by default) and
-hosts workspaces under `ROOT/workspaces`. A workspace's `web` command starts its
-UI; provider configuration and port preferences stay with the workspace.
-
-## What comes next
-
-This overview is the first chapter of the Harness book. The chapters it will
-point to are: installing and starting a workspace; the turn loop and response
-grammar; `Outcome` kinds and questions; workspace and plugin contracts;
-managing files and patches; web components and cards; notifications and
-background work; voice and computer use; media and documents; providers and
-models; triggers, discovery, and sub-agents; logging and verification; and the
-operator's manager and settings.
+manager keeps its root at `$HOME/.gene-harness-root` by default and hosts the
+managed workspaces under `ROOT/workspaces`. A workspace's `web` command starts
+its UI; provider configuration and port preferences stay with the workspace.

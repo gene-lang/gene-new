@@ -1,0 +1,1 @@
+(mod include @doc "Optional adapter that reads a data-only composition file, applies patches and writes it back atomically, then hands the manifest to a loader. Import it from the package as module `include`.")

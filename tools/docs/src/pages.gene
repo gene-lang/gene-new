@@ -372,6 +372,29 @@
   (sort_by entry_pages
     (fn [page] ($str/join [($to_str (kind_rank page/decl_kind)) page/title] ":"))))
 
+# How the package being documented is reached: the module its library entry
+# names, and the alias a dependent package gives it. Filled by `emit`.
+(var usage_context {})
+
+(fn set_usage_context [context]
+  (set usage_context context))
+
+(fn import_usage [module_path]
+  # The import that reaches `module_path` from another package. A library
+  # package is reached through a dependency alias: `.` is its entry module and
+  # `./<path>` is any other module under its library root. A package with no
+  # library is reached by the package-relative file path, as a workspace plugin
+  # writes it for a module of the Plugin SDK.
+  (if (&& ($present? usage_context/entry) (!= usage_context/entry ""))
+    (do
+      (let from (if (== module_path usage_context/entry)
+        "."
+        else
+        ($str/join ["./" module_path] "")))
+      ($str/join ["Import with `(import <name> ^from \"" from "\" ^pkg \"" usage_context/alias "\")`."] ""))
+    else
+    ($str/join ["A workspace plugin imports a Plugin SDK module by its file path: `(import <name> ^from \"" module_path ".gene\")`."] "")))
+
 (fn namespace_pages [module entry_pages]
   # A page holds at most 98 entry rows. The first page is the namespace page;
   # later pages are `lib/gene/<namespace>/@<n>`. `@` cannot start a Gene name,
@@ -429,7 +452,7 @@
           elif (starts_with? module/module "gene/")
           ($str/join ["Built in as `$" tail "/…`."] "")
           else
-          ($str/join ["Import from `" module/module "`."] "")))
+          (import_usage module/module)))
         (lines .push usage)
         (lines .push "")))
     (if (> page_count 1)
@@ -482,23 +505,31 @@
 (fn recipe_lines [runtime]
   (var lines [])
   (lines .push "Load the index first; it is small.")
-  (lines .push "To load a page in Gene: `($docs/show \"book/<chapter>/<section>\")`.")
-  (lines .push "Before writing or changing Gene code, load `book/overview` once.")
-  (lines .push "To learn a feature: find its chapter in the index, load the chapter page")
-  (lines .push "  (its list of sections), then load only the sections you need.")
   (if runtime
     (do
+      (lines .push "To load a page in Gene: `($docs/show \"book/<chapter>/<section>\")`.")
+      (lines .push "Before writing or changing Gene code, load `book/overview` once.")
+      (lines .push "To learn a feature: find its chapter in the index, load the chapter page")
+      (lines .push "  (its list of sections), then load only the sections you need.")
       (lines .push "To use a name you know: load its entry, `lib/gene/<name path>`")
-      (lines .push "  (`$str/join` is `lib/gene/str/join`; `List.push` is `lib/gene/List/push`)."))
+      (lines .push "  (`$str/join` is `lib/gene/str/join`; `List.push` is `lib/gene/List/push`).")
+      (lines .push "To find a library for a job: scan the index's reference groups, then load")
+      (lines .push "  that namespace's page.")
+      (lines .push "To read a package's docs, build its corpus with `gene doc build <package dir>`;")
+      (lines .push "  its index is `<package dir>/build/docs/llms.txt`.")
+      (lines .push "For an error message: `gene doc search \"<message>\"`."))
     else
     (do
-      (lines .push "To use a name you know: load its entry, `lib/<module>/<name>`.")))
-  (lines .push "To find a library for a job: scan the index's reference groups, then load")
-  (lines .push "  that namespace's page.")
-  (if runtime
-    (lines .push "For an error message: `gene doc search \"<message>\"`.")
-    else
-    (lines .push "For an error message: `gene doc search \"<message>\" --corpus <package root>`."))
+      (lines .push "To load a page: `gene doc show <id> --corpus <package dir>`, where `<package dir>`")
+      (lines .push "  holds this package's `package.gene` and `<id>` is a page id from the index.")
+      (lines .push "Before using this package, load `book/overview` once.")
+      (lines .push "To learn a feature: find its chapter in the index, load the chapter page")
+      (lines .push "  (its list of sections), then load only the sections you need.")
+      (lines .push "To use a name you know: load its entry, `lib/<module>/<name>`, or show the")
+      (lines .push "  name itself (`gene doc show <module>/<name> --corpus <package dir>`).")
+      (lines .push "To find a library for a job: scan the index's reference groups, then load")
+      (lines .push "  that namespace's page.")
+      (lines .push "For an error message: `gene doc search \"<message>\" --corpus <package dir>`.")))
   (lines .push "  Watch out notes quote the messages they explain.")
   (lines .push "Load a section or an entry, not a whole chapter or namespace.")
   lines)
@@ -552,10 +583,12 @@
     (do
       (lines .push (rewrite_book_links chapter/body chapter/id index chapter/id))
       (lines .push "")))
-  (lines .push "## Sections")
-  (lines .push "")
-  (for page in section_pages
-    (lines .push (link_row page/title page/id page/summary page/size chapter/id)))
+  (if (> ($size section_pages) 0)
+    (do
+      (lines .push "## Sections")
+      (lines .push "")
+      (for page in section_pages
+        (lines .push (link_row page/title page/id page/summary page/size chapter/id)))))
   (if (== chapter/chapter "overview")
     (do
       (lines .push "")

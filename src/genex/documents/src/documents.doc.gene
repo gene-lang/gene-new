@@ -1,0 +1,5 @@
+(mod documents @doc "Bounded identification of uploaded documents and images by signature and extension. PDF and DOCX extraction lives in the `extract` module, PNG header checks in `png`.")
+
+{^for "documents/DocumentError" ^doc "The error every documents function raises for an unsupported or invalid input, a missing or failing converter, a timeout or an out-of-range page. A PNG header problem is re-raised as this type by `inspect_bytes`."}
+
+{^for "documents/inspect_bytes" ^doc "Takes a file name and its bytes and returns `{^name ^mime ^kind ^size}`; a PNG adds its header facts. Recognizes PNG, JPEG, WebP, PDF, DOCX and UTF-8 text files with an allowed extension, and raises `DocumentError` for anything else, invalid UTF-8, NUL bytes or an unusable name."}

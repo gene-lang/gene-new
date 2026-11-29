@@ -1,0 +1,309 @@
+(mod plugin_api @doc "The shared contract between the Harness kernel and plugins.\n\nIt holds the plugin descriptor and event types, the error types, the execution limits, and one protocol per host service. A workspace plugin imports it as `(import Plugin PluginHost ^from \"src/plugin_api.gene\")`; the module imports no loop or feature implementation. The `current_*` accessors and `plugin_log` let a plugin module, which has closed scope, reach the running host.")
+
+{^for "src/plugin_api/publish_host_objects" ^doc "Records the global objects of one running host (`workspace`, `manager`, `session`) under the given composition so the `current_*` accessors can find them. The Harness calls it at startup; it returns nil."}
+
+{^for "src/plugin_api/withdraw_host_objects" ^doc "Removes the objects that `publish_host_objects` recorded for the given composition, matched by identity. It returns nil."}
+
+{^for "src/plugin_api/current_workspace" ^doc "Returns the workspace object of the running host. It raises `ServiceError` with code `unavailable` when no host has published its objects."}
+
+{^for "src/plugin_api/current_manager" ^doc "Returns the manager object of the running host. It raises `ServiceError` with code `unavailable` when no host has published its objects."}
+
+{^for "src/plugin_api/plugin_log" ^doc "Takes a `PluginHost` and returns a logging function `(fn [message ^level ^type ^data ^event])` bound to it, with defaults level `info` and type `log`. Each call forwards to `PluginHost:log`, which stamps the contributing plugin, so a logger cannot impersonate another plugin."}
+
+{^for "src/plugin_api/current_session" ^doc "Returns the session record of the session whose turn is running, or nil when the calling code is not part of a session. It raises `ServiceError` with code `unavailable` when a session is current but no host has published its objects."}
+
+{^for "src/plugin_api/Plugin" ^doc "The descriptor a plugin module's `init` returns. It is built with `(Plugin ^id ^activate ...)`; `^id` must equal the id the plugin was loaded under, `^activate` must be callable, and the optional `^provides`, `^requires`, `^deactivate` and `^events` declare what the plugin offers, what it needs and how it stops."}
+
+{^for "src/plugin_api/HarnessEvent" ^doc "The base type of events the Harness publishes to subscribers. It extends the runtime `Event` type and carries no fields of its own."}
+
+{^for "src/plugin_api/DurableRecord" ^doc "A `HarnessEvent` published after a workspace or session event has been appended to the durable log. It holds `scope` (`workspace` or `session`), `stream`, the event `name` and the frozen `envelope`; pass `DurableRecord` as the selector to `PluginHost:subscribe` and filter on `name`."}
+
+{^for "src/plugin_api/CommandContext" ^doc "The argument a command callback receives: `session`, the `raw` argument text, the command `id`, an `output` handle and a `snapshot` of public revision data. For plugin rows `manager` and `runtime` are nil."}
+
+{^for "src/plugin_api/CommandResult" ^doc "What a command returns. `^display` is the text to show; `^status`, `^attached`, `^exit`, `^view`, `^selected`, `^stop` and `^mode` are optional and tell the operator surface how to continue, for example `^mode \"sh\"` opens a shell mode with `^!attached`."}
+
+{^for "src/plugin_api/DescriptorContext" ^doc "The inert argument passed to a plugin module's `init`. It holds only `module_id` and `core_interface` and implements no host protocol, so descriptor construction cannot reach registry state or a contribution surface."}
+
+{^for "src/plugin_api/ExecutionLimits" ^doc "A pair of limits, `max_memory_mb` and `timeout_ms`, applied to bounded plugin callbacks and evaluated responses. Construct it with `(ExecutionLimits ^max_memory_mb 64 ^timeout_ms 2000)`."}
+
+{^for "src/plugin_api/default_execution_limits" ^doc "Returns the limits for descriptor construction and ordinary callbacks: 64 MB of memory and a 2000 ms timeout."}
+
+{^for "src/plugin_api/response_execution_limits" ^doc "Returns the limits for evaluating a model response: 1024 MB of memory and a 600000 ms timeout."}
+
+{^for "src/plugin_api/ImageError" ^doc "The error raised by image generation. `^code` names the failure; `^status`, `^usage` and `^diagnostic` carry provider status, usage and a diagnostic string when known."}
+
+{^for "src/plugin_api/ProviderError" ^doc "The failure contract shared by provider adapters. `^status` holds an HTTP status and `^code` a short failure code, either of which may be nil."}
+
+{^for "src/plugin_api/ServiceError" ^doc "The error raised by host services and by the `current_*` accessors. `^code` is a short machine-readable string such as `unavailable` or `invalid_request`."}
+
+{^for "src/plugin_api/DelegationError" ^doc "The error raised by delegation operations. `^code` is a short machine-readable string such as `round_required` or `unavailable`."}
+
+{^for "src/plugin_api/TurnClosed" ^doc "The error raised when an operation needs an open turn and there is none, for example `append_prompt` or `show_card` outside a response. `^turn` holds the turn number when one is known."}
+
+{^for "src/plugin_api/MediaHost" ^doc "Protocol of the media service: the workspace's stored media items. Obtain it with `PluginHost:resolve` on the media seam; calls on a retired or closed handle raise `ServiceError` with code `unavailable`."}
+
+{^for "src/plugin_api/MediaHost:list" ^doc "Returns the stored media items."}
+
+{^for "src/plugin_api/MediaHost:show" ^doc "Takes a media `id` and returns the item, attached to the current turn."}
+
+{^for "src/plugin_api/MediaHost:import_file" ^doc "Takes a workspace-relative `path`, stores the file and returns the media item. It raises `MediaError` when the file resolves outside the workspace (`invalid_request`) or exceeds 10 MiB (`too_large`)."}
+
+{^for "src/plugin_api/MediaHost:page" ^doc "Renders one page of a stored PDF, given the media `id` and a `page` number, and returns the resulting image item."}
+
+{^for "src/plugin_api/MediaHost:store" ^doc "Stores `data` under `name` with an optional `^source` (default `upload`) and returns the immutable media record."}
+
+{^for "src/plugin_api/ChannelHost" ^doc "Protocol of the channel service. It keeps queues, authority and receipts; a transport plugin owns its connections and contributes a `channel_transports` row."}
+
+{^for "src/plugin_api/ChannelHost:state" ^doc "Returns the channel owner and the current health record."}
+
+{^for "src/plugin_api/ChannelHost:options" ^doc "Returns the host channel options (test hooks such as a driver or requester, and `^start false`, which tells a transport not to run its own loop); `{}` when none are set."}
+
+{^for "src/plugin_api/ChannelHost:accounts" ^doc "Takes a transport name and returns the accounts configured for it."}
+
+{^for "src/plugin_api/ChannelHost:receive" ^doc "Records one inbound `event` for an `account` and returns the result of ingress."}
+
+{^for "src/plugin_api/ChannelHost:report" ^doc "Reports connection health for the channel `id`: whether it is `connected` and a `code` describing the state."}
+
+{^for "src/plugin_api/ChannelHost:tick" ^doc "Runs one transport step and returns its result."}
+
+{^for "src/plugin_api/AdmissionHost" ^doc "Protocol through which a plugin creates sessions and submits work to them. Rounds use the caller's `initiators` row; the round controller owns identity, sequence and digest rules."}
+
+{^for "src/plugin_api/AdmissionHost:create_session" ^doc "Creates a session. `^id`, `^kind` (default `automated`), `^title`, `^first_request` and `^origin` are all optional; an empty title becomes `Automated work`. Returns the session record."}
+
+{^for "src/plugin_api/AdmissionHost:session" ^doc "Returns the record of a session, or nil when the id is unknown."}
+
+{^for "src/plugin_api/AdmissionHost:sessions" ^doc "Returns every session record, or only those whose origin owner equals `^origin_owner` when it is given."}
+
+{^for "src/plugin_api/AdmissionHost:busy?" ^doc "Returns true while the session has a round in progress; false for an unknown session."}
+
+{^for "src/plugin_api/AdmissionHost:update_session" ^doc "Applies a map of `changes` to a session and returns the updated record."}
+
+{^for "src/plugin_api/AdmissionHost:delete_session" ^doc "Deletes a session and returns whether it did."}
+
+{^for "src/plugin_api/AdmissionHost:receipt" ^doc "Returns the receipt of an earlier request, identified by session and `request_id`, or nil when none exists."}
+
+{^for "src/plugin_api/AdmissionHost:check_model_settings" ^doc "Validates a model settings value and returns the checked settings."}
+
+{^for "src/plugin_api/AdmissionHost:submit" ^doc "Admits `text` as a round of a session under a `request_id` and returns the receipt. `^initiator` is required; `^input` and `^model_settings` are optional. A retried request id returns the recorded receipt instead of admitting the work twice, and a refused round raises `ServiceError` carrying the round error code."}
+
+{^for "src/plugin_api/SessionHost" ^doc "Protocol for read-only projections of sessions. Callers never receive loaded-session cells, the mutable round record or a session manager."}
+
+{^for "src/plugin_api/SessionHost:record" ^doc "Returns the immutable record of a session."}
+
+{^for "src/plugin_api/SessionHost:round" ^doc "Returns `{^id ^state ^input}` of the session's current round, or nil when the session is not loaded or has no round."}
+
+{^for "src/plugin_api/VoiceHost" ^doc "Protocol of the voice service."}
+
+{^for "src/plugin_api/VoiceHost:output" ^doc "Returns whether spoken output is enabled for a session."}
+
+{^for "src/plugin_api/VoiceHost:reset_if_unused" ^doc "Resets voice state when no `voice` row remains in the `browser_clients` registry; otherwise does nothing. Returns nil."}
+
+{^for "src/plugin_api/UiHost" ^doc "Protocol of the UI service: settings, previews, fragment validation and action receipts."}
+
+{^for "src/plugin_api/UiHost:settings" ^doc "Returns the current UI settings."}
+
+{^for "src/plugin_api/UiHost:configure" ^doc "Merges `settings` into the stored UI settings, validates them against the tokens declared by web components, saves them and returns the checked settings."}
+
+{^for "src/plugin_api/UiHost:preview" ^doc "Renders the named preview with an optional `state` map and returns the result."}
+
+{^for "src/plugin_api/UiHost:validate" ^doc "Validates a UI `tree`, optionally against the named `^view`, and returns the validation result."}
+
+{^for "src/plugin_api/UiHost:receipts" ^doc "Lists recorded action receipts, filtered by `^view`, `^status` and `^input_id`, paged with `^before` and `^limit` (default 25)."}
+
+{^for "src/plugin_api/BrowserTarget" ^doc "A browser redirect reference, `(BrowserTarget ^kind \"workspace\" ^id id)`. It carries no owner credential; only the authenticated HTTP host resolves it to a navigation URL."}
+
+{^for "src/plugin_api/WorkspaceHost" ^doc "Protocol of the workspace manager: listing, inspecting and operating on workspaces."}
+
+{^for "src/plugin_api/WorkspaceHost:list" ^doc "Returns the managed workspaces."}
+
+{^for "src/plugin_api/WorkspaceHost:snapshot" ^doc "Returns the manager snapshot."}
+
+{^for "src/plugin_api/WorkspaceHost:inspect" ^doc "Returns details of the workspace with the given `id`."}
+
+{^for "src/plugin_api/WorkspaceHost:operation" ^doc "Runs a named manager operation with a `values` map (default `{}`) and returns its result."}
+
+{^for "src/plugin_api/WorkspaceHost:action" ^doc "Runs a named operation from a user action; `values` may carry a `port`, which is parsed to an Int, and `confirm_busy`. `refresh` and `inspect` are answered directly."}
+
+{^for "src/plugin_api/WorkspaceHost:open_link" ^doc "Returns a `BrowserTarget` of kind `workspace` for the id, without opening anything."}
+
+{^for "src/plugin_api/ComputerHost" ^doc "Protocol of the computer-control service. Observations and actions are appended to the calling turn as the `computer` prompt item."}
+
+{^for "src/plugin_api/ComputerHost:start" ^doc "Starts the computer driver for this activation and returns nil; calling it again once started also returns nil."}
+
+{^for "src/plugin_api/ComputerHost:command" ^doc "Runs the computer command for the given `CommandContext` and returns its result."}
+
+{^for "src/plugin_api/ComputerHost:targets" ^doc "Returns the targets the driver can observe for the calling session."}
+
+{^for "src/plugin_api/ComputerHost:observe" ^doc "Observes a `target`, with an optional `^query`, and returns the observation. The result is also appended to the turn as `computer`."}
+
+{^for "src/plugin_api/ComputerHost:act" ^doc "Performs the named action `name` with `params` on a `target`, against a previous `observation` id and under a `request` id, and returns the receipt, which is also appended to the turn."}
+
+{^for "src/plugin_api/ComputerHost:receipt" ^doc "Returns the receipt of an earlier action by its `request` id, and appends it to the turn."}
+
+{^for "src/plugin_api/OperatorHost" ^doc "Protocol of the operator service: slash commands and the `sh` and `repl` input modes."}
+
+{^for "src/plugin_api/OperatorHost:command" ^doc "Runs the operator command `name` (`help`, `run`, `view`, `sh` or `repl`) with a `CommandContext` and returns a `CommandResult`. Any other name raises `ServiceError` with code `invalid_request`."}
+
+{^for "src/plugin_api/OperatorHost:retain_mode" ^doc "Retains the sessions of an input mode (`sh` or `repl`) so that `input` can be used."}
+
+{^for "src/plugin_api/OperatorHost:classify" ^doc "Returns `leave` for `exit`, `quit`, `:exit` or `:quit`, `ignored` for empty text, and `input` otherwise for mode `sh`; mode `repl` has its own classifier."}
+
+{^for "src/plugin_api/OperatorHost:input" ^doc "Evaluates one input in mode `sh` or `repl`. It raises `ServiceError` with code `unavailable` until `retain_mode` has retained the mode."}
+
+{^for "src/plugin_api/OperatorHost:close" ^doc "Closes the shell or REPL session `session` of a mode."}
+
+{^for "src/plugin_api/CompositionHost" ^doc "Protocol for registering, enabling and reverting workspace plugins. Callers receive immutable records, never the Harness or the workspace."}
+
+{^for "src/plugin_api/CompositionHost:register" ^doc "Registers plugin `id` from `source`, with optional `^dependencies` and `^replace true` to replace an existing plugin, and returns the registration result."}
+
+{^for "src/plugin_api/CompositionHost:states" ^doc "Returns `{^plugins ^readiness}` from the current composition snapshot."}
+
+{^for "src/plugin_api/CompositionHost:inspect" ^doc "Returns the record of plugin `id`, or nil when the composition has no such plugin."}
+
+{^for "src/plugin_api/CompositionHost:enable" ^doc "Enables or disables plugin `id` and returns the result."}
+
+{^for "src/plugin_api/CompositionHost:restore" ^doc "Restores plugin `id` and returns the result."}
+
+{^for "src/plugin_api/CompositionHost:history" ^doc "Returns revision history for plugin `id` (all plugins when empty), at most `^limit` entries (default 50) before `^before`; with `^page true` it returns a page record."}
+
+{^for "src/plugin_api/CompositionHost:revert" ^doc "Reverts plugin `id` to `revision`, optionally guarded by `^expected`, and returns the result."}
+
+{^for "src/plugin_api/DelegationHost" ^doc "Protocol for staging child sessions from a response. Calls need an active model response in an owned round and otherwise raise `DelegationError`."}
+
+{^for "src/plugin_api/DelegationHost:stage" ^doc "Stages a delegation described by `request` and returns its record."}
+
+{^for "src/plugin_api/DelegationHost:inspect" ^doc "Returns the delegation with the given `id`."}
+
+{^for "src/plugin_api/DelegationHost:cancel" ^doc "Cancels the delegation with the given `id`."}
+
+{^for "src/plugin_api/DelegationHost:continue" ^doc "Stages a further brief, `text`, for the existing delegation `id`."}
+
+{^for "src/plugin_api/DelegationHost:answer" ^doc "Supplies `answers` to the questions of delegation `id`."}
+
+{^for "src/plugin_api/ImageHost" ^doc "Protocol of the image workflow. The workflow owns prompts and loop policy; these operations own admission, individual model calls and media. Calls outside an active model response and user round raise `ImageError` with code `response_required`."}
+
+{^for "src/plugin_api/ImageHost:begin" ^doc "Admits an image run described by `request` and returns its state."}
+
+{^for "src/plugin_api/ImageHost:generate" ^doc "Runs one generation attempt of run `run` with the given `instructions`."}
+
+{^for "src/plugin_api/ImageHost:review" ^doc "Reviews the latest candidate of a run against `instructions`; `^repair true` marks the call as a repair pass."}
+
+{^for "src/plugin_api/ImageHost:finish" ^doc "Finishes a run, recording `reason`, and returns the final result."}
+
+{^for "src/plugin_api/ImageHost:image_input" ^doc "Returns the input image `id` of a run, only to the selected generator while its send callback is active."}
+
+{^for "src/plugin_api/DecisionHost" ^doc "Protocol of quick decisions. `decide` picks among the caller's options and reports engine or transport problems as a status rather than raising."}
+
+{^for "src/plugin_api/DecisionHost:decide" ^doc "Takes a `request` holding a question map and returns the decision. A malformed question set is a caller bug and raises `ServiceError` with code `invalid_request`; engine failures come back as a status."}
+
+{^for "src/plugin_api/DecisionHost:engines" ^doc "Returns the available decision engines."}
+
+{^for "src/plugin_api/DecisionHost:status" ^doc "Returns the status of the decision engines, restricted to `^use` when given."}
+
+{^for "src/plugin_api/PluginHost" ^doc "Protocol a plugin uses to talk to the Harness: registries, seams, hooks, events, state, records, services and notifications. Each activation gets its own opaque receiver; a call on a retired receiver raises `ServiceError` with code `unavailable`."}
+
+{^for "src/plugin_api/PluginHost:execution_budget" ^doc "Returns a frozen map describing the running callback's budget: `now_ms`, the response and callback deadlines, `effective_deadline_ms`, `remaining_ms`, the memory limit and remaining bytes, and `callback_limits`."}
+
+{^for "src/plugin_api/PluginHost:defer" ^doc "Registers a `cleanup` callback that runs when the activation retires. A non-callable argument raises `HarnessError`."}
+
+{^for "src/plugin_api/PluginHost:registry_names" ^doc "Returns the names of all registries."}
+
+{^for "src/plugin_api/PluginHost:row_keys" ^doc "Returns the keys of the rows in a registry."}
+
+{^for "src/plugin_api/PluginHost:rows" ^doc "Returns the rows of a registry as an immutable list. The `subscriptions` registry shows only names, and `seams` rows include their resolved value."}
+
+{^for "src/plugin_api/PluginHost:row" ^doc "Returns the row of a registry with the given `key`, or nil when absent."}
+
+{^for "src/plugin_api/PluginHost:run_hooks" ^doc "Calls every hook registered for `point` with an immutable view of `context` and returns the results. It raises `HarnessError` for an unknown point or one that needs its host coordinator."}
+
+{^for "src/plugin_api/PluginHost:create_registry" ^doc "Creates a registry from a `spec` map (`name`, plus optional `unique`, `ordered`, `schema`, `key`, `callbacks`, `reserved`, `on_remove`, `prepare`, `signature`, `same_owner`) owned by the calling plugin. An invalid spec raises `HarnessError`."}
+
+{^for "src/plugin_api/PluginHost:resolve" ^doc "Returns the value bound to a seam, wrapped for the calling activation. It raises `HarnessError` when nothing provides the seam."}
+
+{^for "src/plugin_api/PluginHost:provide" ^doc "Binds `value` to a seam and returns the seam name. A seam that is already bound raises `HarnessError`; use `replace` to change it deliberately."}
+
+{^for "src/plugin_api/PluginHost:replace" ^doc "Rebinds an already bound seam to `value` and returns the seam name. An unbound seam raises `HarnessError`."}
+
+{^for "src/plugin_api/PluginHost:contribute" ^doc "Adds `payload` as a row of a registry on behalf of the calling plugin and returns the row key. A row the registry rejects raises `HarnessError`."}
+
+{^for "src/plugin_api/PluginHost:replace_contribution" ^doc "Like `contribute`, but replaces an existing row with the same key instead of rejecting it. Returns the row key."}
+
+{^for "src/plugin_api/PluginHost:subscribe" ^doc "Subscribes `handler` to events. The selector must be `DurableRecord`, otherwise `ServiceError` with code `unsupported_interface` is raised. Returns a subscription whose `cancel` message stops delivery."}
+
+{^for "src/plugin_api/PluginHost:subscribe_log" ^doc "Subscribes `handler` to log records matching `selector` and returns the subscription."}
+
+{^for "src/plugin_api/PluginHost:log" ^doc "Writes a log record of `type` and `message` for the calling plugin, with `^level` (default `info`), `^data` and `^event`. Returns nil."}
+
+{^for "src/plugin_api/PluginHost:emit_event" ^doc "Emits an event of a registered event type that the plugin owns, with `payload` checked by the type's schema. The event is recorded on the current session, or the workspace outside a session. An unregistered or foreign type raises `HarnessError`."}
+
+{^for "src/plugin_api/PluginHost:state" ^doc "Returns the plugin's durable state, for workspace scope or for `^session`; nil when plugin services are unavailable."}
+
+{^for "src/plugin_api/PluginHost:update_state" ^doc "Replaces the plugin's durable state with `value`, for workspace scope or for `^session`, and returns the stored state."}
+
+{^for "src/plugin_api/PluginHost:put_record" ^doc "Writes the feature record of `kind` and `key`; records are workspace-scoped, shared by every implementation of the feature, and reads see the latest write."}
+
+{^for "src/plugin_api/PluginHost:delete_record" ^doc "Deletes the feature record of `kind` and `key` and returns whether it existed."}
+
+{^for "src/plugin_api/PluginHost:record" ^doc "Returns the immutable feature record of `kind` and `key`."}
+
+{^for "src/plugin_api/PluginHost:records" ^doc "Returns the immutable feature records of a `kind`."}
+
+{^for "src/plugin_api/PluginHost:service" ^doc "Starts long-lived work `body` named `name` outside callback deadlines and returns its id. It starts after the activation is published (with `^slot`, only while this plugin holds that `feature_slots` row), `^quiesce` runs when it stops producing, and it is cancelled when the activation retires."}
+
+{^for "src/plugin_api/PluginHost:notify" ^doc "Publishes a notification from the calling plugin to the operator inbox and returns the publish result."}
+
+{^for "src/plugin_api/PluginHost:notifications" ^doc "Returns the notifications published by the calling plugin."}
+
+{^for "src/plugin_api/PluginHost:notification_update" ^doc "Applies `changes` to one of the plugin's own notifications, given its `id`."}
+
+{^for "src/plugin_api/PluginHost:notification_clear" ^doc "Clears the plugin's notification `id`; `revision` must match the stored revision."}
+
+{^for "src/plugin_api/ModelsHost" ^doc "Protocol of the model catalog, accounts, sign-in flows and per-session model selection."}
+
+{^for "src/plugin_api/ModelsHost:start" ^doc "Starts the model catalog, optionally from a `root`, and returns its state."}
+
+{^for "src/plugin_api/ModelsHost:endpoint_entries" ^doc "Returns the catalog entries for configured endpoints, optionally read from `root`."}
+
+{^for "src/plugin_api/ModelsHost:watch_file" ^doc "Starts watching the models file, optionally under `root`."}
+
+{^for "src/plugin_api/ModelsHost:snapshot" ^doc "Returns the current catalog snapshot."}
+
+{^for "src/plugin_api/ModelsHost:configuration" ^doc "Returns the model configuration that `save` and `set_default` expect to be revised."}
+
+{^for "src/plugin_api/ModelsHost:refresh" ^doc "Requests a catalog refresh."}
+
+{^for "src/plugin_api/ModelsHost:connect" ^doc "Begins sign-in for a `provider`, optionally for an existing `account`, and returns the attempt."}
+
+{^for "src/plugin_api/ModelsHost:accounts" ^doc "Returns the connected accounts."}
+
+{^for "src/plugin_api/ModelsHost:account_action" ^doc "Applies the named `action` to the account `id`."}
+
+{^for "src/plugin_api/ModelsHost:login_status" ^doc "Returns the status of sign-in attempt `id`."}
+
+{^for "src/plugin_api/ModelsHost:cancel_login" ^doc "Cancels sign-in attempt `id` and returns its final status."}
+
+{^for "src/plugin_api/ModelsHost:login_callback" ^doc "Completes a sign-in from the provider's callback `params`; a state mismatch returns a 400 result."}
+
+{^for "src/plugin_api/ModelsHost:save" ^doc "Saves model settings `value` if the stored configuration still has the `expected` revision."}
+
+{^for "src/plugin_api/ModelsHost:set_default" ^doc "Saves the default model `selection` under the same `expected` revision check as `save`."}
+
+{^for "src/plugin_api/ModelsHost:preview" ^doc "Returns what choosing `selection` would do for `session`, without changing it."}
+
+{^for "src/plugin_api/ModelsHost:select" ^doc "Applies model `selection` to `session`."}
+
+{^for "src/plugin_api/ModelsHost:command" ^doc "Runs the models command `name` with a `CommandContext` and returns its result."}
+
+{^for "src/plugin_api/ModelsHost:failed" ^doc "Reports that a request to `provider` failed with `status` (and optional `transport` detail) so the connection state can be updated."}
+
+{^for "src/plugin_api/NotificationHost" ^doc "Protocol of the operator inbox. Reads and revision-checked clears cover every source; posting is operator-owned, distinct from the source-owned publisher in `PluginHost`."}
+
+{^for "src/plugin_api/NotificationHost:post" ^doc "Posts `message` to the inbox as the operator and returns the stored message."}
+
+{^for "src/plugin_api/NotificationHost:update" ^doc "Applies `changes` to inbox message `id`."}
+
+{^for "src/plugin_api/NotificationHost:list" ^doc "Returns the inbox snapshot."}
+
+{^for "src/plugin_api/NotificationHost:detail" ^doc "Returns the detail of inbox message `id`."}
+
+{^for "src/plugin_api/NotificationHost:clear" ^doc "Clears message `id`; `revision` must match the stored revision."}

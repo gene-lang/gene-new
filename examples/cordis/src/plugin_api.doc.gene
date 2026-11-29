@@ -1,0 +1,1 @@
+(mod plugin_api @doc "The declarations a sandboxed plugin may import: `PluginSpec`, `Requirement`, `ServiceKey`, the hook and effect types. Constructors and runtime mutation handles are not exported. The loader's `^shared` list must name this file for plugins to import it.")

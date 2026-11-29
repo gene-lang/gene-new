@@ -1,0 +1,1 @@
+(mod actor @doc "Optional adapter for a typed service handle backed by an actor with a bounded mailbox on another lane. Cordis supervises the actor for the lifetime of its owner; `owned_actor` creates one.")

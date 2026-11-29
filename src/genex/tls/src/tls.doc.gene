@@ -1,0 +1,3 @@
+(mod tls @doc "Native OpenSSL 3 adapter behind `net/http/listen ^tls`. Declare the package under the alias `tls`; the HTTP server loads its binary, and `adapter_abi` is the only function Gene code calls.")
+
+{^for "tls/adapter_abi" ^doc "Takes no arguments, loads the native adapter and returns its ABI number (1). Use it to check that the adapter builds and loads; it opens no listener."}

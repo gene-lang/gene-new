@@ -1,0 +1,5 @@
+(mod timer @doc "A libuv timer that delivers the bytes `tick` to a Gene handler every 10 ms through native ingress. The returned Timer owns the native library until it is closed and waited for.")
+
+{^for "timer/open" ^doc "Takes a handler function and starts the timer. The handler receives each notification as bytes (`tick`). Returns a `Timer`; close it with `IoResource:close` and await `IoResource:wait_closed` to release the native library."}
+
+{^for "timer/Timer" ^doc "The owned timer returned by `open`. Its `status` message returns the subscription's counters and terminal state, and it implements `IoResource`: close stops admission and `wait_closed` resolves once the native thread, in-flight entries and handler have retired."}

@@ -1,0 +1,5 @@
+(mod response_helpers @doc "Helpers a workspace plugin calls from code running inside a turn.\n\nA plugin imports them as `(import append_prompt show_card ^from \"src/public/response.gene\")`. They use the callbacks of the calling loop, so outside an open turn they raise `TurnClosed`. The module imports only the shared plugin contract.")
+
+{^for "src/public/response/append_prompt" ^doc "Adds an item labelled `label` (matching `[a-z0-9_]+`) with `value` to the prompt of the next turn and returns the callback's result. It raises `TurnClosed` when there is no open turn."}
+
+{^for "src/public/response/show_card" ^doc "Shows a card with the given `id` in the conversation of the open turn. `tree` is the card body, `^title` and `^state` are optional, and `^view` and `^update` are quoted function source as in the response `card` form. It raises `TurnClosed` outside an open turn in a conversation."}

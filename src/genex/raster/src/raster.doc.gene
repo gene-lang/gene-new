@@ -1,0 +1,9 @@
+(mod raster @doc "Deterministic CPU painting through a native worker that runs once per render. A profile pins the worker's identity; the caller owns the staging directory.")
+
+{^for "raster/RasterError" ^doc "The error every raster function raises for a missing or changed worker, an oversized or invalid request, a failing worker or a timeout. `timed_out` is true for a timeout."}
+
+{^for "raster/worker_profile" ^doc "Takes `^version` (1 or 2, default 1) or an explicit `^worker` path and returns a map with the worker path, its SHA-256 digest, its `--profile` text, the host `system` string and the digests of its library dependencies. Raises `RasterError` when the worker is not built."}
+
+{^for "raster/worker_render" ^doc "Takes a profile, a numeric request string (at most 8 MiB) and a staging directory, checks the worker digest, runs one fresh process there (25 s limit) and returns its output line `width height dabs work`. The directory then holds `observation.png`, `thumbnail.png` and `pixels.rgba`. Raises `RasterError`."}
+
+{^for "raster/decode_png" ^doc "Takes a profile, PNG bytes (at most 16 MiB) and a staging directory, with `^timeout_ms` (default 30000), and returns `{^width ^height ^pixels ^png}` where `pixels` is RGBA bytes and `png` the canonical re-encoding. Needs a v2 profile. Raises `RasterError`, with `timed_out` set on a timeout."}

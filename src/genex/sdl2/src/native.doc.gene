@@ -1,0 +1,11 @@
+(mod native @doc "Compiled FFI declarations for SDL2, OpenGL and the renderer helpers (device, meshes, textures, text, events, sound). Integer calls return a negative value on failure; `error` gives SDL's message.")
+
+{^for "native/init" ^doc "Takes SDL subsystem flags (such as `init_video`) and returns 0, or a negative value on failure; read the reason with `error`."}
+
+{^for "native/create_window" ^doc "Takes a title, x, y, width, height and window flags and returns an owned window pointer (null on failure). Close it with `$C/close` after its device and context, and before `quit`."}
+
+{^for "native/device_new" ^doc "Takes a window with a current OpenGL context and returns the owned renderer device that holds its meshes, programs, textures and fonts. Closing it releases them all."}
+
+{^for "native/error" ^doc "Takes no arguments and returns SDL's last error message as a string."}
+
+{^for "native/quit" ^doc "Shuts SDL down. Call it after every window has been closed."}

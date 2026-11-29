@@ -148,10 +148,68 @@ proc sidecarFor*(sourceFile: string): string =
 
 proc isSidecar*(path: string): bool = path.endsWith(DocSuffix)
 
+proc indexNamespaces(pkg: Package): seq[string] =
+  ## The names in `docs/index.gene`'s `^reference` rows' `^namespaces` lists,
+  ## read as data. A package without an index has none.
+  let path = pkg.root / "docs" / "index.gene"
+  if not fileExists(path):
+    return
+  try:
+    let forms = readAll(readFile(path), path)
+    if forms.len != 1 or forms[0].kind != vkMap or
+        not forms[0].mapEntries.hasKey("reference"):
+      return
+    let groups = forms[0].mapEntries["reference"]
+    if groups.kind != vkList:
+      return
+    for group in groups.listItems:
+      if group.kind != vkMap or not group.mapEntries.hasKey("namespaces"):
+        continue
+      let names = group.mapEntries["namespaces"]
+      if names.kind != vkList:
+        continue
+      for name in names.listItems:
+        if name.kind == vkString:
+          result.add name.strVal
+  except ReadError, IOError:
+    return
+
+proc namespaceScope*(pkg: Package): seq[string] =
+  ## The files and directories a package's reference lists name. A namespace
+  ## is a module path: `archive` is `<source dir>/archive.gene`, and
+  ## `src/public` is the directory of that name under the package root. A name
+  ## may therefore point at one file. Only a package with no library root is
+  ## scoped this way: its source tree is not a module namespace, so the index
+  ## says which files are the reference. A library package documents its whole
+  ## library root. When any name matches nothing on disk, the lists are not
+  ## file paths and the default walk applies.
+  if pkg.hasLibrary:
+    return
+  let names = pkg.indexNamespaces()
+  if names.len == 0:
+    return
+  var bases: seq[string]
+  if pkg.sourceDir.len > 0:
+    bases.add normalizedPath(absolutePath(pkg.root / pkg.sourceDir))
+  bases.add pkg.root
+  for name in names:
+    var found = false
+    for base in bases:
+      for candidate in [base / name, base / (name & SourceSuffix)]:
+        if (dirExists(candidate) or fileExists(candidate)) and
+            candidate notin result:
+          result.add candidate
+          found = true
+      if found:
+        break
+    if not found:
+      return @[]
+
 proc corpusItems*(pkg: Package, walkRoot: string): seq[CorpusItem] =
   ## Pair `<mod>.doc.gene` with its `<mod>.gene`; a sidecar without a sibling
   ## stands alone and documents a native namespace.
-  var files = pkg.walkGeneFiles(walkRoot)
+  var files = if fileExists(walkRoot): @[normalizedPath(absolutePath(walkRoot))]
+              else: pkg.walkGeneFiles(walkRoot)
   var byPath = initTable[string, bool]()
   for file in files:
     byPath[file] = true

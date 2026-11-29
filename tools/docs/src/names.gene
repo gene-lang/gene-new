@@ -45,7 +45,16 @@
 (fn dollar [full]
   ($str/join ["$" full] ""))
 
+# Only the runtime's own names take `$`; a package's names are spelled as
+# its pages title them. Filled by `emit`.
+(var runtime_names true)
+
+(fn set_runtime_names [flag]
+  (set runtime_names flag))
+
 (fn spelling_forms [full]
+  (if (not runtime_names)
+    (return [full]))
   (let short (if ($str/starts_with? full "gene/")
     ($str/slice_bytes full 5 (- ($str/byte_size full) 5))
     else

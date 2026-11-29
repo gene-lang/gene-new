@@ -1,0 +1,3 @@
+(mod sdl2 @doc "Loader and SDL constants for the compiled SDL2/OpenGL bindings. Call `load` with the built library, then use the returned functions of the `native` module.")
+
+{^for "sdl2/load" ^doc "Takes the path of the compiled `libgene_sdl2` library and returns its bound functions (the `native` module's `init`, `create_window`, `quit` and the rest). Raises `NativeLibraryError` when the library cannot be loaded."}

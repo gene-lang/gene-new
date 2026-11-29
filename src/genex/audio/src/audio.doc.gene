@@ -1,0 +1,9 @@
+(mod audio @doc "In-memory 16-bit PCM and WAV conversion for mono or stereo audio at 8000–192000 Hz. Failures raise `AudioError`.")
+
+{^for "audio/AudioError" ^doc "The error type every audio and worker function raises for bad PCM, a malformed WAV, an oversized packet or a pipe that closes inside a frame."}
+
+{^for "audio/wav_encode" ^doc "Takes PCM bytes, a rate and optionally a channel count (1 or 2) and returns a WAV as bytes. Raises `AudioError` for an unsupported rate or channel count, a PCM length that ends inside a sample frame, or more than 64 MiB of PCM."}
+
+{^for "audio/wav_decode" ^doc "Takes WAV bytes and returns `{^format ^pcm}`, where `format` is `{^rate ^channels ^encoding}` and `pcm` is the sample bytes. Raises `AudioError` unless the input is one complete uncompressed 16-bit PCM RIFF/WAVE file with consistent lengths."}
+
+{^for "audio/pcm_duration_ms" ^doc "Takes PCM bytes, a rate and optionally a channel count and returns the duration in whole milliseconds, rounded down. Raises `AudioError` for an unsupported format or a length that ends inside a sample frame."}

@@ -1,0 +1,13 @@
+(mod archive @doc "Bounded ZIP inspection and extraction and gzip stream wrappers over a native zlib codec. Failures raise `ArchiveError`.")
+
+{^for "archive/inspect_zip" ^doc "Takes a ZIP path and returns the number of accepted entries. Checks central and local records, methods (store, deflate), UTF-8 paths, size caps and unsafe entries, but not decompressed checksums, and creates nothing. Raises `ArchiveError` for an archive it rejects."}
+
+{^for "archive/extract_zip_sync" ^doc "Takes an archive path and a destination path that does not exist, verifies sizes and CRC32 in a private staging directory, renames it to the destination and returns the entry count. Blocks the calling lane. Raises `ArchiveError` and removes the staging directory on failure."}
+
+{^for "archive/extract_zip" ^doc "Takes the arguments of `extract_zip_sync` and runs the extraction on a native worker, returning a task whose result is the entry count. Cancelling it asks the worker to stop and waits for staging cleanup; the task raises `ArchiveError` on failure."}
+
+{^for "archive/ArchiveError" ^doc "The error the ZIP functions and the gzip wrappers raise for an unsafe, unsupported or corrupt archive, a failed native call or a closed codec. Its message carries the codec's detail."}
+
+{^for "archive/gzip_reader" ^doc "Takes an `AsyncReader` of gzip bytes (and `^own_reader`, default false) and returns an `AsyncReader` of the decompressed bytes. Accepts several gzip members and verifies the end of the stream; with `^own_reader` true, closing it also closes the source. Raises `ArchiveError` for a corrupt stream."}
+
+{^for "archive/gzip_writer" ^doc "Takes an `AsyncWriter` sink (and `^own_writer`, default false) and returns an `AsyncWriter` that compresses to gzip. `flush` pushes data without ending the stream and `finish` writes the trailer; closing it aborts without writing a false trailer."}

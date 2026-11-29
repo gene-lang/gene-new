@@ -1,0 +1,5 @@
+(mod extract @doc "Text and page-image extraction from PDF and DOCX through Poppler, macOS `textutil` and `unzip`. Every call works in a private scratch directory that is removed afterwards.")
+
+{^for "extract/extract_document" ^doc "Takes a scratch directory, a name and bytes (at most 10 MiB) and returns `{^text ^pages ^page_count ^text_pages ^truncated}` for a PDF, with `^preview_pages` (0–4, default 2) rendered pages, or text only for a DOCX. Raises `DocumentError` for other types, a missing converter, a corrupt or encrypted file or a timeout."}
+
+{^for "extract/extract_pdf_page" ^doc "Takes a scratch directory, a name, PDF bytes and a 1-based page number and returns `{^page ^mime ^data ^page_count}` with the page rendered as a PNG at most 1600 px on its long edge. Raises `DocumentError` when the input is not a PDF or the page is out of range."}

@@ -11,8 +11,8 @@
 (import load_index load_coverage load_modules load_heads load_macros load_content load_package load_packages read_one ^from "./data")
 (import read_book ^from "./book")
 (import reflection_modules macro_modules ^from "./reflection")
-(import build_name_table index_book index_heads section_names fence_sources entry_local collect_reflections full_path spelling_forms set_macro_params ^from "./names")
-(import book_pages reference_pages relative_md page_dir_parts recipe_lines skill_text ^from "./pages")
+(import build_name_table index_book index_heads section_names fence_sources entry_local collect_reflections full_path spelling_forms set_macro_params set_runtime_names ^from "./names")
+(import book_pages reference_pages relative_md page_dir_parts recipe_lines skill_text set_usage_context ^from "./pages")
 
 (fn escape_backslash [text]
   ($str/join ($str/split text "\\") "\\\\"))
@@ -145,15 +145,45 @@
     else
     path))
 
-(fn dependency_lines [pkg]
+(fn package_corpus_link [package]
+  # A package's corpus index, as a link from this index (`build/docs/llms.txt`),
+  # whether or not that corpus is built.
+  ($str/join ["../../" (package_dir package/path) "/build/docs/llms.txt"] ""))
+
+(fn dependency_row [root key dep]
+  # One row per dependency: its name and version from the manifest row, its
+  # description from its own `package.gene`, and a link to its corpus index
+  # from this package's index (`<root>/build/docs/llms.txt`).
+  (let body ($body dep))
+  (let name (body .get 0))
+  (let version (if (> ($size body) 1) (body .get 1) else ""))
+  (var description "")
+  (var corpus "")
+  (if ($present? dep/path)
+    (do
+      (let dir ($path/normalize ($path/join root dep/path)))
+      (let manifest ($path/join dir "package.gene"))
+      (if ($fs/exists? manifest)
+        (do
+          (let info (read_one manifest))
+          (if ($present? info/description) (set description info/description))))
+      (if ($fs/exists? ($path/join dir "docs/index.gene"))
+        (set corpus ($str/join ["../../" dep/path "/build/docs/llms.txt"] "")))))
+  (let lead ($str/join ["- `" name "` " version] ""))
+  (let about (if (!= description "") ($str/join [" — " description] "") else ""))
+  (if (!= corpus "")
+    ($str/join [lead about "; [corpus](" corpus ")."] "")
+    else
+    ($str/join [lead about "; no corpus (no `docs/index.gene`)."] "")))
+
+(fn dependency_lines [root pkg]
   (var out [])
   (if (&& ($present? pkg/dependencies) (> ($map_size pkg/dependencies) 0))
     (do
       (out .push "## Dependencies")
       (out .push "")
-      (map_for [name dep] in pkg/dependencies
-        (out .push ($str/join ["- `" ($to_str name) "` — `"
-          (?? dep/path "") "`"] "")))))
+      (map_for [key dep] in pkg/dependencies
+        (out .push (dependency_row root key dep)))))
   out)
 
 (fn reference_lines [index modules by_id packages]
@@ -204,23 +234,9 @@
           (do
             (out .push ($str/join ["### " group/title] ""))
             (out .push "")
-            (var built [])
-            (var missing [])
             (for package in packages
-              (let dir (package_dir package/abs))
-              (let corpus ($path/join dir "build/docs/llms.txt"))
-              (if ($fs/exists? corpus)
-                (built .push {^package package
-                              ^corpus ($str/join [($path/join (package_dir package/path) "build/docs/llms.txt")] "")})
-                else (missing .push package)))
-            (for row in built
-              (out .push ($str/join ["- [" row/package/name "](" row/corpus ") — "
-                row/package/description "; `experimental`."] "")))
-            (if (> ($size missing) 0)
-              (do
-                (var listed [])
-                (for package in missing (listed .push ($str/join ["`" package/name "`"] "")))
-                (out .push ($str/join ["No corpus is built yet for " ($str/join listed ", ") "."] ""))))
+              (out .push ($str/join ["- [" package/name "](" (package_corpus_link package) ") — "
+                package/description "; `experimental`."] "")))
             (out .push ""))))))
   (var other [])
   (for module in modules
@@ -236,7 +252,7 @@
       (out .push "")))
   out)
 
-(fn llms_text [pkg index modules pages packages runtime]
+(fn llms_text [root pkg index modules pages packages runtime]
   (let by_id (pages_by_id pages))
   (let name (if ($present? pkg/name) pkg/name else "gene/runtime"))
   (let description (if ($present? pkg/description) pkg/description else ""))
@@ -270,7 +286,7 @@
   (if (not runtime)
     (do
       (lines .push "")
-      (for line in (dependency_lines pkg) (lines .push line))))
+      (for line in (dependency_lines root pkg) (lines .push line))))
   ($str/join [($str/trim ($str/join lines "\n")) ""] "\n"))
 
 (fn sizes_report [pages index_size]
@@ -401,6 +417,21 @@
         (set i (+ i 2)))))
   problems)
 
+(fn check_package_rows [root packages]
+  # Each package row of the index links to `<package dir>/build/docs/llms.txt`,
+  # resolved from the index's own directory, and names a real package. The
+  # target file may be absent: the root build does not build packages.
+  (var problems [])
+  (for package in packages
+    (let dir (package_dir package/path))
+    (let resolved ($path/normalize ($path/join "build/docs" (package_corpus_link package))))
+    (let expected ($str/join [dir "/build/docs/llms.txt"] ""))
+    (if (not (== resolved expected))
+      (problems .push $"index row ${package/name}: link resolves to ${resolved}, not ${expected}"))
+    (if (not ($fs/exists? ($path/join root ($path/join dir "package.gene"))))
+      (problems .push $"index row ${package/name}: ${dir} is not a package directory")))
+  problems)
+
 (fn cov [coverage k]
   ($to_str (coverage/counts .get k)))
 
@@ -452,6 +483,14 @@
               (used .put "with_summary" (+ used/with_summary 1))))))))
   {^kinds kinds ^book_used used})
 
+(fn kind_key [kind]
+  # A declaration kind such as `(path ffi fn)` is not a symbol; a map key that
+  # is not one is written as a string.
+  (if (|| (contains? kind " ") (contains? kind "("))
+    (qq kind)
+    else
+    kind))
+
 (fn manifest_text [root commit coverage index pages rows undocumented links_ok index_size
                    heads_ok dated stale_ok summary]
   (let sizes (sizes_report pages index_size))
@@ -485,7 +524,7 @@
     (do
       (var kind_lines [])
       (map_for [kind rec] in summary/kinds
-        (kind_lines .push ($str/join ["^" ($to_str kind) " {^entries "
+        (kind_lines .push ($str/join ["^" (kind_key ($to_str kind)) " {^entries "
           ($to_str rec/entries) " ^with_summary " ($to_str rec/with_summary)
           "}"] "")))
       ($str/join (sort_by kind_lines (fn [line] line)) " "))
@@ -948,6 +987,18 @@
           (if (< ($size sample) 20) (sample .push section/id))))))
   {^count count ^sample sample})
 
+(fn usage_context_for [pkg]
+  # The module the library entry names, and the alias a dependent gives the
+  # package: the last segment of its name.
+  (var entry "")
+  (if (&& ($present? pkg/library) ($present? pkg/library/entry))
+    (do
+      (let parts ($str/split pkg/library/entry "/"))
+      (let file (parts .get (- ($size parts) 1)))
+      (set entry ($str/slice_bytes file 0 (- ($str/byte_size file) 5)))))
+  (let name_parts ($str/split (?? pkg/name "") "/"))
+  {^entry entry ^alias (name_parts .get (- ($size name_parts) 1))})
+
 (fn run [root commit]
   (let index (load_index root))
   (let chapters (read_book root index/book))
@@ -959,6 +1010,8 @@
   (let macros (?? (load_macros root) []))
   (let content (?? (load_content root) {}))
   (set_macro_params (macro_binding_map macros))
+  (set_runtime_names (== coverage/package "gene/runtime"))
+  (set_usage_context (usage_context_for pkg))
   (if (&& (== coverage/package "gene/runtime") ($present? coverage/package))
     (set modules (merge_reflection modules
                    (macro_modules macros))))
@@ -1002,6 +1055,7 @@
     (for head in heads
       (if (not ($has_key? head_intro head)) (missing_heads .push head))))
   (var problems (check_links root pages modules rows chapters))
+  (for problem in (check_package_rows root packages) (problems .push problem))
   (for head in missing_heads
     (problems .push $"head '${head}' has no book section that introduces it"))
   (if runtime
@@ -1014,7 +1068,7 @@
   (write_pages root pages)
   (let by_id (pages_by_id pages))
   (let overview (by_id .get "book/overview"))
-  (write_index root (llms_text pkg index modules pages packages runtime))
+  (write_index root (llms_text root pkg index modules pages packages runtime))
   (write_names root rows head_intro (if ($present? heads) heads else []))
   (if runtime
     (write_file ($path/join root "build/docs/skill.md") (skill_text chapters runtime)))

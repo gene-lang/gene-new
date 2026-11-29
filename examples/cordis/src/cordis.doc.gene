@@ -1,0 +1,1 @@
+(mod cordis @doc "The supported host-facing surface of Cordis. It re-exports the runtime, loader, option and error types from the private `runtime` and `model` modules; import from here, not from them.")
