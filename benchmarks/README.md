@@ -46,7 +46,11 @@ bin/gene run benchmarks/boundaries.gene
 and 10,000 items: returns, accessors, stores, a push followed by a return,
 pushes to a typed node's body, and a `(List Int)` parameter. It also times
 field reads and writes, a range loop against `repeat`, and scalar-annotated
-calls against their untyped versions. A row is the kernel's name, the
+calls against their untyped versions. Deep container boundaries follow: a
+`(List Row)` and a `(Map Str Row)` parameter checked again and again (the
+first check walks the container and the rest answer from its proof, which a
+store retires), a `(List Any)` parameter, and a fresh record list checked on
+every call as the walk's reference. A row is the kernel's name, the
 iterations of the batch kept, its milliseconds, and nanoseconds per iteration
 with the loop included. Each batch is repeated with four times the iterations
 until it runs for 100 ms, because the clock ticks in milliseconds. Compare two

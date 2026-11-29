@@ -19,6 +19,10 @@
 (fn make_ints [n] (var xs []) (repeat i in n (xs .push i)) xs)
 (fn make_maps [n] (var xs []) (repeat i in n (xs .push {^id i ^name "item"})) xs)
 (fn make_rows [n] (var xs []) (repeat i in n (xs .push (Row ^id i ^name "item"))) xs)
+(fn make_row_maps [n]
+  (var m {})
+  (repeat i in n (m .put $"k${i}" (Row ^id i ^name "item")))
+  m)
 
 (fn k_empty [n v] (var t 0) (repeat i in n (set t (+ t 1))) t)
 (fn k_return [n v] (var t 0) (repeat i in n (pass v) (set t (+ t 1))) t)
@@ -70,6 +74,22 @@
 (fn len_typed [xs : (List Int)] 1)
 (fn k_list_param_untyped [n xs] (var t 0) (repeat i in n (set t (+ t (len_untyped xs)))) t)
 (fn k_list_param_typed [n xs] (var t 0) (repeat i in n (set t (+ t (len_typed xs)))) t)
+
+# A deep boundary: the first check walks the container, then the container
+# carries a proof that a store retires. Timed after the first check, these
+# rows show the proof hit; the fresh-list row shows the walk itself.
+(fn check_rows [xs : (List Row)] 1)
+(fn check_any [xs : (List Any)] 1)
+(fn check_map [m : (Map Str Row)] 1)
+(fn k_check_rows [n xs] (var t 0) (repeat i in n (set t (+ t (check_rows xs)))) t)
+(fn k_check_any [n xs] (var t 0) (repeat i in n (set t (+ t (check_any xs)))) t)
+(fn k_check_map [n m] (var t 0) (repeat i in n (set t (+ t (check_map m)))) t)
+(fn k_check_fresh_rows [n ignored]
+  (var t 0)
+  (repeat i in n
+    (let xs (make_rows 1000))
+    (set t (+ t (check_rows xs))))
+  t)
 
 (fn row [name n elapsed]
   ($println $"${name}\t${n}\t${elapsed}\t${(/ (* elapsed 1000000.0) n)}"))
@@ -129,6 +149,15 @@
   (let thousand (make_ints 1000))
   (timed "call f(xs), untyped, 1000 integers" k_list_param_untyped thousand)
   (timed "call f(xs : (List Int)), 1000 integers" k_list_param_typed thousand)
+  (let thousand_rows (make_rows 1000))
+  (let thousand_maps (make_row_maps 1000))
+  (timed "call f(xs : (List Row)), 1000 records, after the first walk"
+    k_check_rows thousand_rows)
+  (timed "call f(xs : (List Any)), 1000 records" k_check_any thousand_rows)
+  (timed "call f(m : (Map Str Row)), 1000 entries, after the first walk"
+    k_check_map thousand_maps)
+  (timed "call f(xs : (List Row)), a fresh 1000-record list each time"
+    k_check_fresh_rows nil)
   (calls "call (id a), untyped" k_id_u)
   (calls "call (id a), [a : Int]" k_id_int)
   (calls "call (id a), [a : Int] : Int" k_id_int_ret)

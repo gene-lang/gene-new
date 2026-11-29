@@ -164,9 +164,14 @@ proc observePooledMetadata(args: openArray[Value], call: ptr NativeCall): Value 
   NIL
 
 proc checkPooledMetadata(generalCall: bool) =
+  # The general pooled path is the one a parameter the body rebinds takes: a
+  # typed parameter the body leaves alone now binds through its resolved check
+  # plans, which pool a simple entry (as the Int fast binder already did).
   let params = if generalCall: "[x : Int] " else: "[x] "
-  let chunk = compileSource("(fn inspect " & params &
-    "(observe_metadata) x) (inspect 1)")
+  let body =
+    if generalCall: "(set x (+ x 1)) (observe_metadata) x"
+    else: "(observe_metadata) x"
+  let chunk = compileSource("(fn inspect " & params & body & ") (inspect 1)")
   doAssert chunk.functions[0].poolCallScope
   doAssert chunk.functions[0].simpleCall == not generalCall
   pooledMetadataObservations.setLen(0)
@@ -200,8 +205,10 @@ proc checkPooledPendingReference(generalCall: bool) =
   root.moduleRoot = true
   root.define("pending_reference", newNativeCallFn("pending_reference", nativePendingReference))
   let params = if generalCall: "[x : Int] " else: "[x] "
-  let chunk = compileSource("(fn " & params &
-    "(let pending (pending_reference)) pending)")
+  let body =
+    if generalCall: "(set x (+ x 1)) (let pending (pending_reference)) pending"
+    else: "(let pending (pending_reference)) pending"
+  let chunk = compileSource("(fn " & params & body & ")")
   doAssert chunk.functions[0].poolCallScope
   doAssert chunk.functions[0].simpleCall == not generalCall
   let reader = run(chunk, root)

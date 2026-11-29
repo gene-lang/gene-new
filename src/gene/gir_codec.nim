@@ -531,7 +531,11 @@ proc toJsonHook(chunk: Chunk,
 proc toJsonHook(fn: FunctionProto, options: ToJsonOptions): JsonNode =
   if fn == nil: return newJNull()
   validateUnlinkedFunction(fn)
-  result = toJson(fn[], options)
+  # Check plans name runtime values and are rebuilt at the first call, so they
+  # are not part of the portable schema.
+  var portable = fn[]
+  portable.bindPlans = nil
+  result = toJson(portable, options)
   result.delete("smallIntLeafEligible")
 
 proc fromJsonHook(fn: var FunctionProto, node: JsonNode, options = Joptions()) =
@@ -546,6 +550,7 @@ proc fromJsonHook(fn: var FunctionProto, node: JsonNode, options = Joptions()) =
   for key, value in node:
     fields[key] = value
   fields["smallIntLeafEligible"] = %false
+  fields["bindPlans"] = newJNull()
   fn = FunctionProto()
   fromJson(fn[], fields, options)
 

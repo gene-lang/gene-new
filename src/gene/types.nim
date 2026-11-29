@@ -373,6 +373,8 @@ type
     holdsEscapedFn: bool   # holds a promoted binding function; recheck on release
     cycleWatched: bool     # returned out of a closure cycle; recheck on release
     itemsKind: uint8       # see `listItemsAllOfKind`; 0 = not known
+    proofToken: uint32     # deep type-proof stamp; see `typeProofEpoch`
+    proofEpoch: uint32     # the proof epoch `proofToken` was written at
     items: seq[Value]
 
   GeneMap = object
@@ -385,6 +387,8 @@ type
     frozenGraphProofs: uint8
     holdsEscapedFn: bool   # holds a promoted binding function; recheck on release
     cycleWatched: bool     # returned out of a closure cycle; recheck on release
+    proofToken: uint32     # deep type-proof stamp; see `typeProofEpoch`
+    proofEpoch: uint32
     entries: PropTable
 
   HashMapEntry* = object
@@ -978,6 +982,8 @@ type
 
   SetData = ref object of GeneObjectData
     inertEpoch: uint32     # escape-inert stamp; see `escapeInertEpoch`
+    proofToken: uint32     # deep type-proof stamp; see `typeProofEpoch`
+    proofEpoch: uint32
     items: seq[Value]
     # Membership index for canonical immediates only. Keep it in sync with
     # items, which owns iteration order. Published Sets have no mutator.
@@ -988,6 +994,8 @@ type
 
   HashMapData = ref object of GeneObjectData
     inertEpoch: uint32     # escape-inert stamp; see `escapeInertEpoch`
+    proofToken: uint32     # deep type-proof stamp; see `typeProofEpoch`
+    proofEpoch: uint32
     entries: seq[HashMapEntry]
     # Hash index over the entry keys; see keyindex.nim.
     keyIndex: KeyIndex
@@ -2748,6 +2756,53 @@ template inertStampCurrent(stamp: uint32): bool =
 when defined(geneInertStampTests):
   var inertStampSkips*: int   # scans answered by a stamp
   proc inertEpochForTest*(): uint64 = currentInertEpoch()
+
+# ---------------------------------------------------------------------------
+# Deep type-proof stamps
+# ---------------------------------------------------------------------------
+#
+# A boundary check that walked a whole container and found every item
+# satisfying a resolved type expression can remember that fact on the
+# container: `proofToken` names the resolved annotation and `proofEpoch` says
+# how fresh it is. A later check carrying the same token answers from the
+# stamp instead of walking again. The token is derived from the closed type
+# expression (`CheckPlan` in vm.nim), so two functions that wrote the same
+# annotation share it.
+#
+# Two events can make a remembered proof wrong, and each retires every proof
+# at once by moving the epoch:
+#
+# - A store into a container that carries a current proof. Its items changed
+#   under a proof, and an outer proof's answer for a subtree leans on the inner
+#   one, so the epoch has to be process-wide rather than per container.
+# - A type declaration (`newType`, `newEnum`). A nominal type's identity in a
+#   token is its address; a function-local type is freed with its activation,
+#   and the next declaration can take the same address.
+#
+# A store into a container with no current proof costs one compare and does
+# nothing: by the invariant, no current proof reaches a container that was
+# never stamped. A container published to another lane is never stamped, since
+# another lane can read it and the stamp write would race that read; it keeps
+# any stamp it already carried, which is then only read. Stamps are 32 bits;
+# once the epoch passes them no stamp matches and checks simply walk again.
+var typeProofEpoch: uint64 = 1
+
+proc currentTypeProofEpoch(): uint64 {.inline.} =
+  when threadedRc:
+    atomicLoadN(addr typeProofEpoch, ATOMIC_RELAXED)
+  else:
+    typeProofEpoch
+
+proc retireTypeProofs*() =
+  when threadedRc:
+    discard atomicFetchAdd(addr typeProofEpoch, 1'u64, ATOMIC_RELAXED)
+  else:
+    inc typeProofEpoch
+
+template typeProofCurrent(token, epoch: uint32): bool =
+  ## A stamp is current only if it was written at the present epoch. Past the
+  ## 32-bit range no stamp can match, which loses the shortcut safely.
+  token != 0 and epoch != 0 and uint64(epoch) == currentTypeProofEpoch()
 
 when compileOption("threads"):
   var errorEvidenceLocks: array[64, Lock]
@@ -5928,6 +5983,77 @@ template noteListItemKind(p: ptr GeneList, value: Value) =
   if p.itemsKind != 0 and uint8(ord(value.kind)) + 1 != p.itemsKind:
     p.itemsKind = 0
 
+template noteTypeProofStore(p: untyped) =
+  ## A store into a container that carries a current type proof retires every
+  ## proof. A container with no current proof needs nothing: by the invariant
+  ## in `typeProofEpoch`, no current proof reaches it.
+  if p.proofToken != 0 and typeProofCurrent(p.proofToken, p.proofEpoch):
+    retireTypeProofs()
+
+when defined(geneCheckPlanTests):
+  var typeProofHits*: int
+  var typeProofStamps*: int
+
+proc typeProofHit*(v: Value, token: uint32): bool {.inline.} =
+  ## Whether `v` carries a current proof for `token`: some earlier walk found
+  ## every item of `v` satisfying the type expression that token names, and
+  ## nothing has been stored into any stamped container since.
+  if token == 0: return false
+  let epoch = currentTypeProofEpoch()
+  if epoch > uint64(high(uint32)): return false
+  let stamp = uint32(epoch)
+  case v.kind
+  of vkList:
+    let p = cast[ptr GeneList](v.bits and PAYLOAD_MASK)
+    result = p.proofToken == token and p.proofEpoch == stamp
+  of vkMap:
+    let p = cast[ptr GeneMap](v.bits and PAYLOAD_MASK)
+    result = p.proofToken == token and p.proofEpoch == stamp
+  of vkSet:
+    let p = SetData(objData(v))
+    result = p.proofToken == token and p.proofEpoch == stamp
+  of vkHashMap:
+    let p = HashMapData(objData(v))
+    result = p.proofToken == token and p.proofEpoch == stamp
+  else:
+    result = false
+  when defined(geneCheckPlanTests):
+    if result: inc typeProofHits
+
+proc stampTypeProof*(v: Value, token: uint32) =
+  ## Record that a walk found every item of `v` satisfying the type expression
+  ## `token` names. Never called on a container another lane can read: the
+  ## write would race that lane's read.
+  if token == 0: return
+  when defined(geneCheckPlanTests):
+    inc typeProofStamps
+  let epoch = currentTypeProofEpoch()
+  if epoch > uint64(high(uint32)): return
+  let stamp = uint32(epoch)
+  case v.kind
+  of vkList:
+    let p = cast[ptr GeneList](v.bits and PAYLOAD_MASK)
+    if not isSharedFlag(p.shared):
+      p.proofToken = token
+      p.proofEpoch = stamp
+  of vkMap:
+    let p = cast[ptr GeneMap](v.bits and PAYLOAD_MASK)
+    if not isSharedFlag(p.shared):
+      p.proofToken = token
+      p.proofEpoch = stamp
+  of vkSet:
+    let p = SetData(objData(v))
+    if not isSharedFlag(p.shared):
+      p.proofToken = token
+      p.proofEpoch = stamp
+  of vkHashMap:
+    let p = HashMapData(objData(v))
+    if not isSharedFlag(p.shared):
+      p.proofToken = token
+      p.proofEpoch = stamp
+  else:
+    discard
+
 proc listItemsAllOfKind*(v: Value, kind: ValueKind): bool {.inline.} =
   ## Whether every item of this List is known to be of `kind`. A cache of a
   ## fact about the list's own items: `noteListItemsKind` records it after a
@@ -5954,6 +6080,7 @@ proc setListItem*(v: Value, index: int, value: Value) =
     raise newException(GeneError, "cannot mutate immutable List")
   noteInertStore(p.inertEpoch, value)
   noteListItemKind(p, value)
+  noteTypeProofStore(p)
   p.items[index] = value
 
 proc pushListItem*(v: Value, value: Value) =
@@ -5964,6 +6091,7 @@ proc pushListItem*(v: Value, value: Value) =
     raise newException(GeneError, "cannot mutate immutable List")
   noteInertStore(p.inertEpoch, value)
   noteListItemKind(p, value)
+  noteTypeProofStore(p)
   p.items.add(value)
 
 proc putMapEntry*(v: Value, key: string, value: Value) =
@@ -5973,6 +6101,7 @@ proc putMapEntry*(v: Value, key: string, value: Value) =
   if p.immutable:
     raise newException(GeneError, "cannot mutate immutable Map")
   noteInertStore(p.inertEpoch, value)
+  noteTypeProofStore(p)
   p.entries[key] = value
 
 proc deleteMapEntry*(v: Value, key: string): Value =
@@ -5986,6 +6115,7 @@ proc deleteMapEntry*(v: Value, key: string): Value =
   result = p.entries.getOrDefault(key, MISSING)
   if result.isMissing:
     return NIL
+  noteTypeProofStore(p)
   p.entries.del(key)
 
 proc isPropMap*(v: Value): bool {.inline.} =
@@ -6038,6 +6168,7 @@ proc putMapEntryById*(v: Value, keyId: int32, value: Value) =
   if p.immutable:
     raise newException(GeneError, "cannot mutate immutable Map")
   noteInertStore(p.inertEpoch, value)
+  noteTypeProofStore(p)
   p.entries.putById(keyId, value)
 
 proc setNodeProp*(v: Value, key: string, value: Value) =
@@ -8960,18 +9091,21 @@ proc patchPendingModuleRef*(v: Value, name: string, target: Value,
   of vkList:
     let p = cast[ptr GeneList](v.bits and PAYLOAD_MASK)
     retirePatchedStamp(p.inertEpoch)
+    noteTypeProofStore(p)
     p.itemsKind = 0
     for i in 0 ..< p.items.len:
       p.items[i] = patchPendingModuleRef(p.items[i], name, target, seen)
   of vkMap:
     let p = cast[ptr GeneMap](v.bits and PAYLOAD_MASK)
     retirePatchedStamp(p.inertEpoch)
+    noteTypeProofStore(p)
     for i in 0 ..< p.entries.data.len:
       p.entries.data[i].val =
         patchPendingModuleRef(p.entries.data[i].val, name, target, seen)
   of vkHashMap:
     let data = HashMapData(objData(v))
     retirePatchedStamp(data.inertEpoch)
+    noteTypeProofStore(data)
     reset(data.keyIndex)   # patched keys hash differently
     for i in 0 ..< data.entries.len:
       data.entries[i].key =
@@ -8981,6 +9115,7 @@ proc patchPendingModuleRef*(v: Value, name: string, target: Value,
   of vkSet:
     let data = SetData(objData(v))
     retirePatchedStamp(data.inertEpoch)
+    noteTypeProofStore(data)
     reset(data.keyIndex)   # patched items hash differently
     # Indexed entries are immediates and cannot contain pending module refs.
     if data.immediateIndex.len == 0:
@@ -9779,8 +9914,10 @@ proc escapeKind(v: Value, guard: WeakScopeGuard, walk: var EscapeWalk): Value =
           if items[j].isPromotedBindingFunction:
             holdsPromoted = true
         if not v.listImmutable:
-          cast[ptr GeneList](v.bits and PAYLOAD_MASK).itemsKind = 0
-          cast[ptr GeneList](v.bits and PAYLOAD_MASK).items = move items
+          let p = cast[ptr GeneList](v.bits and PAYLOAD_MASK)
+          p.itemsKind = 0
+          noteTypeProofStore(p)
+          p.items = move items
           if holdsPromoted:
             markEscapedFunctionHolder(v)
           return v
@@ -9814,7 +9951,9 @@ proc escapeKind(v: Value, guard: WeakScopeGuard, walk: var EscapeWalk): Value =
         holdsPromoted = true
       entries[key] = escaped
     if not v.mapImmutable:
-      cast[ptr GeneMap](v.bits and PAYLOAD_MASK).entries = move entries
+      let m = cast[ptr GeneMap](v.bits and PAYLOAD_MASK)
+      noteTypeProofStore(m)
+      m.entries = move entries
       if holdsPromoted:
         markEscapedFunctionHolder(v)
       return v
@@ -11211,7 +11350,7 @@ proc newType*(name: string, parent: Value, ownFields: seq[TypeField],
     matchIds.add eventId
     for id in inherited:
       matchIds.add id
-  boxObject(TypeData(objKind: okType, name: name, parent: parent,
+  result = boxObject(TypeData(objKind: okType, name: name, parent: parent,
                      coreWitnessesSealed: true,
                      repr: repr, nativeIdentity: nativeIdentity,
                      nativeAbiIdentity: nativeAbiIdentity,
@@ -11227,6 +11366,10 @@ proc newType*(name: string, parent: Value, ownFields: seq[TypeField],
                      ctorFn: ctorFn,
                      eventTypeId: eventId,
                      eventMatchIds: matchIds))
+  # A nominal type can be declared inside a function and freed with it, so the
+  # next declaration can take the same address. A deep type proof names a
+  # nominal type by that address, so declaring one retires every proof.
+  retireTypeProofs()
 
 proc newTypeAlias*(name: string, expr: Value): Value =
   ## A transparent type alias (design §7.4.1): a Type value carrying only the
@@ -11437,6 +11580,7 @@ proc newEnum*(name: string, typeParams: sink seq[string],
                       backingType: backingType, weakScope: cast[pointer](scope),
                       messages: messages)
   result = boxObject(data)
+  retireTypeProofs()
   for i, spec in variants:
     let variant = boxObject(EnumVariantData(objKind: okEnumVariant,
                                             enumBits: result.bits,

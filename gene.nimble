@@ -105,7 +105,7 @@ task sort_imports, "Build the import-selector sorting tool":
   exec "nim c --path:src --hints:off -o:bin/sort_imports tools/sort_imports.nim"
 
 task test, "Run the test suite":
-  exec "nim c -r -d:geneScopeReuseTests -d:geneInertStampTests -d:geneFastLoopTests --path:src --hints:off tests/test_all.nim"
+  exec "nim c -r -d:geneScopeReuseTests -d:geneInertStampTests -d:geneFastLoopTests -d:geneCheckPlanTests --path:src --hints:off tests/test_all.nim"
   exec "nim c -r -d:genePollWindowTests --path:src --hints:off tests/test_poll_window.nim"
   exec "nim c -r --path:src --hints:off tests/test_migrate_flat_syntax.nim"
   exec "nim c -r --path:src --hints:off tests/test_native_integer.nim"
@@ -215,7 +215,7 @@ task threadcheck, "Run threaded atomicArc smoke checks":
   exec "nim c -r --mm:atomicArc --threads:on -d:geneRcStats --path:src --hints:off tests/test_rc.nim"
 
 task verify, "Run tests, executable specs, and benchmarks":
-  exec "nim c -r -d:geneScopeReuseTests -d:geneInertStampTests -d:geneFastLoopTests --path:src --hints:off tests/test_all.nim"
+  exec "nim c -r -d:geneScopeReuseTests -d:geneInertStampTests -d:geneFastLoopTests -d:geneCheckPlanTests --path:src --hints:off tests/test_all.nim"
   when defined(posix): exec "nimble execTest"
   exec "nim c -r --path:src --hints:off tests/spec_runner.nim"
   exec "nim c -r --path:src --hints:off tests/transpile_fixture_runner.nim"

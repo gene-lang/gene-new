@@ -989,6 +989,8 @@ proc registerAotModuleRequirements*(path: string,
 proc ensureAotModuleValid*(module: AotModuleRequirements): string
 proc adaptBoundary(where: BoundaryLabel, typeExpr, value: Value, scope: Scope): Value
 proc bareScalarSatisfied*(typeExpr, value: Value): bool {.inline.}
+proc protoReturnPlanSatisfied(proto: FunctionProto, returnType, value: Value,
+                              scope: Scope): bool {.noinline.}
 
 proc adaptBoundary(where: string, typeExpr, value: Value, scope: Scope): Value {.inline.} =
   ## This wrapper owns the string argument's lifetime through adaptation. Do
@@ -14242,6 +14244,9 @@ proc resolveMessageContract(fn: Value, selfType: Value, rejectSelf = false,
   let scope = if declarationScope != nil: declarationScope else: fn.fnScope
   let proto = FunctionProto()
   proto[] = original[]
+  # The specialized signature re-resolves Self and its type annotations, so
+  # the original's check plans may name bindings this copy no longer has.
+  proto.bindPlans = nil
   proto.annotationSelfBits = selfType.bits
   proto.contractResolved = true
   proto.signatureHadSelf = original.receiverSelfAnnotation
@@ -20950,7 +20955,9 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
         retValue = escapeStreamReturn(retValue, WeakScopeGuard(
           live: weakScopeLiveOnStack, ctx: addr liveFrames))
       if returnType.kind != vkNil:
-        if not (bareScalarSatisfied(returnType, retValue)):
+        if not (bareScalarSatisfied(returnType, retValue) or
+                protoReturnPlanSatisfied(chunk.owner, returnType, retValue,
+                                         scope)):
           try:
             retValue =
               if returnLabel.len == 0 and curFnName.len > 0:
@@ -28862,6 +28869,544 @@ proc matchesTypeExpr(expr, value: Value, scope: Scope): bool =
   else:
     raise newException(GeneError, "unsupported type annotation: " & expr.print())
 
+# ---------------------------------------------------------------------------
+# Check plans (typed boundaries)
+# ---------------------------------------------------------------------------
+#
+# A typed boundary re-resolves its annotation on every check: `matchesTypeExpr`
+# closes names through the scope, then `adaptBoundary` closes again and may
+# walk the whole value. A `CheckPlan` resolves the annotation once and records
+# what the check reduces to:
+#
+# - a mask of exact value kinds (`Int`, `(List Int)`, unions of scalars),
+# - one resolved nominal type (`isInstanceOfType`),
+# - a container whose items or entries are themselves plan-checked,
+# - or nothing at all (`Any`, an untyped parameter).
+#
+# Everything a plan does not understand becomes `cpFallback`, and a plan answer
+# is only ever used when it is *true*: a false answer sends the caller to the
+# general matcher, which raises the canonical error. So a plan can only make a
+# correct program faster; it can never accept a value the general check would
+# reject, or skip an adaptation the general path performs.
+#
+# Resolution is guarded by the binding, not by a scope stamp: the plan records
+# every name it resolved and the value that name denoted. At use the same
+# `lookupOptional` must find that same binding, so rebinding a type name (or
+# shadowing it with a local) falls back exactly as the general path would.
+# Plans are built on the first call, never at definition: an unused function
+# pays nothing, and an annotation that fails to resolve raises at the same
+# point it always did.
+#
+# A plan whose leaves are all planned can also carry a *deep type proof*
+# (`CheckPlan.stamp`): after a walk over a List, Set, Map or HashMap succeeded,
+# the container records the token and a later check with the same token answers
+# without walking (see `typeProofEpoch` in types.nim).
+
+const
+  planMaxDepth = 24
+  planAllKindsMask = (1'u64 shl (ord(high(ValueKind)) + 1)) - 1'u64
+  planNotNilMask = planAllKindsMask and not (1'u64 shl ord(vkNil))
+
+static:
+  doAssert ord(high(ValueKind)) < 63,
+    "CheckPlan kind masks are one uint64; a wider ValueKind needs a new plan kind"
+
+proc planKindBit(k: ValueKind): uint64 {.inline.} = 1'u64 shl ord(k)
+
+proc planBuiltinKindMask(name: string): tuple[known: bool, mask: uint64] =
+  ## The built-in annotations whose check is exactly "the value's kind is one
+  ## of these" and whose adaptation is therefore identity. Every other built-in
+  ## name keeps the general matcher: its predicate looks at more than the kind,
+  ## or `adaptBoundary` does work after a match.
+  ##
+  ## Keep in step with the arms of `matchesBuiltinType`. `Task`, `Channel`,
+  ## `ActorRef`, `ActorContext`, `ActorStep` and `ReplyTo` are absent on
+  ## purpose: a lexical binding of those names wins over the built-in, and a
+  ## plan does not re-run that lookup.
+  case name
+  of "Int", "Integer", "SignedInt": (true, planKindBit(vkInt))
+  of "Float", "F64": (true, planKindBit(vkFloat))
+  of "Str", "String": (true, planKindBit(vkString))
+  of "Bytes": (true, planKindBit(vkBytes))
+  of "Regex": (true, planKindBit(vkRegex))
+  of "Range": (true, planKindBit(vkRange))
+  of "Date": (true, planKindBit(vkDate))
+  of "Time": (true, planKindBit(vkTime))
+  of "DateTime": (true, planKindBit(vkDateTime))
+  of "Timezone": (true, planKindBit(vkTimezone))
+  of "Duration": (true, planKindBit(vkDuration))
+  of "Char": (true, planKindBit(vkChar))
+  of "Sym", "Symbol": (true, planKindBit(vkSymbol))
+  of "Bool": (true, planKindBit(vkBool))
+  of "Nil": (true, planKindBit(vkNil))
+  of "Present": (true, planNotNilMask)
+  of "Number": (true, planKindBit(vkInt) or planKindBit(vkFloat))
+  of "List": (true, planKindBit(vkList))
+  of "Map": (true, planKindBit(vkMap) or planKindBit(vkHashMap))
+  of "PropMap": (true, planKindBit(vkMap))
+  of "HashMap": (true, planKindBit(vkHashMap))
+  of "Set": (true, planKindBit(vkSet))
+  of "Stream": (true, planKindBit(vkStream))
+  of "Cell": (true, planKindBit(vkCell))
+  of "AtomicCell": (true, planKindBit(vkAtomicCell))
+  of "Type": (true, planKindBit(vkType))
+  of "Protocol": (true, planKindBit(vkProtocol))
+  of "ProtocolMessage": (true, planKindBit(vkProtocolMessage))
+  of "Namespace": (true, planKindBit(vkNamespace))
+  of "Module": (true, planKindBit(vkModule))
+  of "Env": (true, planKindBit(vkEnv))
+  of "CallerEnv": (true, planKindBit(vkCallerEnv))
+  of "NativeFn": (true, planKindBit(vkNativeFn))
+  of "CallerView": (true, planKindBit(vkCallableView))
+  of "Buffer": (true, planKindBit(vkBuffer))
+  of "StrBuilder": (true, planKindBit(vkStrBuilder))
+  of "device/Buffer": (true, planKindBit(vkDeviceBuffer))
+  of "ffi/Library": (true, planKindBit(vkFfiLibrary))
+  of "ffi/Callable": (true, planKindBit(vkFfiCallable))
+  of "Logger": (true, planKindBit(vkLogger))
+  else: (false, 0'u64)
+
+const planLocalBuiltinNames = ["Task", "Channel", "ActorRef", "ActorContext",
+                               "ActorStep", "ReplyTo"]
+  ## The built-in names a lexical nominal declaration may shadow for bare
+  ## annotations. A plan never answers one of them.
+
+proc planCollectNames(expr: Value, scope: Scope, names: var seq[PlanName],
+                      depth: int): bool =
+  ## Record every name `closeTypeExpr` would resolve through `scope`, and its
+  ## current binding. False means the expression has a form a plan cannot
+  ## track (paths, protocols, `Self`, `Callable`, an unknown name), and the
+  ## whole annotation keeps the general matcher.
+  if depth > planMaxDepth: return false
+  case expr.kind
+  of vkSymbol:
+    let name = expr.symVal
+    if name == "Self" or name == "Callable": return false
+    if name.len > 1 and name[^1] == '?':
+      return planCollectNames(newSym(name[0 ..< name.len - 1]), scope, names,
+                              depth + 1)
+    if name.len > 5 and name.startsWith("gene/"):
+      return planCollectNames(newSym(name[5 .. ^1]), scope, names, depth + 1)
+    if name in planLocalBuiltinNames: return false
+    let builtin = matchesBuiltinType(name, NIL)
+    if builtin.known: return true
+    if scope == nil: return false
+    var resolved: Value
+    if not scope.lookupOptional(name, resolved): return false
+    if resolved.kind == vkProtocol: return false
+    if resolved.kind != vkType: return false
+    if resolved.isOpaqueAbiAnnotation: return false
+    let target = if resolved.isTypeAlias: resolved.typeAliasExpr else: resolved
+    # A type declared in a function is freed with its activation, so retaining
+    # it here would keep it alive past the end of its lifetime.
+    if target.kind == vkType and typeIsTransient(target): return false
+    names.add PlanName(name: name, binding: resolved)
+    true
+  of vkNode:
+    if expr.head.kind != vkSymbol: return false
+    if expr.head.symVal == "path": return false
+    for item in expr.body:
+      if not planCollectNames(item, scope, names, depth + 1): return false
+    for _, item in expr.props:
+      if not planCollectNames(item, scope, names, depth + 1): return false
+    true
+  else:
+    true
+
+proc planCheckKinds(plan: CheckPlan, kind: ValueKind): bool {.inline.} =
+  ## Whether an exact-kind plan admits `kind`. Used for the key rule of a
+  ## PropMap, whose keys are stored as strings and checked as `Sym` or `Str`.
+  case plan.kind
+  of cpNone, cpAny: true
+  of cpKind: ((plan.kindMask shr ord(kind)) and 1'u64) != 0
+  of cpUnion:
+    for alt in plan.alts:
+      if planCheckKinds(alt, kind): return true
+    false
+  else: false
+
+proc planStampKey(plan: CheckPlan): string =
+  ## A structural identity for a plan the deep-proof stamps can remember.
+  ## A nominal type contributes its address: a plan retains the value, so the
+  ## address cannot be reused while the plan lives, and a type declaration
+  ## retires every proof in case a freed type's address is reused later.
+  case plan.kind
+  of cpNone, cpAny: result = "A"
+  of cpKind: result = "K" & $plan.kindMask
+  of cpNominal: result = "T" & $plan.nominal.bits
+  of cpList: result = "L(" & planStampKey(plan.elem) & ")"
+  of cpSet: result = "S(" & planStampKey(plan.elem) & ")"
+  of cpMap, cpPropMap, cpHashMap:
+    result = "M" & $plan.kind & "(" & planStampKey(plan.key) & ")" &
+      planStampKey(plan.val)
+  of cpUnion:
+    result = "U("
+    for alt in plan.alts: result.add planStampKey(alt) & ","
+    result.add ")"
+  of cpFallback: result = ""
+
+proc planStampable(plan: CheckPlan): bool =
+  ## Whether a successful check of this plan may be remembered on a container.
+  ## Every leaf must be a check that depends on nothing but the value's own
+  ## shape (a kind or a nominal identity); protocols and fallbacks do not
+  ## qualify.
+  case plan.kind
+  of cpNone, cpAny, cpKind, cpNominal: true
+  of cpUnion:
+    for alt in plan.alts:
+      if not planStampable(alt): return false
+    true
+  of cpList, cpSet: planStampable(plan.elem)
+  of cpMap, cpPropMap, cpHashMap:
+    planStampable(plan.key) and planStampable(plan.val)
+  of cpFallback: false
+
+when compileOption("threads"):
+  var planStampLock: Lock
+  initLock(planStampLock)
+
+var planStampTokens: Table[string, uint32]
+var planStampTokenCount: uint32
+
+proc planStampToken(key: string): uint32 =
+  ## The token for one structural plan identity, shared by every function that
+  ## wrote the same annotation. Zero once the 32-bit space is exhausted (or the
+  ## table is huge): the plan then simply never remembers.
+  if key.len == 0: return 0'u32
+  template lookupOrAdd(): uint32 =
+    block:
+      if planStampTokens.hasKey(key):
+        planStampTokens[key]
+      elif planStampTokens.len >= 65536 or
+          planStampTokenCount == high(uint32) - 1:
+        0'u32
+      else:
+        inc planStampTokenCount
+        planStampTokens[key] = planStampTokenCount
+        planStampTokenCount
+  when compileOption("threads"):
+    withLock planStampLock:
+      result = lookupOrAdd()
+  else:
+    result = lookupOrAdd()
+
+proc planBuildClosed(expr: Value, depth: int): CheckPlan
+
+proc planBuildUnion(alts: seq[CheckPlan]): CheckPlan =
+  result = CheckPlan(kind: cpUnion, alts: alts, exact: true)
+  for alt in alts:
+    if not alt.exact: result.exact = false
+
+proc planBuildClosed(expr: Value, depth: int): CheckPlan =
+  if depth > planMaxDepth:
+    return CheckPlan(kind: cpFallback)
+  case expr.kind
+  of vkNil:
+    result = CheckPlan(kind: cpNone, exact: true)
+  of vkSymbol:
+    if expr.symVal == "Any":
+      result = CheckPlan(kind: cpAny, exact: true)
+    else:
+      let builtin = planBuiltinKindMask(expr.symVal)
+      if builtin.known:
+        result = CheckPlan(kind: cpKind, kindMask: builtin.mask, exact: true)
+      else:
+        result = CheckPlan(kind: cpFallback)
+  of vkType:
+    if expr.isTypeAlias or expr.isOpaqueAbiAnnotation:
+      result = CheckPlan(kind: cpFallback)
+    else:
+      result = CheckPlan(kind: cpNominal, nominal: expr, exact: true)
+  of vkNode:
+    if expr.head.kind != vkSymbol or expr.props.len != 0:
+      return CheckPlan(kind: cpFallback)
+    case expr.head.symVal
+    of "|":
+      var alts: seq[CheckPlan]
+      for alt in expr.body:
+        alts.add planBuildClosed(alt, depth + 1)
+      result = planBuildUnion(alts)
+    of "?", "opt":
+      if expr.body.len != 1: return CheckPlan(kind: cpFallback)
+      result = planBuildUnion(@[CheckPlan(kind: cpKind,
+                                        kindMask: planKindBit(vkNil),
+                                        exact: true),
+                                planBuildClosed(expr.body[0], depth + 1)])
+    of "List":
+      if expr.body.len == 0:
+        result = CheckPlan(kind: cpKind, kindMask: planKindBit(vkList),
+                           exact: true)
+      elif expr.body.len != 1:
+        result = CheckPlan(kind: cpFallback)
+      else:
+        let elem = planBuildClosed(expr.body[0], depth + 1)
+        result = CheckPlan(kind: cpList, elem: elem, exact: elem.exact)
+        if result.exact and planStampable(elem):
+          result.stamp = planStampToken("L(" & planStampKey(elem) & ")")
+    of "Set":
+      if expr.body.len == 0:
+        result = CheckPlan(kind: cpKind, kindMask: planKindBit(vkSet),
+                           exact: true)
+      elif expr.body.len != 1:
+        result = CheckPlan(kind: cpFallback)
+      else:
+        let elem = planBuildClosed(expr.body[0], depth + 1)
+        result = CheckPlan(kind: cpSet, elem: elem, exact: elem.exact)
+        if result.exact and planStampable(elem):
+          result.stamp = planStampToken("S(" & planStampKey(elem) & ")")
+    of "Map", "PropMap", "HashMap":
+      let head = expr.head.symVal
+      if expr.body.len > 2:
+        return CheckPlan(kind: cpFallback)
+      var keyPlan = CheckPlan(kind: cpAny, exact: true)
+      var valPlan = CheckPlan(kind: cpAny, exact: true)
+      if expr.body.len == 1:
+        valPlan = planBuildClosed(expr.body[0], depth + 1)
+      elif expr.body.len == 2:
+        keyPlan = planBuildClosed(expr.body[0], depth + 1)
+        valPlan = planBuildClosed(expr.body[1], depth + 1)
+      if not keyPlan.exact or not valPlan.exact:
+        return CheckPlan(kind: cpFallback)
+      let planKind =
+        case head
+        of "Map": cpMap
+        of "PropMap": cpPropMap
+        else: cpHashMap
+      result = CheckPlan(kind: planKind, key: keyPlan, val: valPlan,
+                         exact: true)
+      # A PropMap key is stored as its name and checked as a Sym or a Str
+      # (`matchesMapKeyType`), so the key type answers once for every key.
+      let acceptsSym = planCheckKinds(keyPlan, vkSymbol)
+      let acceptsStr = planCheckKinds(keyPlan, vkString)
+      result.keyAlwaysOk = acceptsSym or acceptsStr
+      result.keyImpossible = not result.keyAlwaysOk
+      if planStampable(keyPlan) and planStampable(valPlan):
+        result.stamp = planStampToken(
+          "M" & $result.kind & "(" & planStampKey(keyPlan) & ")" &
+          planStampKey(valPlan))
+    else:
+      result = CheckPlan(kind: cpFallback)
+  else:
+    result = CheckPlan(kind: cpFallback)
+
+proc buildAnnotationPlan(annotation: Value, scope: Scope,
+                         names: var seq[PlanName]): CheckPlan =
+  ## Resolve one annotation into a plan, or return a fallback plan. Never
+  ## raises: a malformed annotation (a cyclic alias, say) keeps the general
+  ## matcher, which raises exactly where it always did.
+  if annotation.kind == vkNil:
+    return CheckPlan(kind: cpNone, exact: true)
+  if not planCollectNames(annotation, scope, names, 0):
+    return CheckPlan(kind: cpFallback)
+  var closed: Value
+  try:
+    closed = closeTypeExpr(annotation, scope)
+  except CatchableError:
+    return CheckPlan(kind: cpFallback)
+  result = planBuildClosed(closed, 0)
+  result.names = names
+
+proc planNamesCurrent(plan: CheckPlan, scope: Scope): bool =
+  ## Whether every name the plan resolved still denotes the same binding.
+  if plan.names.len == 0: return true
+  if scope == nil: return false
+  for entry in plan.names:
+    var value: Value
+    if not scope.lookupOptional(entry.name, value): return false
+    if value.bits != entry.binding.bits: return false
+  true
+
+proc planCheck(plan: CheckPlan, value: Value, scope: Scope): bool
+
+proc planSingleKind(plan: CheckPlan, kind: var ValueKind): bool {.inline.} =
+  ## The one value kind an exact-kind plan admits, for a scalar List element
+  ## type whose list can remember it (`listItemsAllOfKind`). False for `Any`,
+  ## for a multi-kind annotation, and for every other plan.
+  if plan.kind != cpKind: return false
+  if plan.kindMask == 0 or (plan.kindMask and (plan.kindMask - 1'u64)) != 0:
+    return false
+  for k in ValueKind:
+    if ((plan.kindMask shr ord(k)) and 1'u64) != 0:
+      kind = k
+      return true
+  false
+
+proc planCheckList(plan: CheckPlan, value: Value, scope: Scope): bool =
+  if value.kind != vkList: return false
+  let elem = plan.elem
+  if elem.kind == cpAny or elem.kind == cpNone: return true
+  if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
+  # A List records the single item kind it was found to hold, so a scalar
+  # element type answers without visiting the items — the same shortcut
+  # `bareScalarListSatisfied` takes on the general path.
+  var scalarKind: ValueKind
+  let singleKind = planSingleKind(elem, scalarKind)
+  if singleKind and value.listItemsAllOfKind(scalarKind): return true
+  let items {.cursor.} = value.listItems
+  for i in 0 ..< items.len:
+    if not planCheck(elem, items[i], scope): return false
+  if plan.stamp != 0: stampTypeProof(value, plan.stamp)
+  if singleKind: value.noteListItemsKind(scalarKind)
+  true
+
+proc planCheckSet(plan: CheckPlan, value: Value, scope: Scope): bool =
+  if value.kind != vkSet: return false
+  let elem = plan.elem
+  if elem.kind == cpAny or elem.kind == cpNone: return true
+  if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
+  let items {.cursor.} = value.setItems
+  for i in 0 ..< items.len:
+    if not planCheck(elem, items[i], scope): return false
+  if plan.stamp != 0: stampTypeProof(value, plan.stamp)
+  true
+
+proc planCheckMap(plan: CheckPlan, value: Value, scope: Scope): bool =
+  case value.kind
+  of vkMap:
+    if plan.kind == cpHashMap: return false
+    let entries {.cursor.} = value.mapEntries
+    if plan.keyImpossible and entries.len > 0: return false
+    if plan.val.kind == cpAny or plan.val.kind == cpNone: return true
+    if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
+    for item in entries.borrowedValues:
+      if not planCheck(plan.val, item, scope): return false
+    if plan.stamp != 0: stampTypeProof(value, plan.stamp)
+    true
+  of vkHashMap:
+    if plan.kind == cpPropMap: return false
+    let entries {.cursor.} = value.hashMapEntries
+    if (plan.key.kind == cpAny or plan.key.kind == cpNone) and
+        (plan.val.kind == cpAny or plan.val.kind == cpNone):
+      return true
+    if plan.stamp != 0 and typeProofHit(value, plan.stamp): return true
+    for i in 0 ..< entries.len:
+      if not planCheck(plan.key, entries[i].key, scope): return false
+      if not planCheck(plan.val, entries[i].val, scope): return false
+    if plan.stamp != 0: stampTypeProof(value, plan.stamp)
+    true
+  else:
+    false
+
+proc planCheck(plan: CheckPlan, value: Value, scope: Scope): bool =
+  case plan.kind
+  of cpNone, cpAny: true
+  of cpKind: ((plan.kindMask shr ord(value.kind)) and 1'u64) != 0
+  of cpNominal: value.isInstanceOfType(plan.nominal)
+  of cpList: planCheckList(plan, value, scope)
+  of cpSet: planCheckSet(plan, value, scope)
+  of cpMap, cpPropMap, cpHashMap: planCheckMap(plan, value, scope)
+  of cpUnion:
+    for alt in plan.alts:
+      if planCheck(alt, value, scope): return true
+    false
+  of cpFallback: false
+
+when defined(geneCheckPlanTests):
+  var checkPlanTestingDisabled* = false
+    ## Test-only switch: run the same program with the plans off and compare.
+  var planCheckCount* = 0
+  var planHitCount* = 0
+  var plannedBindingCount* = 0
+  template checkPlansOff(): bool = checkPlanTestingDisabled
+else:
+  template checkPlansOff(): bool = false
+
+proc planSatisfied(plan: CheckPlan, value: Value, scope: Scope): bool {.noinline.} =
+  ## One-sided: true means the general matcher would accept `value` and no
+  ## adaptation is due. False means "ask the general path".
+  when defined(geneCheckPlanTests):
+    inc planCheckCount
+  result = plan != nil and plan.kind != cpFallback and
+    planNamesCurrent(plan, scope) and planCheck(plan, value, scope)
+  when defined(geneCheckPlanTests):
+    if result: inc planHitCount
+
+proc protoReturnPlanSatisfied(proto: FunctionProto, returnType, value: Value,
+                              scope: Scope): bool {.noinline.} =
+  ## True when the frame's declared result already satisfies the function's
+  ## resolved return plan, so the return boundary has no work to do. The frame
+  ## may carry an instantiated copy of the declared type, so the plan only
+  ## answers for the exact annotation it was built from.
+  if proto == nil or not proto.hasReturnType or returnType.kind == vkNil:
+    return false
+  if returnType.bits != proto.returnType.bits: return false
+  if activeWorkerThread or checkPlansOff(): return false
+  let plans = proto.bindPlans
+  if plans == nil: return false
+  # The plan resolves names the way the general matcher does; should that
+  # resolution itself fail (an ambiguous imported name), leave the error to
+  # the general path so it is raised and annotated exactly as before.
+  try:
+    planSatisfied(plans.returnPlan, value, scope)
+  except GeneError:
+    false
+
+proc buildFunctionPlans(proto: FunctionProto, scope: Scope): CheckPlans =
+  result = CheckPlans()
+  result.params = @[]
+  for annotation in proto.paramTypes:
+    var names: seq[PlanName]
+    result.params.add buildAnnotationPlan(annotation, scope, names)
+  var returnNames: seq[PlanName]
+  result.returnPlan = buildAnnotationPlan(proto.returnType, scope, returnNames)
+  # The planned binder has to reproduce the general binder exactly for the
+  # shape it admits: every positional argument supplied, no named arguments,
+  # no defaults, no rest, no generics, and a slot for every parameter.
+  var usable = not proto.isSyntaxFn and not proto.isMacroBody and
+    proto.typeParams.len == 0 and proto.restParam.len == 0 and
+    proto.namedParams.len == 0 and proto.namedRest.len == 0 and
+    proto.requiredPositional == proto.params.len and
+    proto.paramTypes.len == proto.params.len and
+    proto.positionalSlots.len == proto.params.len and
+    proto.paramDefaults.len == proto.params.len
+  if usable:
+    for i in 0 ..< proto.params.len:
+      if not result.params[i].exact or proto.positionalSlots[i] < 0 or
+          proto.paramDefaults[i].optional:
+        usable = false
+        break
+  if usable:
+    # A parameter name that shadows a resolved name would make the general
+    # check resolve differently from the call scope. The binder resolves from
+    # the defining scope, so refuse the shape instead.
+    for plan in result.params:
+      for entry in plan.names:
+        if entry.name in proto.localNames:
+          usable = false
+          break
+      if not usable: break
+  result.bindUsable = usable
+
+proc plannedBindScope(callee: Value, proto: FunctionProto,
+                      args: openArray[Value]): Scope =
+  ## The call scope for a signature every plan admitted. Parameter names and
+  ## declared types are kept exactly as the general binder keeps them: a host
+  ## native receives this scope as its dispatch scope, and reads parameters by
+  ## name and enforces their types through it. Only the binder's arity, named,
+  ## default and generic work is skipped.
+  let parent = callee.fnScope
+  let anyParamMaySet = proto.positionalParamsMaySet
+  result =
+    if proto.poolCallScope:
+      # A parameter the body (or a closure) can rebind keeps the general
+      # pooled-scope lifecycle, as the scalar binder does.
+      if anyParamMaySet:
+        acquireCallScope(parent, proto.localNames)
+      else:
+        acquireSimpleCallScope(parent, proto.localNames,
+          keepSlotNames = true,
+          resetSlots = proto.callScopeNeedsSlotReset)
+    else:
+      let fresh = newScope(parent)
+      fresh.prepareSlots(proto.localNames)
+      fresh
+  for i in 0 ..< args.len:
+    let slot = proto.positionalSlots[i]
+    result.defineFreshCallSlot(slot, args[i])
+    if proto.paramTypes[i].kind != vkNil:
+      result.declareSlotType(slot, proto.paramTypes[i])
+  result.seedFunctionProtocolEntry(callee)
+
 proc typeExprNeedsBoundaryScope(typeExpr: Value): bool =
   case typeExpr.kind
   of vkProtocol:
@@ -35011,11 +35556,38 @@ proc bindCallScopeUnchecked(callee: Value, proto: FunctionProto, args: openArray
     rt = instantiateTypeExpr(proto.returnType, typeBindings, proto.typeParams)
   (callScope, rt)
 
+proc ensureFunctionPlans(callee: Value, proto: FunctionProto): CheckPlans =
+  ## The function's check plans, built at its first call. Plans name runtime
+  ## values and are mutated here, so only the root lane builds or reads them;
+  ## a worker lane keeps the classic binder.
+  if activeWorkerThread or checkPlansOff(): return nil
+  result = proto.bindPlans
+  if result == nil and callee.kind == vkFunction:
+    let built = buildFunctionPlans(proto, callee.fnScope)
+    proto.bindPlans = built
+    result = built
+
+proc plannedArgsSatisfied(plans: CheckPlans, calleeScope: Scope,
+                          args: openArray[Value]): bool {.noinline.} =
+  for i in 0 ..< args.len:
+    if not planSatisfied(plans.params[i], args[i], calleeScope): return false
+  true
+
 proc bindCallScopeImpl(callee: Value, proto: FunctionProto, args: openArray[Value],
                        named: NamedArgs, callerScope: Scope,
                        budgeted: bool): tuple[scope: Scope, returnType: Value] =
   try:
-    if proto.canBindScalarArguments(args, named):
+    let plans = ensureFunctionPlans(callee, proto)
+    if plans != nil and plans.bindUsable and named.len == 0 and
+        args.len == proto.params.len and
+        plannedArgsSatisfied(plans, callee.fnScope, args):
+      # Every argument satisfied its resolved annotation without adaptation,
+      # so the whole arity/named/defaults/generic binder has nothing to do.
+      result = (plannedBindScope(callee, proto, args), proto.returnType)
+      when defined(geneCheckPlanTests):
+        inc plannedBindingCount
+      if budgeted: applyCallBudget(proto, result.scope, callee.fnScope, callerScope)
+    elif proto.canBindScalarArguments(args, named):
       result = (bindScalarCallScope(callee, proto, args), proto.returnType)
       if budgeted: applyCallBudget(proto, result.scope, callee.fnScope, callerScope)
     else:

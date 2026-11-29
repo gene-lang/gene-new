@@ -380,8 +380,56 @@ type
     slotNames*: seq[seq[string]] # per level, indexed by slot; empty unless a
                                  # capture is read by name
 
+  CheckPlanKind* = enum
+    ## How a resolved type annotation is checked at a runtime boundary. The
+    ## plans are built on the first call (`vm.nim`, `buildFunctionPlans`) and
+    ## never serialized: they name runtime values.
+    cpNone        ## no annotation: any value satisfies it
+    cpAny         ## `Any`
+    cpKind        ## exact value kinds, by `kindMask`
+    cpNominal     ## a resolved nominal type: `isInstanceOfType`
+    cpList        ## `(List T)`
+    cpMap         ## `(Map K V)` over PropMap and HashMap
+    cpPropMap     ## `(PropMap K V)`, vkMap only
+    cpHashMap     ## `(HashMap K V)`, vkHashMap only
+    cpSet         ## `(Set T)`
+    cpUnion       ## `(| ...)` or `T?`
+    cpFallback    ## only the general matcher answers
+
+  PlanName* = object
+    ## A name the annotation resolved, and the binding it found. A plan is
+    ## usable only while every one of these still resolves to the same value;
+    ## a rebinding of a type name falls back to the general matcher.
+    name*: string
+    binding*: Value
+
+  CheckPlan* = ref object
+    ## One resolved type annotation. `exact` means `planSatisfied` answers the
+    ## whole check (a satisfied plan never needs the adapters `adaptBoundary`
+    ## runs after a match); a plan that is not exact is only an accelerator
+    ## for the common case and always falls back to the general matcher.
+    kind*: CheckPlanKind
+    kindMask*: uint64
+    nominal*: Value
+    elem*: CheckPlan
+    key*: CheckPlan
+    val*: CheckPlan
+    alts*: seq[CheckPlan]
+    names*: seq[PlanName]
+    stamp*: uint32            # deep type-proof token; 0 = never stamped
+    keyAlwaysOk*: bool        # every key of this Map form satisfies the key type
+    keyImpossible*: bool      # no key of this Map form can satisfy the key type
+    exact*: bool
+
+  CheckPlans* = ref object
+    ## The plans for one function's signature, built at its first call.
+    params*: seq[CheckPlan]
+    returnPlan*: CheckPlan
+    bindUsable*: bool         # the planned binder may bind this signature
+
   FunctionProto* {.acyclic.} = ref object of FunctionCode
     name*: string
+    bindPlans*: CheckPlans   # runtime-only; see CheckPlan. Never serialized.
     capturePlan*: CapturePlan # nil: the closure holds its defining scope
     sourceLoc*: SourceLoc
     receiverSelfAnnotation*: bool # retain legacy [self : Self] provenance

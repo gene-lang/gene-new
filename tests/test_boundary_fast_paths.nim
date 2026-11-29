@@ -505,3 +505,260 @@ suite "an indexed read of a List through a local index":
       [(at xs 999) (at xs 1000) (at xs -1) (at xs -1000) (at xs -1001) (at [] 0)
        (at xs 1.0) (at xs big) (at (quote (a 1 2)) 1) (at {^a 1} "a")]""",
       "[1998 nil 1998 0 nil nil 2 nil 2 1]"
+
+# ---------------------------------------------------------------------------
+# Resolved check plans and deep type proofs (performance note, items E1/E3)
+# ---------------------------------------------------------------------------
+
+proc planRunBoth(src: string): tuple[withPlans, withoutPlans: string] =
+  ## Run one program twice: once through the resolved check plans, once with
+  ## them switched off (the pre-plan binder and matcher). Fresh compilation
+  ## gives fresh function prototypes, so each run builds its own plans. The
+  ## switch exists only in a `-d:geneCheckPlanTests` build; elsewhere the run
+  ## is the single, plan-enabled one.
+  when defined(geneCheckPlanTests):
+    checkPlanTestingDisabled = false
+    result.withPlans = run(compileSource(src), newGlobalScope()).print()
+    checkPlanTestingDisabled = true
+    result.withoutPlans = run(compileSource(src), newGlobalScope()).print()
+    checkPlanTestingDisabled = false
+  else:
+    result.withPlans = run(compileSource(src), newGlobalScope()).print()
+    result.withoutPlans = result.withPlans
+
+template planCk(src, expected: string) =
+  block:
+    let both = planRunBoth(src)
+    # `withoutPlans` is the pre-plan path, so it is the oracle: a plan may
+    # only make the same program faster, never answer differently.
+    check both.withoutPlans == expected
+    check both.withPlans == expected
+
+const planTypes = """
+  (type Row ^props {^id Int ^name Str})
+  (type Box ^props {^n Int})
+  (alias IntList (List Int))
+  (fn kinds [i : Int f : Float s : Str b : Bool y : Sym c : Char n : Nil?]
+    [i f s b y c n])
+  (fn present [v : Present] v)
+  (fn anyv [v : Any] v)
+  (fn numbers [v : Number] v)
+  (fn nominal [r : Row] r/id)
+  (fn nominal_opt [r : Row?] (if ($absent? r) -1 else r/id))
+  (fn unioned [v : (| Int Str)] v)
+  (fn list_rows [xs : (List Row)] ($size xs))
+  (fn list_int_list [xs : IntList] ($size xs))
+  (fn nested [xs : (List (List Row))] ($size xs))
+  (fn list_any [xs : (List Any)] ($size xs))
+  (fn set_strs [xs : (Set Str)] ($set_size xs))
+  (fn map_rows [m : (Map Str Row)] ($map_size m))
+  (fn hashmap_rows [m : (HashMap Str Row)] ($map_size m))
+  (fn ret_rows [n] : (List Row)
+    (var out [])
+    (repeat i in n (out .push (Row ^id i ^name "r")))
+    out)
+  """
+
+suite "resolved check plans admit exactly what the general matcher admits":
+  test "kinds, unions, optional and passthrough annotations":
+    planCk planTypes & """
+      [(kinds 1 2.5 "s" true (quote y) 'c' nil)
+       (present []) (anyv 3) (anyv nil)
+       (numbers 1) (numbers 1.5)
+       (nominal (Row ^id 7 ^name "a"))
+       (nominal_opt (Row ^id 8 ^name "b")) (nominal_opt nil)
+       (unioned 1) (unioned "s")]""",
+      """[[1 2.5 "s" true y 'c' nil] [] 3 nil 1 1.5 7 8 -1 1 "s"]"""
+
+  test "a rejected value raises the binder's canonical error":
+    planCk planTypes & """
+      [(try (kinds "x" 2.5 "s" true (quote y) 'c' nil) catch TypeFault $err/.message)
+       (try (kinds 1 2 "s" true (quote y) 'c' nil) catch TypeFault $err/.message)
+       (try (present nil) catch TypeFault $err/.message)
+       (try (nominal (Box ^n 1)) catch TypeFault $err/.message)
+       (try (nominal_opt 3) catch TypeFault $err/.message)
+       (try (unioned 1.5) catch TypeFault $err/.message)]""",
+      """["parameter 'i' expected Int, got Str" """ &
+      """"parameter 'f' expected Float, got Int" """ &
+      """"parameter 'v' expected Present, got Nil" """ &
+      """"parameter 'r' expected Row, got (type Box)" """ &
+      """"parameter 'r' expected Row?, got Int" """ &
+      """"parameter 'v' expected (| Int Str), got Float"]"""
+
+  test "containers of records: lists, nested lists, sets, maps and hashmaps":
+    planCk planTypes & """
+      (let rows [(Row ^id 1 ^name "a") (Row ^id 2 ^name "b")])
+      (let boxes [(Box ^n 1)])
+      (let nested_rows [[(Row ^id 1 ^name "a")] [(Row ^id 2 ^name "b")]])
+      (let strs (Set "a" "b"))
+      (let m {^a (Row ^id 1 ^name "a")})
+      (let hm {{"a" : (Row ^id 1 ^name "a")}})
+      [(list_rows rows) (list_rows rows)
+       (list_int_list [1 2 3])
+       (nested nested_rows)
+       (list_any [1 "s"]) (list_any boxes)
+       (set_strs strs)
+       (map_rows m) (hashmap_rows hm)
+       (try (list_rows boxes) catch TypeFault $err/.message)
+       (try (nested [boxes]) catch TypeFault $err/.message)
+       (try (set_strs (Set 1)) catch TypeFault $err/.message)
+       (try (map_rows {^a 1}) catch TypeFault $err/.message)
+       (try (hashmap_rows {{"a" : 1}}) catch TypeFault $err/.message)
+       (try (list_int_list ["s"]) catch TypeFault $err/.message)
+       (try (list_any 3) catch TypeFault $err/.message)]""",
+      """[2 2 3 2 2 1 2 1 1 """ &
+      """"parameter 'xs' expected (List Row), got (List Box)" """ &
+      """"parameter 'xs' expected (List (List Row)), got (List (List Box))" """ &
+      """"parameter 'xs' expected (Set Str), got (Set Int)" """ &
+      """"parameter 'm' expected (Map Str Row), got (Map Int)" """ &
+      """"parameter 'm' expected (HashMap Str Row), got (HashMap Str Int)" """ &
+      """"parameter 'xs' expected IntList, got (List Str)" """ &
+      """"parameter 'xs' expected (List Any), got Int"]"""
+
+  test "return boundaries use the same plans":
+    planCk planTypes & """
+      (fn list_ok [] : (List Row) (ret_rows 2))
+      (fn list_bad [] : (List Row) [1 2])
+      (fn opt_ok [flag] : Row? (if flag (Row ^id 1 ^name "a") else nil))
+      (fn nom_ok [] : Row (Row ^id 3 ^name "c"))
+      (fn nom_bad [] : Row (Box ^n 1))
+      [(list_ok) (list_ok) (nom_ok) (nom_ok)
+       (opt_ok true) (opt_ok false)
+       (try (list_bad) catch TypeFault $err/.message)
+       (try (nom_bad) catch TypeFault $err/.message)]""",
+      """[[((type Row) ^id 0 ^name "r") ((type Row) ^id 1 ^name "r")] """ &
+      """[((type Row) ^id 0 ^name "r") ((type Row) ^id 1 ^name "r")] """ &
+      """((type Row) ^id 3 ^name "c") ((type Row) ^id 3 ^name "c") """ &
+      """((type Row) ^id 1 ^name "a") nil """ &
+      """"return from 'list_bad' expected (List Row), got (List Int)" """ &
+      """"return from 'nom_bad' expected Row, got (type Box)"]"""
+
+suite "check plans fall back when the annotation's names changed":
+  test "a typed local shadowing a nominal name is resolved by the general path":
+    # A typed local keeps the activation's slot names, so the return boundary
+    # now resolves `Row` to the local Int and rejects the annotation. The plan
+    # compares the binding it recorded and falls back to the same answer.
+    planCk """
+      (type Row ^props {^id Int})
+      (fn shadowed [] : Row (let made (Row ^id 1)) (let Row : Int 5) made)
+      (fn normal [] : Row (Row ^id 2))
+      [(try (shadowed) catch Fault $err/.message) (normal)]""",
+      """["unknown type annotation: Row" ((type Row) ^id 2)]"""
+
+  test "a type declared in a function keeps the general path":
+    # A transient type dies with its activation, so a plan never retains one.
+    planCk """
+      (fn make []
+        (type Row ^props {^id Int ^s Str})
+        (fn takes [r : Row] r/id)
+        [(takes (Row ^id 2 ^s "x")) (takes (Row ^id 3 ^s "y"))])
+      (make)""",
+      "[2 3]"
+
+  test "a foreign nominal type never matches a recorded plan":
+    planCk """
+      (type Row ^props {^id Int})
+      (fn takes [r : Row] r/id)
+      (let first (takes (Row ^id 1)))
+      (fn redefine []
+        (type Row ^props {^id Int ^n Str})
+        (takes (Row ^id 2 ^n "x")))
+      [first (try (redefine) catch TypeFault $err/.message)]""",
+      """[1 "parameter 'r' expected Row, got (type Row)"]"""
+
+suite "deep type proofs on collection boundaries":
+  test "an unchanged container stops being walked":
+    when defined(geneCheckPlanTests):
+      let before = typeProofHits
+      let stamped = typeProofStamps
+      checkPlanTestingDisabled = false
+      let printed = run(compileSource("""
+        (type Row ^props {^id Int})
+        (fn check [xs : (List Row)] ($size xs))
+        (let rows [(Row ^id 1) (Row ^id 2) (Row ^id 3)])
+        [(check rows) (check rows) (check rows) (check rows)]
+        """), newGlobalScope()).print()
+      check printed == "[3 3 3 3]"
+      check typeProofStamps > stamped
+      check typeProofHits >= before + 3
+    else:
+      check true
+
+  test "the planned binder and the return plan are used":
+    when defined(geneCheckPlanTests):
+      let bindings = plannedBindingCount
+      let hits = planHitCount
+      checkPlanTestingDisabled = false
+      let printed = run(compileSource("""
+        (fn size [s : Str] : Int ($str/byte_size s))
+        (fn keep [xs : (List Str)] : (List Str) xs)
+        [(size "abc") (keep ["a" "b"])]
+        """), newGlobalScope()).print()
+      check printed == """[3 ["a" "b"]]"""
+      check plannedBindingCount > bindings
+      check planHitCount > hits
+    else:
+      check true
+
+  test "a store retires the proof":
+    planCk """
+      (type Row ^props {^id Int})
+      (fn check [xs : (List Row)] ($size xs))
+      (let rows [(Row ^id 1)])
+      (check rows) (check rows)
+      (rows .push 5)
+      [(try (check rows) catch TypeFault $err/.message)]""",
+      """["parameter 'xs' expected (List Row), got (List Any)"]"""
+
+  test "another type never matches a stored proof":
+    planCk """
+      (type Row ^props {^id Int})
+      (type Box ^props {^n Int})
+      (fn check_rows [xs : (List Row)] 1)
+      (fn check_boxes [xs : (List Box)] 1)
+      (let rows [(Row ^id 1)])
+      (check_rows rows) (check_rows rows)
+      [(try (check_boxes rows) catch TypeFault $err/.message)]""",
+      """["parameter 'xs' expected (List Box), got (List Row)"]"""
+
+  test "maps, hashmaps and sets":
+    planCk """
+      (type Row ^props {^id Int})
+      (fn check_map [m : (Map Str Row)] ($map_size m))
+      (fn check_hm [m : (HashMap Str Row)] ($map_size m))
+      (fn check_set [s : (Set Str)] ($set_size s))
+      (let m {^a (Row ^id 1)})
+      (let hm {{"a" : (Row ^id 1)}})
+      (let bad_hm {{"a" : 5}})
+      (let s (Set "a" "b"))
+      (let s2 (Set "c"))
+      (let first [(check_map m) (check_map m) (check_hm hm) (check_hm hm)
+                  (check_set s) (check_set s)])
+      (m .put "b" 5)
+      [first
+       (try (check_map m) catch TypeFault $err/.message)
+       (try (check_map m) catch TypeFault $err/.message)
+       (try (check_hm bad_hm) catch TypeFault $err/.message)
+       (check_set s) (check_set s2)]""",
+      """[[1 1 1 1 2 2] "parameter 'm' expected (Map Str Row), got (Map Any)" """ &
+      """"parameter 'm' expected (Map Str Row), got (Map Any)" """ &
+      """"parameter 'm' expected (HashMap Str Row), got (HashMap Str Int)" """ &
+      """2 1]"""
+
+  test "a nested proof retires when the inner container changes":
+    planCk """
+      (type Row ^props {^id Int})
+      (fn nested [xs : (List (List Row))] ($size xs))
+      (let ns [[(Row ^id 1)] [(Row ^id 2)]])
+      (nested ns) (nested ns)
+      (let inner ns/0) (inner .push 9)
+      [(try (nested ns) catch TypeFault $err/.message)]""",
+      """["parameter 'xs' expected (List (List Row)), got (List Any)"]"""
+
+  test "a frozen list keeps its proof":
+    planCk """
+      (type Row ^props {^id Int})
+      (fn check [xs : (List Row)] ($size xs))
+      (let rows ($freeze [(Row ^id 1) (Row ^id 2)]))
+      [(check rows) (check rows)]""",
+      "[2 2]"
