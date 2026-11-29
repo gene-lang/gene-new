@@ -1463,11 +1463,13 @@ proc writableScopeExtras*(scope: Scope): var ScopeExtras {.inline.} =
   return scope.extras[]
 
 template scopeExtraField(field, setter: untyped) =
-  type FieldType = typeof(emptyScopeExtras.field)
-  proc field*(scope: Scope): lent FieldType {.inline.} =
+  # Use the field type directly. Nim 2.4.2's incremental backend can lose
+  # the ownership hooks for an aliased type passed from a lent getter to a sink.
+  proc field*(scope: Scope): lent typeof(emptyScopeExtras.field) {.inline.} =
     return scope.readScopeExtras.field
-  proc setter*(scope: Scope, value: sink FieldType) {.inline.} =
+  proc setter*(scope: Scope, value: sink typeof(emptyScopeExtras.field)) {.inline.} =
     # Resetting an untouched scope to an empty value needs no storage.
+    type FieldType = typeof(emptyScopeExtras.field)
     let populated =
       when FieldType is (seq | Table | HashSet | string): value.len != 0
       elif FieldType is Value: value.bits != 0
