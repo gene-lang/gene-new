@@ -3378,12 +3378,25 @@ proc addCBackend(lines: var seq[string], chunk: Chunk, prefix: string,
     lines.add "static const size_t " & manifestName & "_count GENE_MAYBE_UNUSED = " &
       $taskFrameRows.len & ";"
     lines.add ""
-  ## Only qualified `(recv .P:m)` sends are registered. A bare send is
-  ## type-direct and is rejected by analysis; registering a protocol impl under
-  ## a bare key here would let emission resolve what analysis refused.
+  ## Impl messages register under their protocol, for qualified `(recv .P:m)`
+  ## sends. A type's own messages register under an empty protocol name, which
+  ## is how a bare `(recv .m)` send looks. Analysis resolves a bare send only
+  ## against the receiver type's messages, never against protocol impls, so a
+  ## protocol impl is never registered under a bare key.
+  type SendSource = tuple[tag, protocolName: string,
+                          messages: seq[ImplMessageProto]]
+  var sendSources: seq[SendSource]
   for implIndex, impl in chunk.implProtos:
-    let protocolName = ffiTypeLabel(impl.protocolExpr)
-    for messageIndex, message in impl.messages:
+    sendSources.add (tag: "impl_" & $implIndex,
+                     protocolName: ffiTypeLabel(impl.protocolExpr),
+                     messages: impl.messages)
+  for typeIndex, typeProto in chunk.typeProtos:
+    if typeProto.staticTopLevel and typeProto.nativeType != nil:
+      sendSources.add (tag: "type_" & $typeIndex, protocolName: "",
+                       messages: typeProto.messages)
+  for source in sendSources:
+    let protocolName = source.protocolName
+    for messageIndex, message in source.messages:
       let fn = message.fn
       let cType = fn.aotReturnRepr.aotCType(structNames)
       if fn.aotExpr.kind == vkNil or cType.len == 0 or
@@ -3391,8 +3404,8 @@ proc addCBackend(lines: var seq[string], chunk: Chunk, prefix: string,
           fn.aotParamReprs[0].kind != arkNativePtr:
         continue
       let cName = "gene_native_" & cIdent(
-        prefix & "impl_" & $implIndex & "_" & message.name,
-        "impl_" & $implIndex & "_message_" & $messageIndex)
+        prefix & source.tag & "_" & message.name,
+        source.tag & "_message_" & $messageIndex)
       var params: seq[string]
       var representable = true
       for i, param in fn.params:

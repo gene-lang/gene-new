@@ -2882,6 +2882,71 @@ void point_free(CPoint *p) { free(p); }
         "(var p (native/make)) (native/consume p) (native/get_x p)",
         "is closed")
 
+  test "a type-direct message on a native type lowers to a direct call":
+    ## `^native target` points the message at a native function whose first
+    ## parameter is the receiver. A bare `(recv .m)` then resolves against the
+    ## type's own messages, never against protocol impls.
+    let decls =
+      "(ffi/struct CStmt ^fields []) " &
+      "(ffi/fn stmt_count ^symbol \"stmt_count\" [s : Stmt] : C/Int) " &
+      "(ffi/fn stmt_col ^symbol \"stmt_col\" [s : Stmt c : C/Int] : C/Int64) " &
+      "(type Stmt ^native {^abi CStmt ^lifecycle manual} " &
+      "  (message count [] : I64 ^native stmt_count) " &
+      "  (message col [c : I32] : I64 ^native stmt_col)) "
+    let c = compileSource(decls &
+      "(fn n [s : Stmt] : I64 (s .count)) " &
+      "(fn at [s : Stmt c : I32] : I64 (+ (s .col c) (s .count)))").emitExperimentalC()
+    checkNativeSignature(c, "type_0_count", @["CStmt *"], "int64_t")
+    checkNativeSignature(c, "type_0_col", @["CStmt *", "int32_t"], "int64_t")
+    check "= gene_native_type_0_count(" in nativeFunction(c, "n")
+    check "= gene_native_type_0_col(" in nativeFunction(c, "at")
+    check "stmt_count(" in nativeFunction(c, "type_0_count")
+    checkCCompiles(c, "typed_native_type_direct_message")
+
+    # A bare send is never resolved against a protocol impl.
+    check_compile_error(
+      decls & "(protocol P (message extra [] : I64)) " &
+      "(impl P for Stmt (message extra [] : I64 (stmt_count self))) " &
+      "(fn bad ^native_entry {} [s : Stmt] : I64 (s .extra))",
+      "cannot lower its body statically")
+
+    # A descendant's override would win at runtime, so the send stays dynamic.
+    check_compile_error(
+      decls & "(ffi/struct CKid ^fields []) " &
+      "(type Kid : Stmt ^native {^abi CKid ^lifecycle manual} " &
+      "  (message count [] : I64 7)) " &
+      "(fn bad ^native_entry {} [s : Stmt] : I64 (s .count))",
+      "cannot lower its body statically")
+
+  test "a ^native message names its target and takes no body":
+    let decls =
+      "(ffi/struct CStmt ^fields []) " &
+      "(ffi/fn stmt_count ^symbol \"stmt_count\" [s : Stmt] : C/Int) "
+    check_compile_error(decls &
+      "(type Stmt ^native {^abi CStmt ^lifecycle manual} " &
+      "  (message count [] : I64 ^native missing))",
+      "cannot be lowered to a native call")
+    check_compile_error(decls &
+      "(type Stmt ^native {^abi CStmt ^lifecycle manual} " &
+      "  (message count [] : Str ^native stmt_count))",
+      "cannot be lowered to a native call")
+    check_compile_error(decls &
+      "(type Stmt ^native {^abi CStmt ^lifecycle manual} " &
+      "  (message count [x : I32] : I64 ^native stmt_count))",
+      "cannot be lowered to a native call")
+    check_compile_error(decls &
+      "(type Stmt ^native {^abi CStmt ^lifecycle manual} " &
+      "  (message count [] : I64 ^native stmt_count 1))",
+      "takes a result type and no body")
+    check_compile_error(
+      "(type P ^props {^a Int} (message m [] : Int ^native f))",
+      "requires the type to declare ^native")
+    check_compile_error(decls &
+      "(type Stmt ^native {^abi CStmt ^lifecycle manual}) " &
+      "(protocol Q (message m [] : I64)) " &
+      "(impl Q for Stmt (message m [] : I64 ^native stmt_count))",
+      "only supported on a type's own messages")
+
   test "a protocol message may return a native pointer":
     ## A message declaration carries only a signature. Treating it as an
     ## executable typed-native function rejected it for having no lowerable

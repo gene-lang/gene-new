@@ -192,6 +192,10 @@ type
     ## Message names declared by overlay-only impls anywhere in this unit.
     ## Collected up front so the check does not depend on compilation order.
     overlayImplMessages: HashSet[string]
+    ## Message names declared by any type that has a parent. A bare send of one
+    ## of these may reach a descendant's override, so it is never lowered to a
+    ## direct call. Collected up front, like `overlayImplMessages`.
+    derivedTypeMessages: HashSet[string]
     budget: CompileBudget
     deferErrorChecks: bool
     errorModeOverride: string
@@ -1071,6 +1075,7 @@ proc childCompiler(c: Compiler): Compiler =
            closurePoolCandidates: c.closurePoolCandidates,
            staticTopLevelImpls: c.staticTopLevelImpls,
            overlayImplMessages: c.overlayImplMessages,
+           derivedTypeMessages: c.derivedTypeMessages,
            budget: c.budget)
 
 proc nextGensym(c: var Compiler): int =
@@ -3896,9 +3901,9 @@ proc typedNativeSend(expr: Value, params: openArray[string],
     ## a protocol message (archive/docs/spec/protocols.md). Resolving a bare send against
     ## protocol impls made the C backend call an impl the VM refuses to
     ## dispatch — the interpreter answers "no message 'm' on T" for the same
-    ## source. Typed-native lowering has no type-direct message table, so a
-    ## bare send is simply not lowerable here.
-    return
+    ## source. A bare send therefore reports a NIL protocol, which the caller
+    ## resolves only against the receiver type's own messages.
+    return (true, receiverRepr, NIL, message.symVal, 2)
   if message.kind == vkNode and message.head.isSymbol("msg") and
       message.body.len == 2 and message.body[1].kind == vkSymbol:
     let protocolExpr = message.body[0]
@@ -3969,6 +3974,24 @@ proc localAotImplMessage(c: Compiler, receiverRepr: AotRepr,
       result = (message.fn, impl.protocolExpr, impl.receiverExpr)
   if matches != 1:
     result = (nil, NIL, NIL)
+
+proc localAotTypeMessage(c: Compiler, receiverRepr: AotRepr,
+                         messageName: string): FunctionProto =
+  ## A bare send on a native-typed receiver resolves to the receiver type's own
+  ## message. The type must be an unconditional top-level declaration, and no
+  ## type with a parent may declare the same message: a descendant's override
+  ## would win at runtime, and compiled code would not see it. The check is
+  ## module-local, as it is for impl messages above.
+  if messageName in c.derivedTypeMessages:
+    return nil
+  for typeProto in c.chunk.typeProtos:
+    if not typeProto.staticTopLevel or typeProto.nativeType == nil or
+        typeProto.nativeType.identity != receiverRepr.nativeType.identity:
+      continue
+    for message in typeProto.messages:
+      if message.name == messageName and message.protocolPath.len == 0:
+        return message.fn
+  nil
 
 proc recordAotDirectImpl(c: Compiler, messageName: string,
                          protocolExpr, receiverExpr: Value) =
@@ -4195,8 +4218,14 @@ proc isTypedNativeAotExpr(c: Compiler, expr: Value,
                                   resultRepr, ffiFns, locals)
   let send = expr.typedNativeSend(params, paramReprs, locals)
   if send.found:
-    let selected = c.localAotImplMessage(send.receiverRepr, send.protocolExpr,
-                                         send.messageName)
+    let typeDirect = send.protocolExpr.kind == vkNil
+    var selected: tuple[fn: FunctionProto, protocolExpr, receiverExpr: Value]
+    if typeDirect:
+      selected = (c.localAotTypeMessage(send.receiverRepr, send.messageName),
+                  NIL, NIL)
+    else:
+      selected = c.localAotImplMessage(send.receiverRepr, send.protocolExpr,
+                                       send.messageName)
     let callee = selected.fn
     if callee == nil or callee.aotExpr.kind == vkNil or
         not callee.acceptsAotArity(expr.body.len - send.argsStart + 1) or
@@ -4211,8 +4240,9 @@ proc isTypedNativeAotExpr(c: Compiler, expr: Value,
         return false
     if not resultRepr.aotReprAccepts(callee.aotReturnRepr):
       return false
-    c.recordAotDirectImpl(send.messageName, selected.protocolExpr,
-                          selected.receiverExpr)
+    if not typeDirect:
+      c.recordAotDirectImpl(send.messageName, selected.protocolExpr,
+                            selected.receiverExpr)
     return true
   if expr.head.symVal.aotBindingNamed(params, locals):
     return false
@@ -7350,6 +7380,12 @@ proc collectOverlayImplMessages(c: var Compiler, form: Value) =
       if item.kind == vkNode and item.head.isSymbol("message") and
           item.body.len > 0 and item.body[0].kind == vkSymbol:
         c.overlayImplMessages.incl item.body[0].symVal
+  if form.head.isSymbol("type") and form.body.len > 2 and
+      form.body[1].isSymbol(":"):
+    for item in form.body[3 .. ^1]:
+      if item.kind == vkNode and item.head.isSymbol("message") and
+          item.body.len > 0 and item.body[0].kind == vkSymbol:
+        c.derivedTypeMessages.incl item.body[0].symVal
   for item in form.body:
     c.collectOverlayImplMessages(item)
 
@@ -9380,6 +9416,50 @@ proc legacyImplOverride(c: var Compiler, node: Value): bool =
         "ancestor bodies automatically; remove the flag",
       loc: c.sourceLocFor(node))
 
+proc nativeMessageTarget(node: Value, messageName: string, typeDirect: bool,
+                         aotSelfRepr: AotRepr): string =
+  ## `(message m [args] : R ^native target)` points a type-direct message at a
+  ## native function whose first parameter is the receiver. Returns the target
+  ## name, or "" when the message has no `^native`.
+  if not node.props.hasKey("native"):
+    return ""
+  if not typeDirect:
+    raise newException(GeneError,
+      "message " & messageName & " ^native is only supported on a type's own " &
+      "messages, not on protocol or impl messages")
+  let target = node.props["native"]
+  if target.kind != vkSymbol:
+    raise newException(GeneError,
+      "message " & messageName & " ^native must name a function")
+  if aotSelfRepr.kind != arkNativePtr:
+    raise newException(GeneError,
+      "message " & messageName & " ^native requires the type to declare " &
+      "^native {^abi ...}")
+  if node.body.len != 4 or not node.body[2].isSymbol(":"):
+    raise newException(GeneError,
+      "message " & messageName & " ^native takes a result type and no body: " &
+      "(message " & messageName & " [...] : Result ^native " & target.symVal & ")")
+  target.symVal
+
+proc nativeForwardBody(node: Value, messageName, target: string): seq[Value] =
+  ## The body a `^native` message stands for: `(target self param...)`. It is
+  ## an ordinary call, so the VM and the typed-native lowering both see it.
+  var args = @[newSym("self")]
+  var i = 0
+  let params = node.body[1].listItems
+  while i < params.len:
+    if params[i].kind != vkSymbol or params[i].isSymbol(":") or
+        params[i].isSymbol("=") or params[i].symVal.startsWith("^") or params[i].symVal.startsWith("&"):
+      raise newException(GeneError,
+        "message " & messageName & " ^native takes plain positional " &
+        "parameters")
+    args.add params[i]
+    inc i
+    if i < params.len and params[i].isSymbol(":"):
+      i += 2
+  @[node.body[0], node.body[1], node.body[2], node.body[3],
+    newNode(newSym(target), body = args)]
+
 proc implMessageProto(c: var Compiler, node: Value,
                       aotSelfRepr = AotRepr(),
                       typeDirect = false): ImplMessageProto =
@@ -9395,9 +9475,14 @@ proc implMessageProto(c: var Compiler, node: Value,
     if parts.protocolPath.len > 0: parts.protocolPath.join("/") & "/" & parts.name
     else: parts.name
   let errorRow = compileErrorRow(c, node, deferred = true)
+  var messageBody = node.body
+  let nativeTarget = nativeMessageTarget(node, parts.name, typeDirect,
+                                         aotSelfRepr)
+  if nativeTarget.len > 0:
+    messageBody = nativeForwardBody(node, parts.name, nativeTarget)
   let fn = buildFunctionProto(c, displayName,
                               messageParamVector(node.body[1]),
-                              node.body, 2,
+                              messageBody, 2,
                               checksErrors = errorRow.checks,
                               errorTypeCount = errorRow.count,
                               immutableSelf = true,
@@ -9410,6 +9495,13 @@ proc implMessageProto(c: var Compiler, node: Value,
   for key, val in node.meta:
     fn.declMetaKeys.add key
     fn.declMetaValues.add val
+  if nativeTarget.len > 0 and fn.aotExpr.kind == vkNil:
+    raise newException(GeneError,
+      "message " & parts.name & " ^native " & nativeTarget &
+      " cannot be lowered to a native call: " & nativeTarget &
+      " must be an ffi/fn or typed-native fn declared before this type, its " &
+      "first parameter must accept the receiver, and the remaining " &
+      "parameters and the result must match the message signature")
   ImplMessageProto(name: parts.name,
                    declaresOverride: declaresOverride,
                    protocolPath: parts.protocolPath,
