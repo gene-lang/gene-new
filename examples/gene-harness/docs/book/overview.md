@@ -51,10 +51,14 @@ An attachment (`<<<name END`, raw lines, `END`) comes after the code too, and
   `{^matches [...] ^total n ^next_offset n}`. Narrow with `^kind "docs"` or
   `^kind "functions"`, or with `^owner "plugin_id"`; page with `^limit` (1 to
   100) and `^offset`.
-- `(doc "id")` returns the text of one documentation chapter. The ids are the
-  chapters that plugins register, such as `gene/overview`, `harness/objects`,
-  and `harness/cards`. An unknown id raises an error that lists the valid ids;
-  `(discover "topic" ^kind "docs")` finds the chapter for a topic.
+- `(doc "id")` returns the text of one documentation page. An id is either a
+  chapter that a plugin registers (`gene/overview`, `harness/objects`,
+  `harness/cards`) or a page of this book and its reference: `(doc "index")`
+  lists them, `(doc "book/<chapter>/<section>")` loads one section, and
+  `(doc "lib/<module>/<name>")` loads one API entry. An unknown id raises an
+  error that lists the registered ids; `(discover "topic" ^kind "docs")` finds
+  the chapter for a topic. The book and reference pages are built from the
+  Harness package on first use, which takes a few seconds.
 
 A function a workspace plugin contributes is callable in response code, in
 `/run`, and in the REPL once the plugin is active.

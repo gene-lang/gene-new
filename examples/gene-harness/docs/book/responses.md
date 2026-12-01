@@ -256,7 +256,7 @@ Every response is evaluated in an environment with these names. The standard lib
 | `attachment` | `(attachment "name")` reads a raw body from this response. |
 | `recall` | `(recall "id")` returns the full body behind an elided item. |
 | `workspace`, `manager`, `session` | The global objects. Read them by property path (`workspace/root`, `session/id`) without parentheses; see [Objects](objects.md). |
-| `discover`, `doc` | `(discover "topic")` searches documentation and capabilities; `(doc "chapter/name")` loads a chapter; see [Discovery](discovery.md). |
+| `discover`, `doc` | `(discover "topic")` searches documentation and capabilities; `(doc "id")` loads a registered chapter or a page of this book and its reference; see [Discovery](discovery.md). |
 | `card`, `card_update`, `card_state` | Cards, while the cards feature is active. |
 | plugin functions | Every function an active plugin contributes, by name; see [Plugins](plugins.md). |
 

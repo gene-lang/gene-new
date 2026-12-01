@@ -7,7 +7,7 @@ import std/[os, strutils]
 import ./builder
 import ../../gene/docs_lookup
 
-const usage = """Usage: gene-doc build [path...] [--package-root <dir>]
+const usage = """Usage: gene-doc build [path...] [--package-root <dir>] [--out <dir>]
        gene-doc index [--corpus <dir>]
        gene-doc ls [id] [--corpus <dir>]
        gene-doc show <id or name> [--corpus <dir>]
@@ -27,6 +27,7 @@ proc runDocCli*() =
   var command = ""
   var corpusArg = ""
   var packageRoot = ""
+  var outDir = ""
   var positional: seq[string]
   var i = 1
   while i <= paramCount():
@@ -41,6 +42,12 @@ proc runDocCli*() =
         stderr.writeLine "Error: --package-root expects a path"
         quit(1)
       packageRoot = paramStr(i)
+    of "--out":
+      inc i
+      if i > paramCount():
+        stderr.writeLine "Error: --out expects a path"
+        quit(1)
+      outDir = absolutePath(paramStr(i))
     of "--corpus":
       inc i
       if i > paramCount():
@@ -63,7 +70,7 @@ proc runDocCli*() =
     try:
       var result = buildPackage(start, positional)
       result.summarize()
-      result.writeOutputs()
+      result.writeOutputs(outDir)
       stdout.writeLine "Gene documentation: " & result.packageName
       stdout.writeLine "  package: " & result.packageRoot
       stdout.writeLine "  modules: " & $result.modules.len
@@ -89,7 +96,7 @@ proc runDocCli*() =
             where.add ":" & $diagnostic.line & ":" & $diagnostic.col
           stderr.writeLine "  " & where & ": " & diagnostic.kind & ": " &
             diagnostic.message
-      stdout.writeLine "  wrote: " & result.outputRoot
+      stdout.writeLine "  wrote: " & (if outDir.len > 0: outDir else: result.outputRoot)
       if result.readErrors > 0:
         stderr.writeLine "Error: " & $result.readErrors &
           " file(s) did not read; the rest of the corpus was built"

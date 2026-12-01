@@ -1,0 +1,54 @@
+# `doc` serves the Harness corpus (the book, the reference, the index) through
+# the `docs/corpus` seam, next to the chapters that plugins register.
+(import $test/[describe it])
+(import isolated run_spec ^from "../../support")
+(import doc provide withdraw_seam ^from "../../../src/kernel")
+(import open_docs_corpus ^from "../../../src/runtime/docs_corpus")
+(import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")
+(import baseline_profile ^from "../../../src/profiles/baseline")
+
+(let fixture ($path/join this_pkg/root "tests/fixtures/harness_corpus"))
+
+(describe "The Harness documentation corpus"
+  (it "serves the index, a section and an entry by id, and still serves registered chapters" []
+    (isolated this_mod/.path "serves the index, a section and an entry by id, and still serves registered chapters"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (try
+          (withdraw_seam runtime/h "core" "docs/corpus")
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir fixture))
+          ($assert ($str/contains? (doc runtime/h "index") "Fixture corpus for the Harness doc seam"))
+          ($assert ($str/contains? (doc runtime/h "book/overview") "Harness fixture overview"))
+          ($assert ($str/contains? (doc runtime/h "book/turns/the_loop") "Harness fixture section"))
+          ($assert ($str/contains? (doc runtime/h "lib/src/api/media/media_list") "Harness fixture entry"))
+          ($assert ($str/contains? (doc runtime/h "harness/objects") "workspace"))
+          (let missing (try (doc runtime/h "book/turns/no_such_section") catch Error $err/.message))
+          ($assert ($str/contains? missing "unknown documentation book/turns/no_such_section"))
+          ($assert ($str/contains? missing "(doc \"index\")"))
+          (let unknown (try (doc runtime/h "no/such") catch Error $err/.message))
+          ($assert ($str/contains? unknown "valid chapters"))
+          ($assert ($str/contains? unknown "(doc \"book/<chapter>/<section>\")"))
+        ensure
+          (close_runtime runtime))))))
+
+(describe "The Harness documentation corpus build"
+  (it "builds the corpus from the package on the first request and keeps it by package version" []
+    (isolated this_mod/.path "builds the corpus from the package on the first request and keeps it by package version"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (try
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root))
+          (let overview (doc runtime/h "book/overview"))
+          ($assert ($str/contains? overview "Gene Harness runs durable conversations"))
+          (let section (doc runtime/h "book/responses/forms_and_comments_only"))
+          ($assert ($str/contains? section "Forms and comments only"))
+          (let entry (doc runtime/h "lib/src/api/media/media_list"))
+          ($assert ($str/contains? entry "media_list"))
+          (let kept ($fs/list_dir ($path/join runtime/state_root "docs")))
+          ($assert (== ($size kept) 1) $"expected one corpus directory, found ${kept}")
+          ($assert (! ($str/contains? (?? (kept .get 0) "") ".building")))
+        ensure
+          (close_runtime runtime))))))
+
+(fn main [args] : Int
+  (run_spec args))

@@ -1,12 +1,12 @@
 # The documentation generator.
 #
-# Usage: gene run tools/docs/src/main.gene <package root> [--commit <sha>]
+# Usage: gene run tools/docs/src/main.gene <package root> [--commit <sha>] [--out <dir>]
 #
 # It reads build/docs/ from the builder and docs/ from the package, and writes
 # the pages, the index, the manifest, the name table, and the search database.
 
 (import run ^from "./emit")
-(import format_size ^from "./util")
+(import format_size set_corpus_dir ^from "./util")
 
 (fn argument_value [args flag]
   (var out "")
@@ -21,6 +21,8 @@
   (var root ".")
   (if (> ($size args) 0) (set root (args .get 0)))
   (let commit (argument_value args "--commit"))
+  (let out (argument_value args "--out"))
+  (if (!= out "") (set_corpus_dir out))
   (let result (run root commit))
   ($println "documentation: " root)
   ($println "  pages: " result/pages)

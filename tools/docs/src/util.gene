@@ -12,6 +12,20 @@
 
 (type DocsError : Error)
 
+# Where the corpus is read and written: `<root>/build/docs`, or the directory
+# `--out` names. The links inside pages keep the `build/docs` layout, so a
+# corpus reads the same wherever it sits.
+(let corpus_override ($cell ""))
+
+(fn set_corpus_dir [dir]
+  (corpus_override .set dir))
+
+(fn corpus_dir [root]
+  (if (!= corpus_override/.get "")
+    corpus_override/.get
+    else
+    ($path/join root "build/docs")))
+
 (fn fail_pipeline [message]
   (fail (DocsError ^_msg message)))
 

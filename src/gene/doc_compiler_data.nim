@@ -47,8 +47,10 @@ proc compilerHeadsText*(): string =
     items.add quoted(name)
   "[" & items.join(" ") & "]\n"
 
-proc writeCompilerDocData*(root: string) =
-  let docsDir = root / "build" / "docs"
+proc writeCompilerDocData*(root: string, outDir = "") =
+  ## The heads and macros files go beside the corpus: `<root>/build/docs`, or
+  ## `outDir` when the corpus is written elsewhere.
+  let docsDir = if outDir.len > 0: outDir else: root / "build" / "docs"
   createDir(docsDir)
   writeFile(docsDir / "heads.gene", compilerHeadsText())
   writeFile(docsDir / "macros.gene", compilerMacrosText())

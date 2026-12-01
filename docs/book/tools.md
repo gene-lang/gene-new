@@ -15,7 +15,7 @@ support, and logging.
 | `gene build`, `gene install` | build and install package targets ([Native code, builds, and deployment](native.md)) |
 | `gene build --target web` | compiles a web-profile module to JavaScript ([Gene on the web](web.md)) |
 | `gene doc file.gene` | prints a module's doc, imports, and declarations |
-| `gene doc build [dir]` | builds the documentation corpus under `build/docs/` |
+| `gene doc build [dir] [--out dir]` | builds the documentation corpus under `build/docs/`, or under `dir` |
 | `gene doc index` | prints the corpus index (`llms.txt`) |
 | `gene doc show <id or name>` | prints one page; `$str/join` and `lib/gene/str/join` both work |
 | `gene doc ls [id]` | lists a page's children with their sizes |
@@ -99,7 +99,9 @@ or a protocol's requirements, without constructing a value. Each entry's
 package that holds the working directory; with `dir` it documents the package
 that holds `dir`, and a directory inside a package narrows the read to that
 subtree. The corpus goes to `<package>/build/docs/`, so
-`gene doc build src/genex/tzdb` leaves the checkout's own corpus alone. A
+`gene doc build src/genex/tzdb` leaves the checkout's own corpus alone.
+`--out <dir>` writes the corpus to `<dir>` instead, for a package that cannot be
+written to, such as a captured copy; the package's `build/` is not touched. A
 package's authored inputs are `docs/index.gene` (which chapters and namespaces
 the corpus lists) and the Markdown chapters under `docs/book/`, starting with
 `docs/book/overview.md`. The builder reads source without compiling it; the

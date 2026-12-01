@@ -54,7 +54,7 @@ gene-harness --workspace OWNER channels route work --file route.gene
  ^require_mention true}
 ```
 
-`library` is the native WebSocket adapter from [genex/websocket](../../../../src/genex/websocket/README.md). Add `^transport "slack"` to the account file only when several transport plugins are installed.
+`library` is the native WebSocket adapter from the `genex/websocket` package. Add `^transport "slack"` to the account file only when several transport plugins are installed.
 
 Pairing verifies the bot, operator and app tokens name one app in one team, the bot belongs to the channel, and Socket Mode answers with that app's hello. Route setup verifies the bot is a member of a non-DM channel. The workspace directory must already exist.
 

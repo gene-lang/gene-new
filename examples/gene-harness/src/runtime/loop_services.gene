@@ -13,12 +13,15 @@
 (import provide withdraw_seam ^from "../kernel")
 (import quiesce_services ^from "./activation_services")
 (import close_housekeeping open_housekeeping ^from "./housekeeping")
+(import open_docs_corpus ^from "./docs_corpus")
 
 (fn close_bindings [ctx] ^^private
   (if (== ctx/bindings_closed true) (return nil))
   (set ctx/bindings_closed true)
   (let errors [])
-  (for name in ["channels/host" "admission/host"]
+  (let corpus ctx/docs_corpus)
+  (if ($present? corpus) (try (corpus/close) catch Error (errors .push $err/.message)))
+  (for name in ["channels/host" "admission/host" "docs/corpus"]
     (try (withdraw_seam ctx/runtime/h "core" name) catch Error (errors .push $err/.message)))
   (if_not errors/.empty? (fail (HostServiceError ^_msg $"Loop binding cleanup failed: ${errors}")))
   nil)
@@ -67,6 +70,9 @@
     ^open (fn [ctx]
       (try
         (provide ctx/runtime/h "core" "admission/host" (admission_host_binding ctx/runtime))
+        (let corpus (open_docs_corpus ctx/runtime/state_root))
+        (set ctx/docs_corpus corpus)
+        (provide ctx/runtime/h "core" "docs/corpus" corpus)
         (if ($present? ctx/runtime/services/values/channels)
           (provide ctx/runtime/h "core" "channels/host"
             (channel_host_binding ctx/runtime ^options ctx/channel_options)))
@@ -80,7 +86,7 @@
 
 (fn open_loop_services [runtime, ^channel_options channel_options = nil, ^observe observe = nil]
   (let ctx {^runtime runtime ^services nil ^channel_options channel_options
-    ^controller_closed false ^bindings_closed false})
+    ^controller_closed false ^bindings_closed false ^docs_corpus nil})
   (let owner (new_host_services ctx (loop_service_specs) ^values runtime/services/values
     ^observe (fn [phase name]
       (if (&& ($present? observe) (!= name "runtime")) (observe phase name)))))

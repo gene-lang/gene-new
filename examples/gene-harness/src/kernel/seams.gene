@@ -81,6 +81,11 @@
     (out .push ($to_str candidate/name)))
   out)
 
+(fn ^^private corpus_page? [name : Str] : Bool
+  # `index`, `book/…` and `lib/…` are pages of the Harness corpus, not
+  # chapters that plugins register.
+  (|| (== name "index") ($str/starts_with? name "book/") ($str/starts_with? name "lib/")))
+
 (fn doc [h : Harness, name : Str, ^snapshot snapshot = nil] : Str
   (let chapters
     (if ($absent? snapshot)
@@ -92,6 +97,12 @@
       (if ($present? chapter/text) (return chapter/text))
       (return ($fs/read_text chapter/path)))
     (names .push chapter/name))
+  (if (corpus_page? name)
+    (do
+      (if (! (seam_bound h "docs/corpus"))
+        (fail (HarnessError ^code "docs_unavailable" ^_msg "The documentation corpus is not available in this host.")))
+      (let corpus (resolve h "docs/corpus"))
+      (return (corpus/page name))))
   (let listed ($str/join names ", "))
   (fail
-    (HarnessError ^_msg $"unknown documentation ${name}; valid chapters: ${listed}. Use (discover \"topic\" ^kind \"docs\") to find the relevant chapter.")))
+    (HarnessError ^_msg $"unknown documentation ${name}; valid chapters: ${listed}. Pages of the Harness book and reference are (doc \"index\"), (doc \"book/<chapter>/<section>\") and (doc \"lib/<module>/<name>\"). Use (discover \"topic\" ^kind \"docs\") to find the relevant chapter.")))

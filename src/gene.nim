@@ -99,7 +99,7 @@ proc usage() =
   echo "  gene test --package [selector] build and run package test targets"
   echo "  gene clean               remove project build views and sandboxes"
   echo "  gene doc <file.gene>     print a module's doc, imports, and declarations (never runs it)"
-  echo "  gene doc build [dir]     write the documentation corpus to build/docs"
+  echo "  gene doc build [dir] [--out dir]  write the documentation corpus to build/docs (or dir)"
   echo "  gene doc skill           regenerate tools/gene-lang-skill/SKILL.md from book/overview"
   echo "  gene doc index|ls|show|search [--corpus dir]"
   echo "                              read the generated corpus"
@@ -1268,8 +1268,17 @@ proc findDocGenerator(root: string): string =
 
 proc cmdDocBuild(args: openArray[string]) =
   var dir = ""
-  for arg in args:
-    if arg.startsWith("-"):
+  var outDir = ""
+  var i = 0
+  while i < args.len:
+    let arg = args[i]
+    if arg == "--out":
+      inc i
+      if i >= args.len:
+        stderr.writeLine "Error: --out expects a directory"
+        quit(1)
+      outDir = absolutePath(args[i])
+    elif arg.startsWith("-"):
       stderr.writeLine "Error: unknown option: " & arg
       quit(1)
     elif dir.len == 0:
@@ -1277,6 +1286,7 @@ proc cmdDocBuild(args: openArray[string]) =
     else:
       stderr.writeLine "Error: unexpected argument: " & arg
       quit(1)
+    inc i
   # `dir` names the package to document: its corpus belongs in that package's
   # `build/docs/`, and the generator must read that package, not the checkout
   # it happens to sit in. A directory below the package root also narrows the
@@ -1287,13 +1297,16 @@ proc cmdDocBuild(args: openArray[string]) =
     else: ""
   # The builder never links the compiler, so the command that does hands the
   # generator the compiler's heads and namespace macros as files.
-  writeCompilerDocData(root)
+  writeCompilerDocData(root, outDir)
   let tool = docToolExecutable("gene-doc")
   var toolArgs = @["build"]
   if builderDir.len > 0:
     toolArgs.add builderDir
   toolArgs.add("--package-root")
   toolArgs.add(root)
+  if outDir.len > 0:
+    toolArgs.add("--out")
+    toolArgs.add(outDir)
   let process = startProcess(tool, workingDir = getCurrentDir(),
                              args = toolArgs, options = {poParentStreams})
   let builderCode = process.waitForExit()
@@ -1305,6 +1318,9 @@ proc cmdDocBuild(args: openArray[string]) =
     quit(1)
   let commit = docCommit(root)
   var runArgs = @[root]
+  if outDir.len > 0:
+    runArgs.add "--out"
+    runArgs.add outDir
   if commit.len > 0:
     runArgs.add "--commit"
     runArgs.add commit

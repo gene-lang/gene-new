@@ -2438,7 +2438,7 @@ suite "cli — gene doc":
       "^reference [{^title \"Fixture\" ^namespaces [\"main\"]}] ^packages []}\n")
     writeFile(root / "docs/book/overview.md",
       "# Overview\n\nThe test book.\n\n## Start\n\nA page.\n")
-    let ran = runGene(["doc", "build"], workingDir = root)
+    var ran = runGene(["doc", "build"], workingDir = root)
     check ran.exitCode == 0
     check "modules: 1" in ran.output
     check "entries: 1" in ran.output
@@ -2457,6 +2457,24 @@ suite "cli — gene doc":
     check fileExists(docsDir / "gene-docs.sqlite")
     check fileExists(docsDir / "md" / "lib" / "main" / "twice.md")
     check fileExists(docsDir / "md" / "book" / "overview.md")
+
+    # `--out` writes the corpus elsewhere and leaves the package's build
+    # directory alone, for a package that cannot be written to.
+    let outDir = cliDir / "doc_build_out"
+    if dirExists(outDir): removeDir(outDir)
+    removeDir(root / "build")
+    let relocated = runGene(["doc", "build", "--out", outDir], workingDir = root)
+    check relocated.exitCode == 0
+    check not dirExists(root / "build")
+    check fileExists(outDir / "llms.txt")
+    check fileExists(outDir / "md" / "lib" / "main" / "twice.md")
+    check fileExists(outDir / "heads.gene")
+    let fromOut = runGene(["doc", "show", "main/twice", "--corpus", outDir],
+                          workingDir = root)
+    check fromOut.exitCode == 0
+    check "Double `x`." in fromOut.output
+    ran = runGene(["doc", "build"], workingDir = root)
+    check ran.exitCode == 0
 
     let show = runGene(["doc", "show", "main/twice", "--corpus", root],
                        workingDir = root)

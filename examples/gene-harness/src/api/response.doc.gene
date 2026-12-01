@@ -27,7 +27,7 @@
 (fn doc [name : Str] : Str
   ^errors [HarnessError]
   @for "src/api/response/doc"
-  @doc "Returns the text of one documentation chapter by its name, such as `harness/objects`, from the chapters that the plugins of the current composition contribute. An unknown name raises `HarnessError` that lists the valid chapter names. Find chapter names with `discover ^kind \"docs\"`."
+  @doc "Returns the text of one documentation page: a chapter that a plugin of the current composition registers (`harness/objects`), or a page of the Harness book and reference from its corpus (`index`, `book/<chapter>/<section>`, `lib/<module>/<name>`). An unknown name raises `HarnessError`: for a registered chapter it lists the valid chapter names, and for a corpus page it says the page does not exist. The corpus is built on first use and raises `HarnessError` (`docs_unavailable`) if it cannot be built. Find chapter names with `discover ^kind \"docs\"`."
   nil)
 
 (fn discover [query : Str = "" ^kind kind : Str = "" ^owner owner : Str = "" ^limit limit : Int = 12 ^offset offset : Int = 0] : Any

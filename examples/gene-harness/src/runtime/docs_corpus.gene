@@ -1,0 +1,118 @@
+# The Harness's own documentation corpus, served to `doc`: the book, the API
+# reference, and the index, as pages addressed by id (`book/turns/…`,
+# `lib/src/api/…`, `index`).
+#
+# The corpus is built from the Harness package by `gene doc build --out`, into
+# the workspace's state directory, because a captured package is read-only. One
+# build per package version: the directory name is a key over the package root
+# and the sizes of the files the corpus is made from, so an edited book or
+# source builds a new corpus beside the old one. The build runs once, in the
+# background, when a host asks for it (`prepare`), or on the first page request.
+(mod docs_corpus)
+(import HarnessError ^from "../errors")
+(import log_event ^from "../kernel/log")
+
+(fn corpus_key [package_root : Str] : Str
+  (let parts [package_root])
+  (for part in ["docs" "src"]
+    (let top ($path/join package_root part))
+    (if ($fs/exists? top)
+      (for entry in ($fs/walk top)
+        (if (== entry/kind "file")
+          (parts .push $"${part}/${entry/relative_path}:${entry/size}")))))
+  (let ordered ($order/sort parts))
+  ($str/slice_bytes ($crypto/sha256 ($str/join ordered "\n")) 0 16))
+
+(fn corpus_ready? [dir : Str] : Bool
+  ($fs/exists? ($path/join dir "llms.txt")))
+
+(fn remove_tree [path : Str]
+  (if ($fs/exists? path)
+    (do
+      (let dirs [])
+      (for entry in ($fs/walk path)
+        (if (== entry/kind "file")
+          ($fs/remove ($path/join path entry/relative_path))
+          else
+          (dirs .push entry)))
+      (for entry in ($order/sort_by dirs (fn [entry] (- ($str/byte_size entry/relative_path))))
+        ($fs/remove_dir ($path/join path entry/relative_path)))
+      ($fs/remove_dir path))))
+
+(fn build_corpus [package_root : Str, target : Str]
+  # Build beside the target and rename, so a reader never sees a half-written
+  # corpus and two hosts building the same version do not collide.
+  (let staging $"${target}.building-${($crypto/random_hex 6)}")
+  ($fs/make_dir ($path/parent target))
+  (let program (?? ($os/env? "GENE_BINARY") ($os/executable_path)))
+  (let result (await ($os/exec_async program "doc" "build" package_root "--out" staging
+    ^timeout_ms 600000 ^max_bytes 1048576)))
+  (if (!= result/status 0)
+    (do
+      (remove_tree staging)
+      (fail (HarnessError ^code "docs_unavailable"
+        ^_msg $"The documentation corpus did not build (gene doc build exited ${result/status}): ${($str/trim (?? result/stderr result/stdout))}"))))
+  (if (corpus_ready? target)
+    (remove_tree staging)
+    else
+    ($fs/rename staging target))
+  target)
+
+(fn ensure_corpus [state]
+  (let known state/dir/.get)
+  (if ($present? known) (return known))
+  (let package_root state/package_root)
+  (let target ($path/join state/state_root "docs" (corpus_key package_root)))
+  (if (corpus_ready? target)
+    (do
+      (state/dir .set target)
+      (return target)))
+  (let running state/task/.get)
+  (let task
+    (if ($present? running)
+      running
+      else
+      (do
+        (let started (spawn ^lane root (build_corpus package_root target)))
+        (state/task .set started)
+        started)))
+  (try
+    (await task)
+  ensure
+    (state/task .set nil))
+  (state/dir .set target)
+  target)
+
+(fn page_path [dir : Str, id : Str] : Str
+  (if (== id "index")
+    ($path/join dir "llms.txt")
+    else
+    ($path/join dir "md" $"${id}.md")))
+
+(fn corpus_page [state, id : Str] : Str
+  (let dir (ensure_corpus state))
+  (let path (page_path dir id))
+  (if (! ($fs/exists? path))
+    (fail (HarnessError ^code "unknown_documentation"
+      ^_msg $"unknown documentation ${id}. Use (doc \"index\") to list the book chapters and the reference, then (doc \"book/<chapter>/<section>\") or (doc \"lib/<module>/<name>\").")))
+  ($fs/read_text path))
+
+(fn open_docs_corpus [state_root : Str, ^package_root package_root = nil, ^dir dir = nil]
+  # `^dir` names an existing corpus to serve as it is; tests use it so that
+  # they do not run a build.
+  (let state {^state_root state_root ^package_root (?? package_root this_pkg/root)
+              ^dir ($cell dir) ^task ($cell nil)})
+  {^page (fn [id : Str] (corpus_page state id))
+   ^prepare (fn []
+     # Start the build without waiting for it; the first `page` joins it.
+     (if (&& ($absent? state/dir/.get) ($absent? state/task/.get))
+       (spawn ^lane root
+         (try (ensure_corpus state)
+         catch Error
+           (log_event "docs/corpus_failed" $"Documentation corpus: ${$err/.message}"
+             ^target {^state_root state_root} ^data {^error $err/.message}))))
+     nil)
+   ^close (fn []
+     (let task state/task/.get)
+     (if ($present? task) task/.cancel (try task/.join catch Error nil))
+     nil)})

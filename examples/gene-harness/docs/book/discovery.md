@@ -65,7 +65,9 @@ unknown documentation nothere; valid chapters: gene/overview, harness/objects, .
 Use (discover "topic" ^kind "docs") to find the relevant chapter.
 ```
 
-A docs row holds its body as `text` or reads a file from `path` when the chapter is loaded. `(doc "gene/overview")` is the language overview; Gene's own book loads with `($docs/show "<chapter id>")` or `gene doc show`, and `$docs/index` lists it.
+A docs row holds its body as `text` or reads a file from `path` when the chapter is loaded.
+
+`doc` also serves the pages of this book and its API reference, which are not registered chapters: `(doc "index")` is the index, `(doc "book/<chapter>/<section>")` is one section, and `(doc "lib/<module>/<name>")` is one reference entry, for example `(doc "lib/src/api/media/media_list")`. The Harness builds these pages from its own package into `.gene-harness/docs/<key>/` the first time they are needed (the web host starts the build at startup), keeps one corpus per package version, and reads from it afterwards. A page that does not exist raises `unknown documentation <id>`. `(doc "gene/overview")` is the language overview; Gene's own book loads with `($docs/show "<chapter id>")` or `gene doc show`, and `$docs/index` lists it.
 
 ## Publish a chapter
 

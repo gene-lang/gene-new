@@ -36,6 +36,8 @@
           ($assert ($str/contains? modeled "answer directly from this line"))
           ($assert ($str/contains? initial "(discover \"topic\")"))
           ($assert ($str/contains? initial "All query words must match"))
+          ($assert ($str/contains? initial "(doc \"book/overview\")"))
+          ($assert ($str/contains? initial "($docs/index)"))
           ($assert (! ($str/contains? initial "The rules that catch most errors")))
           ($assert ($str/contains? initial "harness/ui/quickstart"))
           (let overview (doc runtime/h "gene/overview"))

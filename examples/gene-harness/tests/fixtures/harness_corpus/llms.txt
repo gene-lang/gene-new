@@ -1,0 +1,7 @@
+# gene/harness documentation
+
+> Fixture corpus for the Harness doc seam.
+
+## Book
+
+- [Overview](md/book/overview.md) — The fixture overview.

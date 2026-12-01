@@ -40,6 +40,7 @@
 (import styles ^from "./style")
 (import manager_client plugin_page ^from "./plugin_page")
 (import mark_ready print_browser_link ^from "./startup")
+(import resolve ^from "../kernel")
 (import WorkspaceImageError ^from "../ui/images")
 (import search_sessions ^from "../runtime/launcher_search")
 (import UiError ^from "../ui/state")
@@ -498,6 +499,13 @@
       else $"Harness is ready at ${origin}. Ask anything; use /help for commands.")
     ^target {^workspace root}
     ^data {^origin origin ^offline offline})
+  # Build the documentation corpus in the background so that `(doc "book/…")`
+  # does not wait for it later.
+  (try
+    (let corpus (resolve host/runtime/h "docs/corpus"))
+    (corpus/prepare)
+  catch Error
+    (log_event "docs/corpus_failed" $"Documentation corpus: ${$err/.message}" ^target {^workspace root}))
   (print_browser_link ^supervised supervised root)
   ($io/flush_stdout)
   (serve server ^handler safe_handle ^max_connections 64 ^max_in_flight 16

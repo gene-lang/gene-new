@@ -6,7 +6,7 @@
 (import $fs/[exists? make_dir remove_dir remove read_text write_text walk])
 (import $order/[sort sort_by])
 (import $db/sqlite/[Db open])
-(import fail_pipeline in? format_size short_summary first_sentence word_cut str_or_empty ^from "./util")
+(import fail_pipeline corpus_dir in? format_size short_summary first_sentence word_cut str_or_empty ^from "./util")
 (import exemptions ^from "./exemptions")
 (import load_index load_coverage load_modules load_heads load_macros load_content load_package load_packages read_one ^from "./data")
 (import read_book ^from "./book")
@@ -58,10 +58,10 @@
   ($fs/write_text path text))
 
 (fn md_path [root id]
-  ($path/join root $"build/docs/md/${id}.md"))
+  ($path/join (corpus_dir root) $"md/${id}.md"))
 
 (fn write_pages [root pages]
-  (let md_dir ($path/join root "build/docs/md"))
+  (let md_dir ($path/join (corpus_dir root) "md"))
   (if ($fs/exists? md_dir) (remove_tree md_dir))
   ($fs/make_dir md_dir)
   (for page in pages
@@ -153,25 +153,31 @@
 (fn dependency_row [root key dep]
   # One row per dependency: its name and version from the manifest row, its
   # description from its own `package.gene`, and a link to its corpus index
-  # from this package's index (`<root>/build/docs/llms.txt`).
+  # from this package's index (`<root>/build/docs/llms.txt`). A dependency whose
+  # directory is not beside this package (a captured copy of the package) has
+  # only its name and version.
   (let body ($body dep))
   (let name (body .get 0))
   (let version (if (> ($size body) 1) (body .get 1) else ""))
   (var description "")
   (var corpus "")
+  (var located false)
   (if ($present? dep/path)
     (do
       (let dir ($path/normalize ($path/join root dep/path)))
       (let manifest ($path/join dir "package.gene"))
       (if ($fs/exists? manifest)
         (do
+          (set located true)
           (let info (read_one manifest))
           (if ($present? info/description) (set description info/description))))
       (if ($fs/exists? ($path/join dir "docs/index.gene"))
         (set corpus ($str/join ["../../" dep/path "/build/docs/llms.txt"] "")))))
   (let lead ($str/join ["- `" name "` " version] ""))
   (let about (if (!= description "") ($str/join [" — " description] "") else ""))
-  (if (!= corpus "")
+  (if (! located)
+    ($str/join [lead "."] "")
+    elif (!= corpus "")
     ($str/join [lead about "; [corpus](" corpus ")."] "")
     else
     ($str/join [lead about "; no corpus (no `docs/index.gene`)."] "")))
@@ -560,17 +566,17 @@
     (lines .push ($str/join ["  {^spelling " (qq head) " ^introduced_in "
       (qq (if ($present? section) section else "")) "}"] "")))
   (lines .push " ]}")
-  (write_file ($path/join root "build/docs/names.gene")
+  (write_file ($path/join (corpus_dir root) "names.gene")
     ($str/join [($str/join lines "\n") ""] "\n")))
 
 (fn write_manifest [root text]
-  (write_file ($path/join root "build/docs/manifest.gene") ($str/join [text ""] "\n")))
+  (write_file ($path/join (corpus_dir root) "manifest.gene") ($str/join [text ""] "\n")))
 
 (fn write_index [root text]
-  (write_file ($path/join root "build/docs/llms.txt") text))
+  (write_file ($path/join (corpus_dir root) "llms.txt") text))
 
 (fn write_sqlite [root pages rows]
-  (let db_path ($path/join root "build/docs/gene-docs.sqlite"))
+  (let db_path ($path/join (corpus_dir root) "gene-docs.sqlite"))
   (if ($fs/exists? db_path) ($fs/remove db_path))
   (let db (open db_path))
   (try
@@ -1071,8 +1077,8 @@
   (write_index root (llms_text root pkg index modules pages packages runtime))
   (write_names root rows head_intro (if ($present? heads) heads else []))
   (if runtime
-    (write_file ($path/join root "build/docs/skill.md") (skill_text chapters runtime)))
-  (let index_size ($str/byte_size ($fs/read_text ($path/join root "build/docs/llms.txt"))))
+    (write_file ($path/join (corpus_dir root) "skill.md") (skill_text chapters runtime)))
+  (let index_size ($str/byte_size ($fs/read_text ($path/join (corpus_dir root) "llms.txt"))))
   (let dated (dated_language chapters))
   (let summary (summary_report pages rows))
   (let manifest (manifest_text root commit coverage index pages rows
