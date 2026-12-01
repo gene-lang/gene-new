@@ -104,8 +104,8 @@
         ensure
           (close_host_log log))
         ($assert (<= ((Path "size") ($fs/info log/path)) 64))
-        ($assert (<= ((Path "size") ($fs/info $"${log/path}.1")) 64))
-        (let previous ($fs/read_text $"${log/path}.1"))
+        ($assert (<= ((Path "size") ($fs/info log/previous)) 64))
+        (let previous ($fs/read_text log/previous))
         (let current ($fs/read_text log/path))
         ($assert
           ($str/ends_with?

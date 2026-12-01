@@ -32,8 +32,8 @@ $HOME/.gene-harness-root/       the manager root
         web_port                the last port the host bound
         connection              the live host descriptor
         link                    the authenticated browser URL
-        bootstrap.log           early launcher output; truncated each launch
-        host.log, host.log.1    launcher and host diagnostics (1 MiB segments)
+        bootstrap.log.gene      early launcher output; truncated each launch
+        host.log.gene, host.log.1.gene  launcher and host diagnostics (1 MiB segments)
   archive/
     old-demo/                   an archived workspace, restorable by name
 ```
@@ -111,7 +111,7 @@ No function deletes a workspace, opens a link, or returns a link, token or cooki
 
 ## How workspaces are launched
 
-Start spawns a detached launcher (`gene run … web --workspace DIR --managed`) in a new session, with stdout and stderr redirected to `bootstrap.log`, so it survives the manager's exit. The launcher supervises the host exactly like a hand-started `web`: requested restarts work, and a failing normal startup falls back to the recovery interface. On its next start the manager rediscovers running hosts through their `connection` files; it never starts stopped ones.
+Start spawns a detached launcher (`gene run … web --workspace DIR --managed`) in a new session, with stdout and stderr redirected to `bootstrap.log.gene`, so it survives the manager's exit. The launcher supervises the host exactly like a hand-started `web`: requested restarts work, and a failing normal startup falls back to the recovery interface. On its next start the manager rediscovers running hosts through their `connection` files; it never starts stopped ones.
 
 The child inherits the manager's environment with these changes:
 
@@ -123,7 +123,7 @@ The child inherits the manager's environment with these changes:
 
 Provider and model variables, API keys, `PATH`, `HOME`, `GENE_BINARY`, `GENE_HARNESS_CLAUDE_COMMAND` and `GENE_HARNESS_AUTH_HOME` pass through and are never copied into workspace files. They come from the shell that ran `gene-harness manager`, so restart the manager from a shell with new values and restart the workspace through it ([Providers](providers.md) has the selection order). Saved workspace settings are read again on every fresh launch.
 
-Diagnostics: once started, the launcher writes JSONL records to `host.log`, rotating before a record would cross 1 MiB and keeping one previous segment (`host.log.1`). Inspect and startup errors show redacted tails of `startup_failure`, `bootstrap.log`, `host.log.1` and `host.log`, with log records rendered as typed console lines.
+Diagnostics: once started, the launcher writes records as one line of Gene data each (`(serde_v1 {...})`) to `host.log.gene`, rotating before a record would cross 1 MiB and keeping one previous segment (`host.log.1.gene`). Inspect and startup errors show redacted tails of `startup_failure`, `bootstrap.log.gene`, `host.log.1.gene` and `host.log.gene`, with log records rendered as typed console lines.
 
 ## Unresponsive workspaces and recovery
 

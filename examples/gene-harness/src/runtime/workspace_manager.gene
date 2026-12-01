@@ -103,7 +103,7 @@
 
 (fn manager_diagnostics [root : Str]
   (let parts [])
-  (for name in ["startup_failure" "bootstrap.log" "host.log.1" "host.log"]
+  (for name in ["startup_failure" "bootstrap.log.gene" "host.log.1.gene" "host.log.gene"]
     (let path $"${root}/.gene-harness/${name}")
     (if ($fs/exists? path)
       (let text
@@ -365,7 +365,7 @@
         ^GENE_HARNESS_SUPERVISED nil
         ^GENE_HARNESS_STDOUT_TTY nil})
     (set launched_pid
-      ($os/spawn_detached ^dir entry/dir ^env environment ^output $"${entry/dir}/.gene-harness/bootstrap.log"
+      ($os/spawn_detached ^dir entry/dir ^env environment ^output $"${entry/dir}/.gene-harness/bootstrap.log.gene"
         (?? ($os/env? "GENE_BINARY") ($os/executable_path))
         "run"
         "--log-config"

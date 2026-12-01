@@ -1,20 +1,21 @@
-# M3: supervised hosts relay JSONL, the launcher owns host.log, and a restart
+# M3: supervised hosts relay Gene data lines, the launcher owns host.log.gene, and a restart
 # starts a new child while the log remains record-oriented.
 (import $test/[describe it])
 (import isolated run_spec ^from "../../support")
 (import launch_host ready_host stop_host ^from "../../web_support")
 (import api connect ^from "../../../src/cli/client")
+(import parse_record ^from "../../../src/public/log_record")
 
 (fn log_lines [root : Str] : Any
-  (let path ($path/join root ".gene-harness/host.log"))
+  (let path ($path/join root ".gene-harness/host.log.gene"))
   (if ($fs/exists? path) ($str/split ($str/trim ($fs/read_text path)) "\n") else []))
 
 (fn records [root : Str] : Any
   (let out [])
   (for line in (log_lines root)
     (if (== line "") (continue))
-    (let parsed (try ($json/parse line) catch Error nil))
-    ($assert ($present? parsed) $"host.log has a non-record line: ${line}")
+    (let parsed (try (parse_record line) catch Error nil))
+    ($assert ($present? parsed) $"host.log.gene has a non-record line: ${line}")
     (out .push parsed))
   out)
 
@@ -26,12 +27,12 @@
   (loop
     (for row in (records root)
       (if (== row/type type) (return row)))
-    ($assert (< ($os/monotonic_ms) due) $"host.log never recorded ${type}")
+    ($assert (< ($os/monotonic_ms) due) $"host.log.gene never recorded ${type}")
     ($sleep 20)))
 
 (describe "Supervised host log"
-  (it "writes JSONL records across restart and stays record-safe" []
-    (isolated ^timeout_ms 120000 this_mod/.path "writes JSONL records across restart and stays record-safe"
+  (it "writes Gene records across restart and stays record-safe" []
+    (isolated ^timeout_ms 120000 this_mod/.path "writes Gene records across restart and stays record-safe"
       (fn [workspace]
         (let host (launch_host ^supervised true ^managed true workspace))
         (try
@@ -39,12 +40,12 @@
           (let first_ready (wait_type workspace "host/ready"))
           (wait_type workspace "supervisor/child_started")
           (let rows (records workspace))
-          ($assert (> rows/.size 0) "host.log stayed empty")
+          ($assert (> rows/.size 0) "host.log.gene stayed empty")
           (for row in rows
             (if_not ($str/starts_with? ($to_str row/type) "supervisor/")
               ($assert (== row/run first_ready/run) $"child run changed before restart: {$to_str row}")))
-          ($assert (! ($str/contains? ($str/trim ($fs/read_text ($path/join workspace ".gene-harness/host.log"))) "#token="))
-            "host.log leaked an owner token")
+          ($assert (! ($str/contains? ($str/trim ($fs/read_text ($path/join workspace ".gene-harness/host.log.gene"))) "#token="))
+            "host.log.gene leaked an owner token")
           (api (connect workspace) "POST" "/control" {^action "restart" ^^confirm})
           (let second (ready_host ^previous first/epoch host))
           ($assert (!= second/epoch first/epoch) "restart did not start a new child")

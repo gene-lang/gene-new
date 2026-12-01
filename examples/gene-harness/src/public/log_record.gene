@@ -7,6 +7,7 @@
 # same schema and applies the same bound.
 
 (mod log_record)
+(import $serde/[read_data write_data])
 
 # A serialized relay line, including its newline, is at most this many bytes.
 (const log_line_budget 8192)
@@ -34,11 +35,13 @@
   (if ($present? event) (record .put "event" event))
   record)
 
+# One record is one line of Gene data: `(serde_v1 {^schema "harness.log.v1" ...})`.
+# Newlines inside strings are escaped, so a line never spans two lines of a file.
 (fn serialize_record [record] : Str
-  ($json/stringify record))
+  (write_data record))
 
 (fn serialize_line [record] : Str
-  ($str/join [($json/stringify record) "\n"] ""))
+  ($str/join [(write_data record) "\n"] ""))
 
 (fn fits? [record] : Bool
   (<= ($str/byte_size (serialize_line record)) log_line_budget))
@@ -51,7 +54,7 @@
   (let original_bytes ($str/byte_size (serialize_line record)))
   (let data_bytes
     (if ($present? record/data)
-      ($str/byte_size ($json/stringify record/data))
+      ($str/byte_size (write_data record/data))
       else 0))
   (let target (?? record/target {}))
   (let workspace (?? target/workspace ""))
@@ -75,7 +78,7 @@
   (&& (== ($head value) Str) (log_levels .contains? value)))
 
 (fn parse_record [line : Str] : Any
-  # A line is a record only when it fits, parses as JSON and carries the
+  # A line is a record only when it fits, reads as Gene data and carries the
   # schema's required fields. Raw child output and partial writes return nil.
   (var text line)
   (if ($str/ends_with? text "\n")
@@ -83,7 +86,8 @@
   (if ($str/ends_with? text "\r")
     (set text ($str/slice_bytes text 0 (- ($str/byte_size text) 1))))
   (if (> ($str/byte_size text) log_line_budget) (return nil))
-  (let parsed (try ($json/parse text) catch Error nil))
+  (if_not ($str/starts_with? text "(serde_v1 ") (return nil))
+  (let parsed (try (read_data text) catch Error nil))
   (if ($absent? parsed) (return nil))
   (if (!= ($head parsed) Map) (return nil))
   (if (!= (?? parsed/schema "") "harness.log.v1") (return nil))

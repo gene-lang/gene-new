@@ -10,9 +10,9 @@
 
 {^for "src/public/log_record/make_record" ^doc "Builds a record from `run`, `seq`, `time_ms`, `level`, `type` (`family/name`), `target` (nil becomes `{}`) and `message`, with optional `^data` and `^event` added only when given. It validates nothing; use `parse_record` to check a record read from text."}
 
-{^for "src/public/log_record/serialize_record" ^doc "Returns the compact JSON text of a record, without a trailing newline."}
+{^for "src/public/log_record/serialize_record" ^doc "Returns the Gene data text of a record, `(serde_v1 {...})`, without a trailing newline."}
 
-{^for "src/public/log_record/serialize_line" ^doc "Returns the JSON text of a record followed by a newline, the form written to a relay or `host.log`."}
+{^for "src/public/log_record/serialize_line" ^doc "Returns the Gene data text of a record, `(serde_v1 {...})`, followed by a newline, the form written to a relay or `host.log.gene`."}
 
 {^for "src/public/log_record/fits?" ^doc "Returns true when the serialized line of a record, newline included, is at most `log_line_budget` bytes."}
 
@@ -20,7 +20,7 @@
 
 {^for "src/public/log_record/level?" ^doc "Returns true when `value` is one of `log_levels`."}
 
-{^for "src/public/log_record/parse_record" ^doc "Takes one line of text and returns the record map, or nil when the line is not a record: longer than `log_line_budget`, not a JSON object, a different schema, or missing a field (`run` string, `seq` and `time_ms` integers, a valid `level`, a `type` containing `/`, a `target` map, a `message` string). One trailing newline and carriage return are ignored, so raw child output and half-written lines return nil rather than raising."}
+{^for "src/public/log_record/parse_record" ^doc "Takes one line of text and returns the record map, or nil when the line is not a record: longer than `log_line_budget`, not a `(serde_v1 {...})` Gene data map, a different schema, or missing a field (`run` string, `seq` and `time_ms` integers, a valid `level`, a `type` containing `/`, a `target` map, a `message` string). One trailing newline and carriage return are ignored, so raw child output and half-written lines return nil rather than raising."}
 
 {^for "src/public/log_record/pad2" ^doc "Returns an integer as text padded with a leading zero to two digits."}
 

@@ -348,7 +348,12 @@
           else
             ($println $"Use gene-harness --workspace ${workspace} link to connect a browser."))
         else
-          ($println $"Use gene-harness --workspace ${workspace} link to connect a browser."))
+          # Not a terminal (bootstrap.log.gene): keep the stream Gene data.
+          ($print
+            (serialize_line
+              (make_launcher "launcher/link_hint"
+                $"Use gene-harness --workspace ${workspace} link to connect a browser."
+                {^workspace workspace} nil "info"))))
         ($io/flush_stdout)
         (return nil)
       else

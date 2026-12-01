@@ -258,8 +258,8 @@
      ^initial_lines (as_int req/params/lines 200)})
   (let result
     (read_log source
-      ($path/join root ".gene-harness/host.log")
-      ($path/join root ".gene-harness/host.log.1")
+      ($path/join root ".gene-harness/host.log.gene")
+      ($path/join root ".gene-harness/host.log.1.gene")
       (as_text req/params/cursor "")
       options
       (fn [text : Str] : Str (redact_secrets root text))))

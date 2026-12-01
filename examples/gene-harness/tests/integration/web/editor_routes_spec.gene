@@ -255,7 +255,7 @@
           ($assert (== editor_state "ready") $"editor plugin state: ${editor_state}")
 
           # --- host log tail ----------------------------------------------
-          (let log_path ($path/join root ".gene-harness/host.log"))
+          (let log_path ($path/join root ".gene-harness/host.log.gene"))
           (let web_secret
             (try ($str/trim ($fs/read_text ($path/join root ".gene-harness/web_secret")))
               catch Error ""))

@@ -1,11 +1,11 @@
 (mod host_log)
 (import byte_prefix ^from "../public/text")
 (let IoResource $io/IoResource)
-(type HostLog ^props {^path Str ^limit Int ^size Int ^writer Any})
+(type HostLog ^props {^path Str ^previous Str ^limit Int ^size Int ^writer Any})
 
 (fn open_host_log [root : Str, ^limit limit : Int = 1048576]
-  (let path $"${root}/.gene-harness/host.log")
-  (HostLog ^path path ^limit limit ^size (if ($fs/exists? path) ((Path "size") ($fs/info path)) else 0) ^writer nil))
+  (let path $"${root}/.gene-harness/host.log.gene")
+  (HostLog ^path path ^previous $"${root}/.gene-harness/host.log.1.gene" ^limit limit ^size (if ($fs/exists? path) ((Path "size") ($fs/info path)) else 0) ^writer nil))
 
 (fn close_host_log [log]
   (if ($present? log/writer)
@@ -19,11 +19,11 @@
   # split across segments.
   (if (> (+ log/size ($str/byte_size text)) log/limit)
     (close_host_log log)
-    ($fs/rename log/path $"${log/path}.1")
+    ($fs/rename log/path log/previous)
     (set log/size 0))
   (if (>= log/size log/limit)
     (close_host_log log)
-    ($fs/rename log/path $"${log/path}.1")
+    ($fs/rename log/path log/previous)
     (set log/size 0))
   (if ($absent? log/writer)
     (set log/writer (await ($io/open_write ^mode "append" log/path))))

@@ -2,7 +2,7 @@
 
 This chapter covers the Harness log: the structured record every diagnostic is written as, the types and levels that select what is kept, where the records go, and how to read them with `gene-harness logs`, the Logs route and the workspace object. After it you can find out what a host did, raise the detail for one family, and write records from a plugin.
 
-Every diagnostic is a record in one schema; the console, the in-process ring and the launcher's `host.log` are sinks fed by the same record. Features do not print free text. The exceptions are presenters: the CLI's own result output and the browser-link line the launcher or a direct host prints.
+Every diagnostic is a record in one schema; the console, the in-process ring and the launcher's `host.log.gene` are sinks fed by the same record. Features do not print free text. The exceptions are presenters: the CLI's own result output and the browser-link line the launcher or a direct host prints.
 
 ## Read the log
 
@@ -35,7 +35,7 @@ Time is UTC and decoration only. `(run, seq)` identifies a record.
 
 The command reads the Logs route `GET /api/v9/logs?source=host`, which also accepts `type`, `level`, `since`, `lines`, `cursor` and any target key as a filter (`workspace`, `session`, `round`, `turn`, `call`, `command`, `input`, `plugin`, `view`, `revision`, `trigger`, `delegation`, `channel`, `request`, `client`). The editor's Logs tab uses the same route. A reply has `state` (`ok`, `gap` when records were lost between polls, `absent` when no file exists, `unreadable`), `lines`, `records` and an opaque `cursor`. Pass the cursor back to read only newer records.
 
-> **Watch out:** a host started in the foreground may keep its output only on the terminal, so no `host.log` exists. The route then answers from the host's in-memory ring: the last 2048 records of the current run only. With any filter (`--type`, `--level`, `--session`, `--since`) the route scans up to 1000 records and ignores `--lines`.
+> **Watch out:** a host started in the foreground may keep its output only on the terminal, so no `host.log.gene` exists. The route then answers from the host's in-memory ring: the last 2048 records of the current run only. With any filter (`--type`, `--level`, `--session`, `--since`) the route scans up to 1000 records and ignores `--lines`.
 
 ## From response code and `/run`
 
@@ -122,7 +122,7 @@ The mode, chosen from the command line, selects the console writer:
 | Mode | Writer |
 | --- | --- |
 | `host_direct` | human text to stdout |
-| `host_supervised` | JSONL records to stdout, read by the launcher |
+| `host_supervised` | Gene data records (one `(serde_v1 {...})` line each) to stdout, read by the launcher |
 | `recovery` | human text to stdout |
 | `cli` | human text to stderr |
 | `silent` | no console writer (specs) |
@@ -132,8 +132,8 @@ Before the mode is chosen, records go to the ring and to stderr as text.
 A supervised host (the usual way to run one) is read by the launcher, which frames complete lines, accepts a line as a record only when it parses and fits the budget, and wraps every other line as `supervisor/child_output`. A raw line over the budget is discarded and reported as `supervisor/output_discarded` with its byte count. The launcher is the only writer of the retained file:
 
 ```text
-<workspace>/.gene-harness/host.log      # active segment
-<workspace>/.gene-harness/host.log.1    # the previous segment
+<workspace>/.gene-harness/host.log.gene      # active segment
+<workspace>/.gene-harness/host.log.1.gene    # the previous segment
 ```
 
 It rotates before a record would push the active segment past 1 MiB, keeps one previous segment, and never splits a record across segments. Reading therefore returns at most about 2 MiB of history. A reader's cursor names a segment, an offset and a digest of the prefix it read, so a rotation is told apart from a continuation and a lost range is reported as a `gap`.
