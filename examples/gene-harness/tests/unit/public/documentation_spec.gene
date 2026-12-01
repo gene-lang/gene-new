@@ -1,0 +1,19 @@
+# The registration helpers in src/public/documentation.gene.
+(import $test/[describe it run])
+(import section_text ^from "../../../src/public/documentation")
+
+(let chapter "# Title\n\nintro\n\n## One\n\nfirst\n\n```text\n## not a heading\n```\n\n## Two\n\nsecond\n")
+
+(describe "Documentation sections"
+  (it "returns one section from its heading to the next heading" []
+    ($assert (== (section_text chapter "Two") "## Two\n\nsecond"))
+    ($assert (== (section_text chapter "One") "## One\n\nfirst\n\n```text\n## not a heading\n```")))
+
+  (it "does not treat a heading inside a fence as the end of a section" []
+    ($assert ($str/contains? (section_text chapter "One") "## not a heading")))
+
+  (it "raises for a section the chapter does not have" []
+    ($assert (try (section_text chapter "Three") false catch Error true))))
+
+(fn main [args] : Int
+  (run args))

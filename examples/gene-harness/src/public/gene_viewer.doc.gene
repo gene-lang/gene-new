@@ -1,0 +1,15 @@
+(mod gene_viewer @doc "Access to the `gene-viewer` companion executable on behalf of an editor host.\n\nThe companion is built separately (`nimble tools`) and is looked up next to the Gene executable, then on `PATH`. `run_machine` runs one `gene-viewer --machine <mode>` request and always returns a map: the helper's JSON, or `{^ok false ...}` with `^unavailable true` when the helper is missing, so a caller can fall back to a plain text area instead of failing the request. A plugin imports it as `(import run_machine ^from \"src/public/gene_viewer.gene\")`.")
+
+{^for "src/public/gene_viewer/helper_path" ^doc "Returns the path of the `gene-viewer` binary next to the running Gene executable when it exists there, otherwise the bare name `gene-viewer` for a `PATH` lookup."}
+
+{^for "src/public/gene_viewer/helper_available?" ^doc "Returns true when `gene-viewer` sits next to the Gene executable or `command -v gene-viewer` finds it on `PATH` (checked with a 3 second limit); false otherwise. It raises nothing."}
+
+{^for "src/public/gene_viewer/unavailable" ^doc "Returns the result `run_machine` gives when the helper is missing: `{^ok false ^unavailable true ^message ...}`, the message telling the operator to build it with `nimble tools`."}
+
+{^for "src/public/gene_viewer/as_int" ^doc "Takes `value` and a `fallback` and returns the value when it is an Int, its parsed value when it is a numeric string, and the fallback for nil or anything else. It never raises."}
+
+{^for "src/public/gene_viewer/as_text" ^doc "Takes `value` and an optional `fallback` (default empty string) and returns the value when it is a string, otherwise the fallback. It never raises."}
+
+{^for "src/public/gene_viewer/tagged" ^doc "Puts the caller's `version` into a map `response` and returns it; a response that is not a map is returned unchanged. A failure response from the helper has no version of its own, and the tag is what lets a browser discard a reply to a draft it has already replaced."}
+
+{^for "src/public/gene_viewer/run_machine" ^doc "Takes a machine `mode` (`analyze` or `format`), a `request` map (`text`, `name` default `draft.gene`, `version` default 0, and for `analyze` optional `select_utf16_start` and `select_utf16_end`) and a `temp_dir`, writes the text to a temporary file there and runs the helper with a 10 second limit and 4 MiB of output. It returns the helper's parsed JSON with `version` set, or `{^ok false ^message ...}` (`^unavailable true` when the helper is missing or cannot start, or when its output is empty, a nonzero exit or invalid JSON); it does not raise for helper failures."}

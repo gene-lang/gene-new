@@ -1,0 +1,60 @@
+(mod workspace_manager @doc "Functions of the `workspace_manager` plugin, which exists only in the manager host. They list and control the workspaces under the manager's workspaces directory; a workspace's name is its directory name and its id. A failure raises `ManagerError` with a `^code` such as `not_found`, `already_exists`, `busy` or `invalid_request`. Stopping or restarting a workspace with active work does not proceed from a function: the result is `^status \"confirmation_required\"` and the operator confirms in the Workspaces view.")
+
+(fn workspace_list [] : Any
+  @for "src/api/workspace_manager/workspace_list"
+  @doc "Returns an immutable record of the workspaces under the manager's workspaces directory with their observed status, and the names of archived workspaces."
+  nil)
+
+(fn workspace_inspect [id : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_inspect"
+  @doc "Returns the observed status record of workspace `id`, with bounded startup diagnostics under `diagnostics`. It raises `ManagerError` with code `not_found` when no workspace has that name."
+  nil)
+
+(fn workspace_create [name : Str ^port = nil] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_create"
+  @doc "Creates an empty workspace directory `name` under the workspaces directory, optionally with a saved `^port`, and returns its status record. It does not start it; it raises `ManagerError` with code `already_exists` when the name is taken."
+  nil)
+
+(fn workspace_start [id : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_start"
+  @doc "Starts workspace `id`, or reuses its already running host, and returns its observed status record. It raises `ManagerError` with code `not_found` for an unknown name and `startup_failed` or `startup_timeout` when the host does not come up."
+  nil)
+
+(fn workspace_stop [id : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_stop"
+  @doc "Gracefully stops workspace `id` and returns its status record. When the workspace has active work it stops nothing and returns `{^status \"confirmation_required\" ...}`."
+  nil)
+
+(fn workspace_restart [id : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_restart"
+  @doc "Stops workspace `id` and launches it again with its saved settings, returning its status record, or `{^status \"confirmation_required\" ...}` without doing anything when it has active work."
+  nil)
+
+(fn workspace_set_port [id : Str, port : Int] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_set_port"
+  @doc "Saves the port of workspace `id` (0 chooses one automatically) and returns its status record. A running host keeps its port until it is restarted."
+  nil)
+
+(fn workspace_rename [id : Str, name : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_rename"
+  @doc "Renames the stopped workspace `id` to `name` by renaming its directory, and returns the status record under the new name. It raises `ManagerError` with code `already_exists` when `name` is taken and `busy` while the workspace is running."
+  nil)
+
+(fn workspace_archive [id : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_archive"
+  @doc "Moves the stopped workspace `id` into the archive directory with all its files and returns `{^id ^status \"archived\" ^archived name}`. It raises `ManagerError` with code `busy` while the workspace is running."
+  nil)
+
+(fn workspace_restore [name : Str] : Any
+  ^errors [ManagerError]
+  @for "src/api/workspace_manager/workspace_restore"
+  @doc "Moves the archived workspace `name` back to the workspaces directory and returns its status record. It raises `ManagerError` with code `not_found` when nothing is archived under that name and `already_exists` when a workspace already has it."
+  nil)

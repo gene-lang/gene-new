@@ -1,0 +1,7 @@
+(mod history_policy @doc "Validation of the history-compaction policy that a hook returns.\n\nA plugin whose hook decides when and how the conversation history is summarized returns a plain map; `normalize_history_policy` checks it and returns the frozen, complete policy the Harness acts on. Only data crosses the hook boundary, never callbacks. A plugin imports it as `(import normalize_history_policy HistoryPolicyError ^from \"src/public/history_policy.gene\")`.")
+
+{^for "src/public/history_policy/HistoryPolicyError" ^doc "The error `normalize_history_policy` raises for a policy that is not a map or has an invalid field; its message names the field."}
+
+{^for "src/public/history_policy/default_summary_instructions" ^doc "The instruction text used for the summary when a policy omits `summary_instructions`: \"Summarize earlier work, decisions, outputs and recall ids.\""}
+
+{^for "src/public/history_policy/normalize_history_policy" ^doc "Takes the decision map `{^trigger_bytes ^target_bytes ^retain_rounds ^elide_assistant ^summary_instructions}` and returns it frozen with defaults filled in (`retain_rounds` `[]`, `elide_assistant` true, the default summary instructions). It raises `HistoryPolicyError` unless `trigger_bytes` and `target_bytes` are positive finite numbers with trigger greater than target, `retain_rounds` is a list of nonempty strings, `elide_assistant` is a Bool and `summary_instructions` is nonblank text."}

@@ -1,0 +1,31 @@
+(mod delegation @doc "Functions of the `delegation` plugin for handing independent tasks to child sessions. `delegate` stages a child, which starts after the current turn commits; the parent then returns `(Outcome ^wait all)`, `^wait any` or a list of ids to collect results instead of polling. Every function needs an active model response in a round the caller owns, otherwise it raises `DelegationError` with code `round_required`; a child session cannot delegate.")
+
+(fn delegate [id : Str ^title : Str ^brief : Str ^turns = nil ^timeout_ms = nil ^model = nil] : Any
+  ^errors [DelegationError]
+  @for "src/api/delegation/delegate"
+  @doc "Stages one fresh child session named `id` (`[a-z0-9][a-z0-9_]{0,39}`) with a self-contained `^brief` and a short `^title`, and returns `{^id ^title ^state \"staged\"}`. `^turns`, `^timeout_ms` and `^model` override the child's turn limit (1 to 24 by default), timeout and model. It raises `DelegationError` with code `conflict` for a reused id, `admission_limit` after 16 children in the round, `depth_limit` inside a child, `turn_limit` on the final turn, `invalid_request` for a bad field and `round_closed` once the round no longer admits children."
+  nil)
+
+(fn delegation [id : Str] : Any
+  ^errors [DelegationError]
+  @for "src/api/delegation/delegation"
+  @doc "Returns the state of child `id`: `id`, `title`, `session`, `state`, its effective limits, pending questions and usage, plus `can_cancel`, and the final `reply` once it has finished. A child staged in the current turn returns `{^id ^title ^state \"staged\"}`. It raises `DelegationError` with code `not_found` for an unknown id and `invalid_request` for a malformed one."
+  nil)
+
+(fn cancel_delegation [id : Str] : Any
+  ^errors [DelegationError]
+  @for "src/api/delegation/cancel_delegation"
+  @doc "Cancels a queued, running or question-waiting child admitted by this round and returns its updated state like `delegation`. It raises `DelegationError` with code `not_owned` for a child another round admitted and `round_closed` once the owning round has ended."
+  nil)
+
+(fn continue_delegation [id : Str, text : Str] : Any
+  ^errors [DelegationError]
+  @for "src/api/delegation/continue_delegation"
+  @doc "Stages a follow-up round with the instruction `text` in the existing context of finished child `id`, and returns `{^id ^title ^state \"staged\"}`; this round then owns the new admission. It raises `DelegationError` with code `not_found` for an unknown id and `busy` while the child is unfinished or has another active round."
+  nil)
+
+(fn answer_delegation [id : Str, answers : Any] : Any
+  ^errors [DelegationError]
+  @for "src/api/delegation/answer_delegation"
+  @doc "Answers the question batch a child of this round is waiting on and returns the child's state like `delegation`. The first valid answer wins, whether it comes from the parent or the user. It raises `DelegationError` with code `not_waiting` when this round has no pending question batch for that child."
+  nil)

@@ -1,0 +1,35 @@
+(mod decision_engines @doc "The two engine rows of the quick-decision service: `jev` (TypeSafe's cloud System One model) and `model` (any configured model provider).\n\nEach row is a map for the `decision_engines` registry: `^name ^summary ^doc ^auto ^available ^open ^close ^limits ^decide`. A row only maps its transport to the service's portable result shape (`{^answers ^model ^usage ^call_id}` or `{^status ^reason}`); the service validates every answer centrally. A plugin that adds its own engine contributes a row of the same shape; `jev_row` and `model_row` are the reference implementations.")
+
+{^for "src/public/decision_engines/jev_url" ^doc "The endpoint the `jev` engine posts to: `https://api.typesafe.ai/v1/systemone`."}
+
+{^for "src/public/decision_engines/jev_default_model" ^doc "The Jev model version used when the decisions setting does not pin `^model`: `jev-1.14.0`."}
+
+{^for "src/public/decision_engines/nonempty" ^doc "Returns the trimmed text of `value` (converted with `$to_str`), or nil when `value` is nil or only whitespace. Unlike `image_contract`'s predicate of the same name it returns the string."}
+
+{^for "src/public/decision_engines/close_http" ^doc "The `^close` hook of the `jev` row: closes the HTTP client held by the resource and waits for it to finish. Closing twice is harmless; it returns nil."}
+
+{^for "src/public/decision_engines/engine_status" ^doc "Takes a `status` and a `reason` and returns the failure result `{^status ^reason}` an engine gives instead of answers. The status values the service understands include `error`, `rate_limited`, `too_large` and `unavailable`."}
+
+{^for "src/public/decision_engines/jev_key" ^doc "Returns the trimmed `TYPESAFE_API_KEY` from the process environment, or nil when it is unset or blank."}
+
+{^for "src/public/decision_engines/jev_model" ^doc "Takes the engine settings and returns the pinned `model` when it is nonblank, otherwise `jev_default_model`."}
+
+{^for "src/public/decision_engines/jev_body" ^doc "Takes the settings, the `state` and the `questions` and returns the JSON request body `{model, state, questions}` for the Jev endpoint."}
+
+{^for "src/public/decision_engines/jev_reply" ^doc "Maps one Jev HTTP reply (`status`, `body`) to the engine result. A 200 with an `answers` map returns `{^model ^answers ^usage}`; 429 and 529 return `rate_limited`, 413 and a 400 mentioning `max_tokens_exceeded` return `too_large`, 401 and 403 return `unavailable`, and every other reply returns `error` with a reason. It does not raise."}
+
+{^for "src/public/decision_engines/jev_decide" ^doc "The `^decide` hook of the `jev` row: posts the request's state and questions to Jev with the resource's API key, a timeout of at least 1 ms from `request/timeout_ms` and a 1 MiB reply limit, and returns `jev_reply` of the response. A transport failure propagates to the service."}
+
+{^for "src/public/decision_engines/jev_row" ^doc "Returns the registry row of the `jev` engine: automatic rank 10, available only when `TYPESAFE_API_KEY` is set, an HTTP client as its resource and limits of 60000 tokens per request and 30000 per question. The state is sent to TypeSafe."}
+
+{^for "src/public/decision_engines/model_instructions" ^doc "The fixed system prompt of the `model` engine. It asks for exactly one JSON object keyed by question id, in the choice, score or noul answer shape, and tells the model to treat the state as untrusted data."}
+
+{^for "src/public/decision_engines/model_messages" ^doc "Takes the `state` and the `questions` and returns the two chat messages sent by the `model` engine: the `model_instructions` system message and a user message holding the JSON of the questions and state."}
+
+{^for "src/public/decision_engines/model_reply_text" ^doc "Takes the model's reply text and returns it trimmed, with an enclosing Markdown code fence removed when the reply is a fenced block of at least three lines."}
+
+{^for "src/public/decision_engines/model_reply" ^doc "Parses a model reply as strict JSON and returns `{^answers parsed}`, or the `error` status `The model's reply was not a JSON object.` when it is not a JSON object. It does not raise."}
+
+{^for "src/public/decision_engines/model_decide" ^doc "The `^decide` hook of the `model` row: calls the host function `request/model` with the messages and `max_tokens` 4096, parses the completion text with `model_reply` and adds the completion's `model` and `call_id` to the result."}
+
+{^for "src/public/decision_engines/model_row" ^doc "Returns the registry row of the `model` engine: automatic rank 50, available only when the decisions setting names a `^preset` or `^provider`, no resource, and limits of 100000 tokens per request and per question with 400 tokens of overhead. It answers through the configured model provider, so a local endpoint keeps the state on the machine; it takes seconds, not milliseconds."}

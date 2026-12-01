@@ -1,0 +1,49 @@
+(mod chatgpt_auth @doc "ChatGPT plan sign-in, token refresh and sign-out for the `chatgpt` provider.\n\n`new_chatgpt_login` starts a browser sign-in (authorization code with PKCE and a nonce) that the running host completes through `complete_chatgpt_login`; `chatgpt_access` returns a usable access token for the active or a chosen account and refreshes it when it is close to expiry; `sign_out_chatgpt` revokes and clears an account. Records are stored by `chatgpt_store`. Identity tokens are verified against OpenAI's signing keys with the native `genex/crypto` verifier, and every failure is a `ProviderError` whose `^code` a caller can branch on; no response body, token or authorization code is copied into an error message. The Harness host calls these functions; a plugin normally reads the result through the `chatgpt` provider. A plugin imports the module as `(import chatgpt_access ^from \"src/public/chatgpt_auth.gene\")`.")
+
+{^for "src/public/chatgpt_auth/issuer" ^doc "The OpenAI issuer URL, `https://auth.openai.com`, that an ID token's `iss` claim must match and that is recorded in every account."}
+
+{^for "src/public/chatgpt_auth/resource" ^doc "The resource indicator `https://api.openai.com/v1` sent with authorization, code exchange and refresh requests."}
+
+{^for "src/public/chatgpt_auth/token_url" ^doc "The default OAuth token endpoint, `https://auth.openai.com/api/accounts/oauth/token`, used by `chatgpt_access` to refresh a token."}
+
+{^for "src/public/chatgpt_auth/jwks_url" ^doc "The JSON Web Key Set URL, `https://auth.openai.com/.well-known/jwks.json`, from which identity-token signing keys are read and cached."}
+
+{^for "src/public/chatgpt_auth/key_cache" ^doc "A cell holding the cached signing-key sets by URL, each as `{^keys ^expires_at}` with a five-minute lifetime. It is process-wide state of `chatgpt_signing_keys`; callers do not use it."}
+
+{^for "src/public/chatgpt_auth/key_gate" ^doc "The gate that serializes access to `key_cache`, so concurrent verifications fetch the key set once. It is process-wide state of `chatgpt_signing_keys`."}
+
+{^for "src/public/chatgpt_auth/refresh_dispatchers" ^doc "A cell holding the registered host refresh executors, each `{^token ^dispatch}`. `chatgpt_access` uses the most recently registered one; `register_chatgpt_refresh` and `unregister_chatgpt_refresh` maintain it."}
+
+{^for "src/public/chatgpt_auth/register_chatgpt_refresh" ^doc "Registers `dispatch`, a function `(dispatch callback args)` that starts `callback` as a task owned by the host, so that a rotating refresh survives the cancellation of the round or discovery that asked for it. It returns a cell token to pass to `unregister_chatgpt_refresh` when the host closes."}
+
+{^for "src/public/chatgpt_auth/unregister_chatgpt_refresh" ^doc "Removes the executor that `register_chatgpt_refresh` returned `token` for. Afterwards `chatgpt_access` can no longer refresh from a bounded caller until another host registers."}
+
+{^for "src/public/chatgpt_auth/auth_error" ^doc "Raises `ProviderError` with `message`, an optional `status` and an optional `^code`; it never returns. The module uses it for every sign-in and refresh failure so callers see one error type with a stable code."}
+
+{^for "src/public/chatgpt_auth/auth_http" ^doc "Sends one request to the authentication service and returns `{^status ^data}`, where `data` is the parsed JSON body or nil when the body is not JSON. A non-nil `body` is sent as `application/x-www-form-urlencoded`; the response is limited to 256 KiB and `^timeout_ms` defaults to 15000. It raises `ProviderError` with code `auth_service_unavailable` when the service cannot be reached, and does not raise for HTTP error statuses."}
+
+{^for "src/public/chatgpt_auth/chatgpt_signing_keys" ^doc "Returns the JSON Web Key Set that contains the key named by the token header's `kid`, from a five-minute cache or a fresh fetch (`^fetch`, `^now_ms` replace the transport and clock in tests). When the key service is unavailable, a key that was already cached stays usable for up to an hour after expiry; an unknown `kid` is never served stale. It raises `ProviderError` with code `signing_keys_unavailable` otherwise."}
+
+{^for "src/public/chatgpt_auth/verify_chatgpt_token" ^doc "Verifies the `id_token` in a token response (RS256 signature against `chatgpt_signing_keys`, issuer, audience `client`, expiry, the access token's hash, and the `nonce`, which a refresh response (`^refresh`) need not carry but must match when present) and returns its claims. It raises `CryptoError` for a bad token and `ProviderError` when the signing keys are unavailable."}
+
+{^for "src/public/chatgpt_auth/require_signature_backend" ^doc "Checks that the native RS256 verifier is installed by running it on dummy input, and returns nil. It raises `ProviderError` with code `signature_backend_unavailable` when the `genex/crypto` build is missing, which keeps ChatGPT sign-in and refresh from running unverified while the other providers stay usable."}
+
+{^for "src/public/chatgpt_auth/new_chatgpt_login" ^doc "Starts a sign-in for the `callback` URL (which must be `http://127.0.0.1:<port>/auth/callback` of the running host) and returns the attempt map `{^id ^provider ^url ^status ^state ^nonce ^client_id ...}`. The browser opens `^url`; `^account` re-authorizes a stored account, `^registration` reuses a client id issued by an earlier failed attempt, and `^timeout_ms` (default 300000) bounds the attempt. It raises `ProviderError` for a callback of another form, an unknown account, or a missing signature backend (unless `^verify` is given)."}
+
+{^for "src/public/chatgpt_auth/token_scopes" ^doc "Returns the list of scopes in the token response's space-separated `scope` string, or `fallback` (default empty) when the response has none. It raises `ProviderError` when `scope` is present but not a string."}
+
+{^for "src/public/chatgpt_auth/require_tokens" ^doc "Checks a token response: a map with `token_type` Bearer, a nonempty string `access_token`, an integer `expires_in` between 1 and 86400 and, when present, a string `id_token`; with `^renewable true` also a nonempty `refresh_token`. It returns nil or raises `ProviderError` with code `invalid_token_response`."}
+
+{^for "src/public/chatgpt_auth/expire_login_unlocked" ^doc "Marks a pending or exchanging attempt `timed_out` once its deadline has passed, without taking the attempt's gate; call it only from inside `attempt/mutate`. `expire_login` in `provider_login` is the locking form."}
+
+{^for "src/public/chatgpt_auth/complete_chatgpt_login" ^doc "Handles the browser's callback for `attempt` with the query `params`: it checks the state, exchanges the code, verifies the ID token and stores the account, and returns `{^status ^message}` for the page the browser shows (400 for a state mismatch or any failure, 409 for an ended attempt, 200 for success or a declined sign-in). It does not raise; a failed verification marks the attempt `failed` and leaves an existing account unchanged, and an identity that differs from the selected account is rejected."}
+
+{^for "src/public/chatgpt_auth/id_token_expired?" ^doc "Returns true when the unverified `exp` claim of `token` is within five seconds of `now` (seconds since the epoch) or past. A malformed token returns false; this is an early rejection only and never authorizes anything."}
+
+{^for "src/public/chatgpt_auth/finish_chatgpt_refresh" ^doc "Completes a refresh whose token response is stored as the record's `pending_refresh`: it validates the tokens, verifies the identity and subject, stores the new expiry and returns `{^record ^result}` with `result` `{^access_token ^account ^public}`. On a failure it returns `{^record ^error}` and keeps the rotated refresh token, except for an identity mismatch, which clears the credentials."}
+
+{^for "src/public/chatgpt_auth/chatgpt_access_transaction" ^doc "The body of `chatgpt_access`, run under the account's file lock. It returns `{^access_token ^account ^public}` for a valid stored token, otherwise exchanges the refresh token (only when `^allow_refresh`, default true) and saves the rotated tokens before verifying them. It raises `ProviderError` for no active account (401), lost plan permission, a refresh that is not yet allowed (`refresh_not_available`), a revoked session (the credentials are cleared) or `refresh_executor_required`."}
+
+{^for "src/public/chatgpt_auth/chatgpt_access" ^doc "Returns `{^access_token ^account ^public}` for the active ChatGPT account, or for `^account`, refreshing the token when less than 60 seconds remain. A host that registered a refresh executor runs the refresh as its own task, so cancelling the caller cannot lose a rotated token; without one, a caller that has an execution deadline gets `ProviderError` with code `refresh_executor_required` instead of spending the refresh token. It raises `ProviderError` with a status and code that name the problem (for example 401 `invalid_grant` for a revoked session)."}
+
+{^for "src/public/chatgpt_auth/sign_out_chatgpt" ^doc "Revokes the refresh token of the active or `^account` account at OpenAI (up to three attempts, `^revocation_url` replaces the discovered endpoint) and clears the stored tokens, keeping the record marked signed out. It returns `{^ok ^account ^remote_revoked ^message}`; `remote_revoked` is false when revocation was not confirmed, and local credentials are cleared either way. It raises `ProviderError` for no chosen or an unknown account."}

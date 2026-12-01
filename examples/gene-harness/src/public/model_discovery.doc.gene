@@ -1,0 +1,17 @@
+(mod model_discovery @doc "Normalizers from vendor model-list payloads to the small catalog row contract.\n\nEach `normalize_*_models` function takes the parsed JSON a provider returned and returns a list of rows with `id`, `label` and, when the vendor reports them, `window`, `max_output`, `input`, `efforts`, `default_effort`, `pricing`, `hidden` and `rank`. Raw vendor responses are never kept (ChatGPT catalogs can contain whole instruction templates). Provider discovery code and plugins that add a provider call them on the result of a probe.")
+
+{^for "src/public/model_discovery/catalog_items" ^doc "Returns the list stored under `field` in a payload map. It raises `ProviderError` (`Provider returned an invalid model list`) when the payload is not a map or the field is not a list."}
+
+{^for "src/public/model_discovery/copy_default" ^doc "Sets `default_effort` on the target row when `value` is a string that the row's `efforts` list contains; otherwise it changes nothing."}
+
+{^for "src/public/model_discovery/copy_positive" ^doc "Sets `field` on the target row to the integer part of `value` when `value` is a positive number; otherwise it changes nothing."}
+
+{^for "src/public/model_discovery/normalize_anthropic_models" ^doc "Normalizes an Anthropic Models API payload (`data` list): skips retired models, takes `display_name`, `max_input_tokens` as `window`, `max_tokens` as `max_output`, image support as `input`, and `efforts` from the supported `low` to `max` levels, with `none` added for models whose thinking-off mode is known. It raises `ProviderError` for a malformed payload."}
+
+{^for "src/public/model_discovery/normalize_chatgpt_models" ^doc "Normalizes a ChatGPT catalog payload (`models` list): `slug` is the id, `hidden` is true unless `visibility` is `list`, `rank` comes from `priority`, and window, effective percent, output limit, input modalities, supported reasoning levels and default level are copied when present. It raises `ProviderError` for a malformed payload."}
+
+{^for "src/public/model_discovery/normalize_compatible_models" ^doc "Normalizes a generic OpenAI-compatible `/models` payload (`data` list) to rows with only `id`, `label` (the id) and empty `efforts`. It raises `ProviderError` for a malformed payload."}
+
+{^for "src/public/model_discovery/normalize_deepseek_models" ^doc "Normalizes a DeepSeek models payload (`data` list): context window, output limit and text or image `input`, plus `efforts` of `none` and the supported `low`, `high` and `max` levels and the default level when the vendor lists effort levels. It raises `ProviderError` for a malformed payload."}
+
+{^for "src/public/model_discovery/normalize_openrouter_models" ^doc "Normalizes an OpenRouter models payload (`data` list): `name` as label, `context_length` as `window`, the top provider's completion limit as `max_output`, input modalities, and string or numeric `pricing` fields. `efforts` is the reported `supported_efforts` (the whole ladder when it is null, empty when there is no reasoning field), without `none` when reasoning is mandatory. It raises `ProviderError` for a malformed payload."}

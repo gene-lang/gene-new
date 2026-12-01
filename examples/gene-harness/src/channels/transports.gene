@@ -1,7 +1,7 @@
 # `channel_transports` rows: one per transport plugin, selected by an
 # account's `transport`. The host keeps queues, producer authority, ingress
 # and delivery receipts and thread-to-session mapping; a row supplies what
-# differs per transport (docs/channels.md, "Transports"):
+# differs per transport (docs/book/channels.md):
 #   state []                                public connection state
 #   render {^text ^session ^reference ^settings ^kind}   -> [part]
 #   send {^account ^intent ^delivery ^revision ^index ^part ^ts ^thread} -> outcome

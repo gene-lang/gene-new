@@ -1,4 +1,4 @@
-# Public theme contracts and the guards documented in docs/theming.md.
+# Public theme contracts and the guards documented in docs/book/theming.md.
 (import $test/[describe it run])
 (import $css/[container css decl font_face render:render_css rule scoped])
 (import

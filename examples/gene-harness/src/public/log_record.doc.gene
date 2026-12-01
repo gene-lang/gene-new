@@ -1,0 +1,35 @@
+(mod log_record @doc "The Harness log record as plain data: its schema, bounding, parsing and console rendering.\n\nA record is a map `{^schema \"harness.log.v1\" ^run ^seq ^time_ms ^level ^type ^target ^message}` with optional `^data` and `^event`. The functions are pure, so the launcher, the host and the Logs route share one wire format and one size bound without opening a workspace. A plugin imports it as `(import make_record parse_record render_text ^from \"src/public/log_record.gene\")`.")
+
+{^for "src/public/log_record/log_line_budget" ^doc "The maximum size of one serialized relay line, newline included: 8192 bytes."}
+
+{^for "src/public/log_record/log_levels" ^doc "The valid levels from most to least severe: `error`, `warn`, `info`, `debug`, `trace`."}
+
+{^for "src/public/log_record/map_copy" ^doc "Returns a new map with the entries of `source`; a nil source gives `{}`. The copy is shallow."}
+
+{^for "src/public/log_record/map_merge" ^doc "Returns a new map holding the entries of `base` overlaid with those of `overlay`; either may be nil and neither is modified."}
+
+{^for "src/public/log_record/make_record" ^doc "Builds a record from `run`, `seq`, `time_ms`, `level`, `type` (`family/name`), `target` (nil becomes `{}`) and `message`, with optional `^data` and `^event` added only when given. It validates nothing; use `parse_record` to check a record read from text."}
+
+{^for "src/public/log_record/serialize_record" ^doc "Returns the compact JSON text of a record, without a trailing newline."}
+
+{^for "src/public/log_record/serialize_line" ^doc "Returns the JSON text of a record followed by a newline, the form written to a relay or `host.log`."}
+
+{^for "src/public/log_record/fits?" ^doc "Returns true when the serialized line of a record, newline included, is at most `log_line_budget` bytes."}
+
+{^for "src/public/log_record/bound_record" ^doc "Returns the record unchanged when it fits the line budget. Otherwise it returns the same identity with the message cut to 512 bytes and `data` replaced by `{^truncated true ^data_bytes N}`; if that still does not fit, a `log/invalid` error record that carries the original byte count. It never raises."}
+
+{^for "src/public/log_record/level?" ^doc "Returns true when `value` is one of `log_levels`."}
+
+{^for "src/public/log_record/parse_record" ^doc "Takes one line of text and returns the record map, or nil when the line is not a record: longer than `log_line_budget`, not a JSON object, a different schema, or missing a field (`run` string, `seq` and `time_ms` integers, a valid `level`, a `type` containing `/`, a `target` map, a `message` string). One trailing newline and carriage return are ignored, so raw child output and half-written lines return nil rather than raising."}
+
+{^for "src/public/log_record/pad2" ^doc "Returns an integer as text padded with a leading zero to two digits."}
+
+{^for "src/public/log_record/pad3" ^doc "Returns an integer as text padded with leading zeros to three digits."}
+
+{^for "src/public/log_record/time_text" ^doc "Formats a millisecond Unix timestamp as the UTC time of day `HH:MM:SS.mmm`, for example `14:03:22.418`. It is decoration only; the pair `(run, seq)` is the ordering."}
+
+{^for "src/public/log_record/level_text" ^doc "Returns the level as a five-character column label (`ERROR`, `WARN `, `INFO `, `DEBUG`, `TRACE`); an unknown level renders as `INFO `."}
+
+{^for "src/public/log_record/target_text" ^doc "Renders the present keys of a target map in a fixed order as space-separated words: `session`, `round`, `t<turn>`, `call <id>`, `cmd <id>`, `plugin <id>`, `trigger <id>`, `req <id>` and `client <id>`. A nil target or one without those keys gives the empty string."}
+
+{^for "src/public/log_record/render_text" ^doc "Renders a record as one console line: time, level, type, target and message, for example `14:03:22.418 INFO   turn/start  s_7 r_3 t3  turn 3 started`. The target and message parts are left out when empty."}

@@ -1,0 +1,19 @@
+(mod workspace_ui @doc "Functions of the `ui_experiment` plugin (the Workspace UI) for configuring and checking the workspace's views. A response enables a panel or theme, previews a view with supplied state and reads the outcomes of recent view actions. Invalid input raises `UiError` with code `invalid_request`.")
+
+(fn ui_configure [settings : Any] : Any
+  ^errors [UiError ServiceError]
+  @for "src/api/workspace_ui/ui_configure"
+  @doc "Merges the map `settings` over the current UI settings, validates the result and stores it, then returns the stored settings: `enabled`, `layout` (`chat` or `panel`), `default_view`, `panel`, `side` (`left` or `right`), `width` (25–70 percent) and `tokens`, the theme tokens. Omitted keys keep their values; an invalid value raises `UiError` with code `invalid_request`, and a caller other than the Workspace UI plugin raises `ServiceError` with code `forbidden`."
+  nil)
+
+(fn ui_preview [name : Str state : Any = {}] : Any
+  ^errors [UiError]
+  @for "src/api/workspace_ui/ui_preview"
+  @doc "Renders the view `name` with the supplied browser view `state` without opening it in a browser, and returns its descriptor with the rendered `view` tree, or `error` when the render callback or the component contract fails. An unknown view raises `UiError` with code `not_found`, and disabled workspace views `unavailable`."
+  nil)
+
+(fn ui_action_receipts [^view : Str = "" ^status : Str = "" ^input_id : Str = "" ^before : Int = 0 ^limit : Int = 25] : Any
+  ^errors [UiError]
+  @for "src/api/workspace_ui/ui_action_receipts"
+  @doc "Returns recent outcomes of workspace view actions, newest first, as `{^records ^before ^metadata}` without creating a conversation. Filter by `^view`, `^status` or `^input_id`; pass the returned `before` cursor as `^before` for the next page. `^limit` must be 1–100 and `^before` non-negative, otherwise `UiError` with code `invalid_request` is raised."
+  nil)

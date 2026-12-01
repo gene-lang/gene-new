@@ -22,7 +22,7 @@
     (fn init [descriptor]
       (Plugin ^id "public_sdk" ^provides [["functions" "sdk_probe"]]
         ^activate (fn [host]
-          (contribute_doc host "sdk/reference" "Captured documentation." "examples/gene-harness/docs/repl.md")
+          (contribute_doc host "sdk/reference" "Captured documentation." "examples/gene-harness/docs/book/operator_input.md" ^section "REPL mode")
           (host .PluginHost:contribute "functions"
             {^name "sdk_probe" ^doc "Exercise public helper contracts without host internals."
              ^fn (fn []

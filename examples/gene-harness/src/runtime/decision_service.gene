@@ -1,4 +1,4 @@
-# The quick-decision service (docs/decisions.md). Engines are decision_engines
+# The quick-decision service (docs/book/decisions.md). Engines are decision_engines
 # rows; this module owns selection, the single deadline, central answer
 # validation, fences, traces and outage notices. It never raises for engine or
 # transport problems: every failure is a status the caller maps to its default.

@@ -195,7 +195,7 @@
 
 # Checked rounds have no fixed ceiling while check-ins answer. Their counters
 # are in task turns; the effective ceiling is allowance_base + turn_limit,
-# converted here to this round's turns (docs/decisions.md).
+# converted here to this round's turns (docs/book/decisions.md).
 (fn init_check_in_counters [round, interval : Int]
   (let base (?? round/task_turns_base 0))
   (if ($absent? round/allowance_base) (round .put "allowance_base" base))

@@ -1,0 +1,27 @@
+(mod models_file @doc "Reading, validating and saving the shared `models.gene` file at `<manager root>/.gene-harness/models.gene`.\n\nThe file is inert serde data: a version, a shared default, extra providers (HTTP endpoints with an adapter, base URL, optional credential source and model list), per-model overrides and named presets. Loading never resolves credentials or runs code, and a bad entry is reported in `errors` while the valid ones still load. Saving takes the file's digest as `expected`, so two hosts cannot overwrite each other silently. The catalog, the models settings page and plugins that contribute endpoints use this module; failures that stop a save raise `ModelsFileError`.")
+
+{^for "src/public/models_file/ModelsFileError" ^doc "Raised when `models.gene` content or a save request is wrong. Its `code` is `invalid_models` (bad content), `busy` (another host holds `models.lock`) or `revision_conflict` (the file changed since `expected` was read)."}
+
+{^for "src/public/models_file/config_error" ^doc "Raises `ModelsFileError` with code `invalid_models` and the given message. It never returns."}
+
+{^for "src/public/models_file/fields" ^doc "Checks that `value` is a map whose keys are all in the `allowed` list. It returns nil, or raises `ModelsFileError` (`<label> must be an inert map`, `Unknown <label> field <key>`)."}
+
+{^for "src/public/models_file/models_path" ^doc "Returns the path of the shared models file for a manager root: `<root>/.gene-harness/models.gene`."}
+
+{^for "src/public/models_file/normalize_models_file" ^doc "Validates parsed `models.gene` data (optional `^reserved` provider names that endpoints may not take) and returns `{^config ^errors}`. `config` holds the valid `default`, `providers`, `models` and `presets` entries; each invalid or duplicate entry is left out and described in `errors` as `{^section ^index ^reason}` (plus `^provider` for a provider). It raises `ModelsFileError` only for file-level problems: an unknown top-level field, a `version` other than 1, or an invalid `default`."}
+
+{^for "src/public/models_file/read_models_file" ^doc "Reads `<root>/.gene-harness/models.gene` and returns `{^config ^errors ^digest}`, where `digest` is the SHA-256 of the file text (of the empty string when the file is missing). Invalid content never raises: it returns an empty config with one `file` error. A file the process cannot read raises the underlying I/O error."}
+
+{^for "src/public/models_file/require_list" ^doc "Checks that `value` is a list. It returns nil, or raises `ModelsFileError` (`<label> must be a list`)."}
+
+{^for "src/public/models_file/require_text" ^doc "Checks that `value` is a non-empty string. It returns nil, or raises `ModelsFileError` (`<label> must be a nonempty string`)."}
+
+{^for "src/public/models_file/validate_credential" ^doc "Checks a provider credential source: a map with exactly one of `env` (an environment variable name) or `command` (a non-empty list of string arguments). It returns nil or raises `ModelsFileError`. The secret itself is never read here."}
+
+{^for "src/public/models_file/validate_model" ^doc "Validates one model entry (`id`, `label`, `rank`, `window`, `max_output`, `input`, `efforts`, `default_effort`, `hidden`, `effective_percent`, `prompt_limit_bytes`, `pricing`) and returns a thawed copy. Numbers must be positive integers, `effective_percent` at most 100, `default_effort` must be listed in `efforts`, and `^provider true` also requires `provider`. It raises `ModelsFileError` otherwise."}
+
+{^for "src/public/models_file/validate_preset" ^doc "Validates a preset (`name`, `provider`, `model`, optional `effort`) and returns a thawed copy. It raises `ModelsFileError` for unknown fields or missing text, and `ProviderError` when the provider, model and effort do not form valid model settings."}
+
+{^for "src/public/models_file/validate_provider" ^doc "Validates one endpoint provider entry against the list of `reserved` names and returns a thawed copy. It needs a unique `name`, an `adapter` among `openai_chat`, `openrouter_chat`, `deepseek_chat`, `openai_responses` and `anthropic_messages`, an `http(s)` `base_url` without credentials, query or fragment, an optional credential source and `discover` flag, and a `models` list without duplicate ids. It raises `ModelsFileError` otherwise."}
+
+{^for "src/public/models_file/write_models_file" ^doc "Validates `value`, takes `models.lock` (waiting `^wait_ms`, default 1000), checks that the stored file's digest equals `expected`, and writes the file atomically. It returns `{^config ^errors ^digest}` with the new digest. It raises `ModelsFileError` with `invalid_models` (bad value or a currently invalid file), `busy` (lock not obtained) or `revision_conflict` (digest differs)."}

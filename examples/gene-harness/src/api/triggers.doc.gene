@@ -1,0 +1,29 @@
+(mod triggers @doc "Functions of the `triggers` plugin for scheduling workspace work. A trigger is a stored definition that starts a conversation round with its `request` on a heartbeat, at one time or on a cron pattern; its runs are recorded as occurrences. The functions exist only while the plugin is enabled, and a failure raises `TriggerError` with a `^code` such as `invalid_request`, `conflict` or `not_found`.")
+
+(fn create_trigger [definition : Any] : Any
+  ^errors [TriggerError]
+  @for "src/api/triggers/create_trigger"
+  @doc "Stores a new trigger from the map `definition` and returns it with its computed `next_ms`, plus `warnings` when the model settings need attention. Required keys are `^id` (letters, digits, `-` or `_`), `^kind` (`heartbeat` with `^every_ms`, `scheduled` with `^at` as epoch milliseconds or a UTC timestamp, or `cron` with `^cron` and optional `^timezone`) and `^request`. Optional keys are `^missed` (`skip` or `once`), `^overlap` (`skip` or `queue_one`), `^continue_session`, `^enabled`, `^retention` (`{^keep n}` or `{^days n}`), `^model_settings`, `^tags`, `^docs` and `^doc`. An existing id raises `TriggerError` with code `conflict`; an unknown key or bad value raises `invalid_request`."
+  nil)
+
+(fn update_trigger [id : Str, changes : Any] : Any
+  ^errors [TriggerError]
+  @for "src/api/triggers/update_trigger"
+  @doc "Changes the `model_settings` of trigger `id` and returns the stored definition. `changes` may contain only `^model_settings`; omitting it or passing nil makes the trigger follow the default model. It raises `TriggerError` with code `not_found` for an unknown or deleted trigger and `invalid_request` for any other key or unusable settings."
+  nil)
+
+(fn list_triggers [] : Any
+  @for "src/api/triggers/list_triggers"
+  @doc "Returns the trigger definitions that have not been deleted, sorted by id; a definition whose current occurrence is blocked carries a `waiting_reason`."
+  nil)
+
+(fn delete_trigger [id : Str] : Any
+  ^errors [TriggerError]
+  @for "src/api/triggers/delete_trigger"
+  @doc "Disables trigger `id` and marks it deleted so it no longer runs or appears in `list_triggers`, and returns the removed definition. It raises `TriggerError` with code `not_found` for an unknown or already deleted id."
+  nil)
+
+(fn trigger_occurrences [^trigger = nil] : Any
+  @for "src/api/triggers/trigger_occurrences"
+  @doc "Returns the recorded occurrences of triggers, oldest first, with their state and outcome; `^trigger` restricts the list to one trigger id."
+  nil)

@@ -106,4 +106,4 @@
         ^tags ["provider" "model" "claude"] ^docs ["harness/claude"])
       (contribute_doc host "harness/claude"
         "Complete local Claude Code invocation and transport behavior."
-        "examples/gene-harness/docs/claude.md" ^tags ["provider" "claude" "cli"]))))
+        "examples/gene-harness/docs/book/providers.md" ^section "Use a Claude subscription (Claude Code CLI)" ^tags ["provider" "claude" "cli"]))))

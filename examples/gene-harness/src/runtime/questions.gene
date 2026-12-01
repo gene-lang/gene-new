@@ -62,7 +62,7 @@
   (for child in (?? tree/children []) (view_answers child found))
   found)
 
-# A question view (docs/cards.md) replaces the default controls. Its answer
+# A question view (docs/book/cards.md) replaces the default controls. Its answer
 # buttons select values in the editor's draft; the batch is still submitted
 # with Answer, and the host validates the reply as before.
 (fn question_view [id, view, choices, kind : Str]

@@ -1,0 +1,13 @@
+(mod source_bytes @doc "Conversion between a source file's bytes and the editable text an editor shows.\n\nAn editor gives a textarea LF text and must write the exact bytes back, because a file's revision is the digest of its bytes. `decode_source` records the line-ending style and byte-order mark, `encode_source` restores them, so a file that opened as CRLF with a BOM saves as CRLF with a BOM and only the operator's edits differ. Mixed line endings and invalid UTF-8 are reported rather than rewritten.")
+
+{^for "src/public/source_bytes/bom_bytes" ^doc "Returns the three UTF-8 byte-order-mark bytes (239, 187, 191) as Bytes."}
+
+{^for "src/public/source_bytes/decode_source" ^doc "Decodes file bytes into `{^ok true ^text ^line_endings ^bom ^revision ^reason}`: LF-normalized `text`, the detected `line_endings` (`lf`, `crlf`, `cr` or `mixed`), whether a BOM was present, the SHA-256 of the raw bytes as `revision`, and a `reason` that is non-empty (`mixed line endings; opened read-only`) for mixed endings, which callers should open read-only. Invalid UTF-8 returns `{^ok false ^message}` instead of raising."}
+
+{^for "src/public/source_bytes/encode_source" ^doc "Encodes editor text (LF) back to Bytes in the recorded style: `crlf` and `cr` rewrite every line break, any other value (including empty and `mixed`) writes LF, and `bom` true prepends the byte-order mark. It is the inverse of `decode_source` for a file that was not mixed."}
+
+{^for "src/public/source_bytes/line_endings_of_text" ^doc "Returns `crlf`, `cr`, `lf` or `mixed` for decoded text, counting each line break once (a CRLF is not also a CR and an LF). Text with no line break is `lf`; use it before the text is normalized."}
+
+{^for "src/public/source_bytes/normalize_newlines" ^doc "Returns `source` with every CRLF and every lone CR replaced by LF."}
+
+{^for "src/public/source_bytes/starts_with_bom" ^doc "Returns true when the Bytes begin with the UTF-8 byte-order mark."}

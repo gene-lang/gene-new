@@ -21,4 +21,4 @@
          ^close (fn [session reason] (operator .OperatorHost:close "sh" session))})
       (contribute_doc host "harness/shell"
         "One-shot shell commands, persistent shell mode and process cleanup."
-        "examples/gene-harness/docs/shell.md" ^tags ["commands" "shell" "processes"]))))
+        "examples/gene-harness/docs/book/operator_input.md" ^section "Shell mode" ^tags ["commands" "shell" "processes"]))))

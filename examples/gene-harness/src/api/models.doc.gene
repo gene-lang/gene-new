@@ -1,0 +1,7 @@
+(mod models @doc "The model catalog function of the `models` plugin. A response uses it to see which provider/model pairs can run before choosing one for a child session, a trigger or `/model`. It reads the cached catalog and never calls inference or login tools.")
+
+(fn list_models [^provider = nil ^q : Str = "" ^offset : Int = 0 ^limit : Int = 50] : Any
+  ^errors [ProviderError]
+  @for "src/api/models/list_models"
+  @doc "Returns `{^models ^total ^next_offset}`: a page of the ready, visible models of connected providers, each with `provider`, `id`, `label`, `billing` and, when known, `efforts`, `default_effort`, `window`, `max_output`, `input`, `pricing` and `prompt_limit_bytes`. `^provider` restricts to one provider, `^q` is a case-insensitive multi-word search over provider, id and label, and `^next_offset` is passed as `^offset` for the next page. It raises `ProviderError` when `^offset` is negative or `^limit` is outside 1–200."
+  nil)

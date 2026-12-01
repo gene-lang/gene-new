@@ -1,0 +1,31 @@
+# Every documentation chapter a built-in plugin registers loads through `doc`,
+# so a registration cannot point at a file or section the book does not have.
+(import $test/[describe it])
+(import isolated run_spec ^from "../../support")
+(import doc rows ^from "../../../src/kernel")
+(import manager_profile ^from "../../../src/profiles/manager")
+(import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")
+(import baseline_profile ^from "../../../src/profiles/baseline")
+
+(describe "Registered documentation"
+  (it "loads every chapter the baseline and manager profiles register, from the book" []
+    (isolated this_mod/.path "loads every chapter the baseline and manager profiles register, from the book"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (manager_profile (baseline_profile))))
+        (try
+          (let names [])
+          (for chapter in (rows runtime/h "docs")
+            (names .push chapter/name)
+            (let text (doc runtime/h chapter/name))
+            ($assert (> ($str/byte_size text) 20) $"${chapter/name} is empty")
+            (if (&& ($present? chapter/path) (!= chapter/name "gene/overview"))
+              ($assert ($str/contains? chapter/path "/docs/book/") $"${chapter/name} is not served from the book")))
+          ($assert (> ($size names) 25))
+          ($assert (names .contains? "harness/objects"))
+          ($assert ($str/contains? (doc runtime/h "harness/ui/forms") "## Forms"))
+          ($assert (! ($str/contains? (doc runtime/h "harness/ui/forms") "## Drafts")))
+          ensure
+          (close_runtime runtime))))))
+
+(fn main [args] : Int
+  (run_spec args))

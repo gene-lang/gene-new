@@ -1,4 +1,4 @@
-# Constructed round check-in cases (docs/decisions.md, Evaluation). Each case is
+# Constructed round check-in cases (docs/book/decisions.md). Each case is
 # a task request and its turns, oldest first, as {^response ^result ^evidence}.
 # ^expect names the label a person gave the window: pause or continue, and the
 # class. ^rule says whether the unchanged-loop rule must decide it.

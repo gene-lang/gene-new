@@ -1,0 +1,9 @@
+(mod model_text @doc "Image-payload redaction shared by provider adapters and call recording.\n\nGiven an inventory of the images a request carried (maps with `data_url` and `base64`), these functions remove the raw image data from any text that is about to be logged, recorded or shown as an error, so a diagnostic never contains image bytes.")
+
+{^for "src/public/model_text/escaped_slashes" ^doc "Returns `text` with every `/` written as `\\/`, the form a JSON encoder may use inside a string; it lets redaction find image data inside serialized JSON."}
+
+{^for "src/public/model_text/payload_forms" ^doc "Returns the `[name text]` pairs under which one inventory image can appear in a payload: its data URL and base64 text, each plain and slash-escaped. It returns `[]` when the image has no string `base64`."}
+
+{^for "src/public/model_text/redact_image_text" ^doc "Replaces every occurrence of every inventory image's data (data URL or base64, plain or JSON-escaped) in `message` with `[image data omitted]` and returns the text."}
+
+{^for "src/public/model_text/safe_error" ^doc "Returns `message` redacted with `redact_image_text`, or a fixed `Image-input provider call failed; its payload-bearing diagnostic was omitted.` when the result is over 1024 bytes or still contains `data:image/` or `#B16#`. Use it before surfacing a provider failure of an image-input call."}

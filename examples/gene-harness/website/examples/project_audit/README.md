@@ -21,4 +21,4 @@ caught error fields and report used by the checker and the informational site.
 tool-based Harness API. It is preserved as provenance. The plugin, commands
 and checker have been migrated to the current function API; the source no
 longer claims to match the recorded module digest. Use `plugin.gene` and the
-[plugin guide](../../../docs/plugins.md) as the current contract.
+[plugin guide](../../../docs/book/plugins.md) as the current contract.

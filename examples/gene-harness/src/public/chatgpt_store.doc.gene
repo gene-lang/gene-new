@@ -1,0 +1,39 @@
+(mod chatgpt_store @doc "On-disk storage of ChatGPT account records, private to the Harness host.\n\nRecords live under `<sign-in root>/chatgpt/accounts/<id>.json` with owner-only permissions; the sign-in root is the explicit `root`, else `GENE_HARNESS_AUTH_HOME`, else `~/.config/gene-harness`. The account id is the SHA-256 of issuer, client id and subject, so two registrations of one person stay separate. A record holds tokens and is never given to a browser: `public_account` and `list_chatgpt_accounts` return whitelisted metadata only. Every write goes through a cross-process file lock and an atomic replace, so a rotated refresh token is never lost. A plugin imports it as `(import list_chatgpt_accounts ^from \"src/public/chatgpt_store.gene\")`.")
+
+{^for "src/public/chatgpt_store/chatgpt_root" ^doc "Returns the directory `<sign-in root>/chatgpt` for an optional `root`. It raises `ProviderError` when no root is given, `GENE_HARNESS_AUTH_HOME` is unset and `HOME` is unavailable."}
+
+{^for "src/public/chatgpt_store/account_id" ^doc "Returns the 64-character account id of a record: the SHA-256 of the JSON of `[issuer, client_id, subject]`."}
+
+{^for "src/public/chatgpt_store/require_account_id" ^doc "Returns `id` when it is a 64-character lowercase hexadecimal string and raises `ProviderError` (`Invalid ChatGPT account selection`) otherwise, which keeps an id from escaping the accounts directory."}
+
+{^for "src/public/chatgpt_store/account_path" ^doc "Returns the path of an account's record file, `accounts/<id>.json` under the store. It raises `ProviderError` for an invalid id."}
+
+{^for "src/public/chatgpt_store/ensure_store" ^doc "Creates the store directory and its `accounts` directory with mode 0700 if needed and returns the store directory."}
+
+{^for "src/public/chatgpt_store/with_store_lock" ^doc "Runs `(operation)` while holding the file lock `name` in the store, waiting up to `^wait_ms` (default 5000), and releases it afterwards even on failure; it returns the operation's value. It raises `ProviderError` (`ChatGPT credentials are being updated by another host; retry shortly`) when the lock cannot be taken."}
+
+{^for "src/public/chatgpt_store/require_record" ^doc "Checks a decoded account record against its `id`: version 1, issuer `https://auth.openai.com`, a real client id (not `dynamic_agent_client`), a subject, a matching account id, a scope list, an integer `expires_at` and string-typed token fields. It returns the record or raises `ProviderError` (`ChatGPT account record is invalid; sign in again`)."}
+
+{^for "src/public/chatgpt_store/read_chatgpt_record" ^doc "Returns the validated record of account `id`, or nil when there is no file. It raises `ProviderError` (`ChatGPT account record is unreadable; sign in again`) for a file that cannot be parsed or validated. The record contains tokens; do not return it to a browser."}
+
+{^for "src/public/chatgpt_store/active_chatgpt_id" ^doc "Returns the selected account id from `active.json`, or nil when nothing is selected. It raises `ProviderError` (`ChatGPT account selection is unreadable; choose an account in Models`) when the file is damaged."}
+
+{^for "src/public/chatgpt_store/plan_enabled?" ^doc "Returns true when the record's granted scopes include both `resource.invoke` and `chatgpt.tokens.use.direct`, the permissions plan usage requires; false for nil or an identity-only record."}
+
+{^for "src/public/chatgpt_store/public_account" ^doc "Projects a record to browser-safe metadata `{^id ^label ^client_id ^subject ^email ^name ^state ^reason ^plan_enabled ^signed_out ^welcome_pending}`; tokens never appear. `state` is `ready`, `sign_in_required` (no plan permission, signed out, no credentials, or a fresh identity token needed), `unavailable` (refreshed credentials await verification) or `expired` (access expired and no refresh token), and `reason` explains a non-ready state."}
+
+{^for "src/public/chatgpt_store/list_chatgpt_accounts" ^doc "Returns `{^active ^accounts}` for an optional `root`: the selected id and the `public_account` of every stored record. A record that cannot be read appears as an `unavailable` entry and an unreadable selection sets `^error` and a nil `active`; it does not raise for bad records."}
+
+{^for "src/public/chatgpt_store/select_chatgpt_account" ^doc "Makes account `id` the active one under the accounts lock and returns its `public_account`. It raises `ProviderError` for an invalid id or when the account is not found."}
+
+{^for "src/public/chatgpt_store/with_chatgpt_account_checkpoint" ^doc "Takes the per-account cross-process lock, rereads the record (nil when absent) and calls `(operation current checkpoint)`. `checkpoint` is a function that validates and atomically writes a record at once, for token rotation that must be durable before the next step. The operation returns `{^record ^activate ^result ^error}`: `record` is written, `activate true` selects the account, `error` is raised after the write, and `result` is returned."}
+
+{^for "src/public/chatgpt_store/with_chatgpt_account" ^doc "Same as `with_chatgpt_account_checkpoint` for an operation that takes only the current record, `(operation current)`, and returns the `{^record ^activate ^result ^error}` map described there."}
+
+{^for "src/public/chatgpt_store/save_chatgpt_account" ^doc "Stores a new or refreshed record under its account id and returns its `public_account`. The account becomes the active one unless `^activate false`, and an earlier plan-welcome acknowledgement is kept. It raises `ProviderError` for an invalid record or a busy lock."}
+
+{^for "src/public/chatgpt_store/acknowledge_chatgpt_plan" ^doc "Records that the operator has seen the plan-usage notice for account `id` and returns `{^ok true}`. It raises `ProviderError` (`ChatGPT plan usage is not enabled for this account`) when the account is missing or lacks plan permission."}
+
+{^for "src/public/chatgpt_store/uuid_host_id" ^doc "Returns a fresh random version-4 identifier as `urn:uuid:xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`."}
+
+{^for "src/public/chatgpt_store/chatgpt_host_id" ^doc "Returns this machine's stable host identifier, creating it in `host.json` on first use under a lock so concurrent processes agree. It raises `ProviderError` when the stored file is unreadable or malformed."}

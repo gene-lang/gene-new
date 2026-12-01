@@ -121,7 +121,7 @@
           (if (!= ($dom/input_value element) value) ($dom/set_input_value element value))))))
 
 # A question view's answer buttons select draft values; Answer still submits
-# the whole batch (docs/cards.md).
+# the whole batch (docs/book/cards.md).
 (fn render_question_view [controller : QuestionEditors, editor : QuestionEditor, field : Any, enabled : Bool] : Nil
   (var container : EventTarget field/element)
   (var question : Any field/question)

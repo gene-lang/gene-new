@@ -1,0 +1,7 @@
+(mod web_style_contract @doc "The named shell breakpoint that component stylesheets share with the host.\n\nA component writes `@compact` in a text stylesheet, or uses `compact_query` in structured `$css`, instead of a width number; the theme generator computes the narrow layout from layout sizes. The module is a small contract so breakpoint values stay out of component rules.")
+
+{^for "src/public/web_style/compact_query" ^doc "The container query of the compact layout: `shell (width < 47.5rem)`, evaluated on the `shell` container node in the root's rem size. Structured `$css` rules use it directly."}
+
+{^for "src/public/web_style/narrow_minimum" ^doc "The minimum width, in rem, of the narrow layout: `56.25`. The theme generator derives the narrow breakpoint from layout sizes and uses this as its floor."}
+
+{^for "src/public/web_style/shell_css" ^doc "Returns the stylesheet text with every `@compact` marker replaced by `@container shell (width < 47.5rem)`. Pass a text stylesheet through it before registering it."}

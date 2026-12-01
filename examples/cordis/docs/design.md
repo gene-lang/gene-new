@@ -105,7 +105,7 @@ ownership, and reload rollback across every plugin and loader caller.
 ### Relationship to `examples/gene-harness`
 
 `examples/gene-harness` is an implemented plugin runtime in this repository,
-described in `examples/gene-harness/docs/design.md`. It is the intended first
+described in `examples/gene-harness/docs/book/architecture.md`. It is the intended first
 consumer of this package, not a dependency today: the harness currently owns
 its own working kernel. Cordis is the general plugin
 runtime the harness should later build on; the harness is what that runtime

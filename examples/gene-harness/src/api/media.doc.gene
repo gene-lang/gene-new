@@ -1,0 +1,25 @@
+(mod media @doc "Functions of the `media` plugin for reading a conversation's attachments. A response calls them by name; each one is bound in every response, `/run` and the REPL while the plugin is enabled. `media_show`, `media_import` and `media_page` put an image in front of the model on the next turn, so end the turn with an Outcome prompt to look at it.")
+
+(fn media_list [] : Any
+  ^errors [MediaError]
+  @for "src/api/media/media_list"
+  @doc "Returns the attachment descriptors of this conversation as an immutable list: every attachment referenced by its history, including compacted turns, plus the images generated in it. A descriptor holds `id`, `name`, `mime`, `kind`, `size`, `source` and `url`, and image facts such as `width` and `height` when known."
+  nil)
+
+(fn media_show [id : Str] : Any
+  ^errors [MediaError]
+  @for "src/api/media/media_show"
+  @doc "Shows the attachment `id` to the model on the next turn and in the transcript, adds its descriptor as a `media` prompt item, and returns the descriptor. It raises `MediaError` with code `not_found` for an unknown id, `invalid_request` outside an open turn and `too_large` after 16 items in one turn; showing the same id twice in a turn adds it once."
+  nil)
+
+(fn media_import [path : Str] : Any
+  ^errors [MediaError]
+  @for "src/api/media/media_import"
+  @doc "Stores a workspace file as an attachment and shows it like `media_show`, returning its descriptor. `path` is relative to the workspace root and must resolve inside it; a path outside raises `MediaError` with code `invalid_request`, and a file over 10 MiB raises `too_large`."
+  nil)
+
+(fn media_page [id : Str, page : Int] : Any
+  ^errors [MediaError]
+  @for "src/api/media/media_page"
+  @doc "Renders one page of the PDF attachment `id` as a PNG, stores it as an attachment, shows it like `media_show` and returns its descriptor. `page` is one-based and must be in 1..10000, otherwise `MediaError` with code `invalid_request` is raised; the rendering is cached per page."
+  nil)

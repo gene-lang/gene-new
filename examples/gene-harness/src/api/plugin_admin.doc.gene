@@ -1,0 +1,47 @@
+(mod plugin_admin @doc "Functions of the `plugin_admin` plugin for managing the workspace's plugins from a response. They read and change the composition of plugins: registering a workspace plugin from source, enabling or disabling one, restoring a built-in and reverting to a retained version. Inside an open turn a change is queued and applies when the turn commits, so the result has `^status \"queued\"` and `^boundary \"turn\"`; elsewhere it applies at once with `^boundary \"immediate\"`. A failed check raises `CompositionError`; a stale revision raises `CompositionConflict`.")
+
+(fn register_plugin [id : Str source ^dependencies = [] ^replace : Bool = false] : Any
+  ^errors [CompositionError]
+  @for "src/api/plugin_admin/register_plugin"
+  @doc "Publishes a workspace plugin under `id` from `source`, a Str or a single `(mod ...)` form whose `init` returns a `Plugin`; `^dependencies` lists the source of modules it imports. The descriptor is checked before anything is activated. Without `^replace` an id already used by a built-in or stored plugin raises `CompositionError`; inside a turn it returns `{^id ^digest ^status \"queued\" ^boundary \"turn\"}`, otherwise `{^id ^revision ^digest ^status ^state ^message}` where `^state` is `active` or `quarantined`."
+  nil)
+
+(fn plugin_states [] : Any
+  @for "src/api/plugin_admin/plugin_states"
+  @doc "Returns an immutable record `{^plugins ^readiness}`: the state of every plugin in the composition this turn is reading, and the host's readiness report. Use it to see which plugins are ready, disabled or failed before enabling or inspecting one."
+  nil)
+
+(fn inspect_plugin [id : Str] : Any
+  @for "src/api/plugin_admin/inspect_plugin"
+  @doc "Returns the record of plugin `id` in the composition this turn is reading, or nil when no plugin has that id."
+  nil)
+
+(fn enable_plugin [id : Str] : Any
+  ^errors [CompositionError]
+  @for "src/api/plugin_admin/enable_plugin"
+  @doc "Enables a stored or built-in plugin and activates it. It returns `{^id ^revision ^status ^boundary \"immediate\"}`, or `{^id ^status \"queued\" ^boundary \"turn\"}` when called inside an open turn, where the change applies when the turn commits."
+  nil)
+
+(fn disable_plugin [id : Str] : Any
+  ^errors [CompositionError]
+  @for "src/api/plugin_admin/disable_plugin"
+  @doc "Disables a stored or built-in plugin, removing its contributions, including its functions, from the composition. It returns `{^id ^revision ^status \"disabled\" ^boundary \"immediate\"}`, or the queued form inside an open turn."
+  nil)
+
+(fn restore_plugin [id : Str] : Any
+  ^errors [CompositionError]
+  @for "src/api/plugin_admin/restore_plugin"
+  @doc "Restores a built-in plugin to its profile default, undoing a replacement or disable. It returns `{^id ^revision ^status ^boundary \"immediate\"}`, or the queued form inside an open turn."
+  nil)
+
+(fn plugin_history [id : Str = "" ^limit : Int = 50 ^before = nil ^page : Bool = false] : Any
+  ^errors [CompositionError]
+  @for "src/api/plugin_admin/plugin_history"
+  @doc "Lists retained composition revisions, newest first, or with `id` only the stored versions of that plugin. Each record holds its `revision`, entries, origin and the outcomes of applying it; `^before` is a revision cursor and `^limit` the page size. With `^page true` it returns `{^revision ^history ^next_before}` so the next page can be requested."
+  nil)
+
+(fn revert_plugin [id : Str, revision : Int ^expected : Int] : Any
+  ^errors [CompositionError CompositionConflict]
+  @for "src/api/plugin_admin/revert_plugin"
+  @doc "Reverts plugin `id` to its entry retained at `revision`, keeping the plugin's application data and enabled state. `^expected` is the composition revision the caller read; a different current revision raises `CompositionConflict` with code `stale_composition`, so read `plugin_history` again. A built-in default cannot be reverted to; use `restore_plugin`. Inside a turn it returns `{^id ^source_revision ^status \"queued\" ^boundary \"turn\"}`, otherwise the applied revision and `^status`."
+  nil)

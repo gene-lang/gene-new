@@ -7,7 +7,7 @@ preserves keyed controls, drafts and view state while data changes.
 Workspace views are disabled until configured. The baseline profile exposes
 `ui_configure`, `ui_preview` and `ui_action_receipts` for configuration, previews
 and action inspection. The installer below registers the board and enables
-workspace views. See [workspace views](../../docs/workspace-views.md) for the
+workspace views. See [workspace views](../../docs/book/web_client.md) for the
 navigation and lifecycle contract.
 
 ## Try it
@@ -34,7 +34,7 @@ plugin while retaining its durable task state. It does not require a model.
 In a running Harness, the following operator commands configure the workspace UI:
 
 ```gene
-/run (ui_configure {^^enabled ^layout "panel" ^panel "project_board" ^side "left" ^width 45 ^theme {^light {^accent "#335577"} ^dark {^accent "#9db4d6"}}})
+/run (ui_configure {^^enabled ^layout "panel" ^panel "project_board" ^side "left" ^width 45 ^tokens {^light {^accent "#335577"} ^dark {^accent "#9db4d6"}}})
 /run (ui_configure {^^enabled ^layout "chat" ^panel "project_board"})
 /run (ui_configure {^!enabled})
 ```
@@ -104,7 +104,7 @@ for other view states and exercise the action function before asking the
 operator to use it. A preview does not establish browser layout or usability.
 
 The authoring API, supported controls and preview rules are documented in
-[web-components.md](../../docs/web-components.md). The host implementation is
+[web components](../../docs/book/web_components.md). The host implementation is
 in `src/ui/`: `components.gene` validates trees, `state.gene` owns settings and
 descriptors, `views.gene` renders them, `outline.gene` summarizes publication
 feedback, and `actions.gene` admits function calls. `client/ui/` separates the

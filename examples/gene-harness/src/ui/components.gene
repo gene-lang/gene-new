@@ -8,7 +8,7 @@
 (const sidebar_widgets ["brand" "new_conversation" "filters" "attention" "extensions" "conversations" "workspace_tools"])
 (const interactive_tags ["form" "label" "input" "textarea" "select" "option" "table" "thead" "tbody" "tr" "th" "td"])
 (const interactive_attributes ["key" "field" "state" "action" "args" "positional" "success_state" "name" "placeholder" "checked" "selected" "for" "rows" "required" "record_chord"])
-# Conversation cards (docs/cards.md) use the keyed controls without view-state
+# Conversation cards (docs/book/cards.md) use the keyed controls without view-state
 # or function actions, plus their own card actions.
 (const card_attributes ["key" "field" "args" "name" "placeholder" "checked" "selected" "for" "rows" "required" "update" "send" "answer"])
 (const card_actions ["command" "prompt" "update" "send" "answer"])
@@ -366,7 +366,7 @@
 # A style contribution is `$css` node data. It is scoped to the component with
 # `$css/scoped` by default, which avoids accidental selector collisions; it is
 # not isolation. `^!style_scoped` renders the rules page-wide. Plugins are
-# trusted, so the rules themselves are not restricted (docs/theming.md).
+# trusted, so the rules themselves are not restricted (docs/book/theming.md).
 (fn component_style [candidate, checked]
   (if ($absent? candidate/style) (return nil))
   (let scoped_style

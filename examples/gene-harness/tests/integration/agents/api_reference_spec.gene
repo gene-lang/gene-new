@@ -1,0 +1,136 @@
+# Guards the agent-facing API reference in src/api/*.doc.gene: every function
+# that a built-in plugin contributes to the `functions` registry has exactly one
+# declaration with the contributed parameter names, and each declaration is
+# attached to its page by `@for` and carries a doc.
+#
+# The runtime is the manager profile over the baseline profile, so the
+# workspace_manager functions exist. The plugins that run asynchronously after
+# open (triggers, workspace_manager) are awaited. The files `response` and
+# `objects` document bound names and objects, not registry functions, and are
+# excluded from the comparison.
+(import $test/[describe it])
+(import isolated run_spec ^from "../../support")
+(import row provide ^from "../../../src/kernel")
+(import admission_host_binding ^from "../../../src/runtime/admission_host")
+(import manager_profile ^from "../../../src/profiles/manager")
+(import discover ^from "../../../src/agents/discovery")
+(import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")
+(import baseline_profile ^from "../../../src/profiles/baseline")
+
+(let package_root ($path/parent ($path/parent ($path/parent ($path/parent this_mod/.path)))))
+(let api_root ($path/join package_root "src/api"))
+(let non_function_files ["response" "objects"])
+
+# Parameter names of a declared parameter list. A parameter is `name`, then an
+# optional `: Type` and an optional `= default`, each one token; commas are
+# optional. After `^` the name comes first, then an optional local alias.
+(fn declared_names [params]
+  (let positional [])
+  (let named [])
+  (let tokens ($map params (fn [token] ($to_str token))))
+  (let count ($size tokens))
+  (var i 0)
+  (var in_named false)
+  (while (< i count)
+    (let text (tokens .get i))
+    (if (== text ",")
+      (set i (+ i 1))
+    elif (== text "^")
+      (set in_named true)
+      (named .push (tokens .get (+ i 1)))
+      (set i (+ i 2))
+      (if (&& (< i count) (! ([":" "=" "," "^"] .contains? (tokens .get i))))
+        (set i (+ i 1)))
+    else
+      (if (! in_named) (positional .push text))
+      (set i (+ i 1)))
+    (if (&& (< i count) (== (tokens .get i) ":")) (set i (+ i 2)))
+    (if (&& (< i count) (== (tokens .get i) "=")) (set i (+ i 2))))
+  {^positional positional ^named named})
+
+# Reads every function sidecar into {name -> {file params for meta}}.
+(fn declared_functions []
+  (let found {})
+  (for file in ($fs/list_dir api_root)
+    (if ($str/ends_with? file ".doc.gene")
+      (let module ($str/slice_bytes file 0 (- ($str/byte_size file) 9)))
+      (if (! (non_function_files .contains? module))
+        (for form in ($parse/read_all ($fs/read_text ($path/join api_root file)))
+          (if (== ($to_str ($head form)) "fn")
+            (let body ($body form))
+            (let name ($to_str body/0))
+            (let meta ($node/meta form))
+            (found .put name
+              {^module module ^names (declared_names body/1)
+               ^for meta/for ^doc meta/doc}))))))
+  found)
+
+(fn map_names [map]
+  (let names [])
+  (map_for [name value] in map (names .push name))
+  names)
+
+(fn parameter_names [parameters]
+  (let names [])
+  (for parameter in parameters (names .push parameter/name))
+  names)
+
+(fn contributed_functions [h]
+  (let found {})
+  (var offset 0)
+  (var more true)
+  (while more
+    (let page (discover ^kind "functions" ^limit 100 ^offset offset h))
+    (for match in page/matches
+      (let shape match/signature)
+      (found .put match/name
+        {^owner match/owner
+         ^positional (parameter_names shape/positional)
+         ^named (parameter_names shape/named)}))
+    (if ($absent? page/next_offset) (set more false) else (set offset page/next_offset)))
+  found)
+
+(describe
+  "The agent-facing API reference"
+  (it
+    "declares exactly the functions the built-in plugins contribute, with their parameter names"
+    []
+    (isolated
+      this_mod/.path
+      "declares exactly the functions the built-in plugins contribute, with their parameter names"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (manager_profile (baseline_profile))))
+        (provide runtime/h "core" "admission/host" (admission_host_binding runtime))
+        (try
+          (let declared (declared_functions))
+          # Asynchronous plugins publish their rows shortly after open.
+          (var waited 0)
+          (while (&& (< waited 10000)
+                     (|| ($absent? (row runtime/h "functions" "create_trigger"))
+                         ($absent? (row runtime/h "functions" "workspace_list"))))
+            ($sleep 50)
+            (set waited (+ waited 50)))
+          (let contributed (contributed_functions runtime/h))
+          (for name in (map_names contributed)
+            (let owner (contributed .get name))
+            ($assert (declared .has_key? name)
+              $"function ${name} (${owner/owner}) has no declaration in src/api"))
+          (for name in (map_names declared)
+            ($assert (contributed .has_key? name)
+              $"src/api declares ${name}, which no built-in plugin contributes"))
+          (for name in (map_names contributed)
+            (let want (contributed .get name))
+            (let have (declared .get name))
+            ($assert (== have/names/positional want/positional)
+              $"${name}: positional ${have/names/positional} != contributed ${want/positional}")
+            ($assert (== have/names/named want/named)
+              $"${name}: named ${have/names/named} != contributed ${want/named}")
+            ($assert (== have/for $"src/api/${have/module}/${name}")
+              $"${name}: @for is ${have/for}")
+            ($assert (&& ($present? have/doc) (!= have/doc ""))
+              $"${name} has no @doc"))
+        ensure
+          (close_runtime runtime))))))
+
+(fn main [args] : Int
+  (run_spec args))

@@ -1,4 +1,4 @@
-# Quick-decision engines and the decide function (docs/decisions.md). The host
+# Quick-decision engines and the decide function (docs/book/decisions.md). The host
 # decision service owns selection, deadlines and validation. Without this
 # plugin no engine is installed, so every use applies its default and round
 # check-ins fall back to the turn limit.

@@ -1,4 +1,4 @@
-# Opt-in round check-in bench (docs/decisions.md, Evaluation). Rules run
+# Opt-in round check-in bench (docs/book/decisions.md). Rules run
 # offline by default. --engine jev sends states to TypeSafe and needs
 # TYPESAFE_API_KEY; replaying recorded sessions to a cloud engine also needs
 # --allow-cloud, because those are real transcripts.

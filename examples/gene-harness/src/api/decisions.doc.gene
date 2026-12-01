@@ -1,0 +1,12 @@
+(mod decisions @doc "Functions of the `decisions` plugin for quick, bounded decisions. A decision engine answers narrow questions about a small state with options the caller defined; it writes no text and runs nothing, so a wrong answer can only pick one of the caller's options. The same service picks round check-ins.")
+
+(fn decide [^use : Str = "code/decide" ^state = nil ^questions = nil ^timeout_ms : Int = 10000 ^fence = nil] : Any
+  ^errors [ServiceError]
+  @for "src/api/decisions/decide"
+  @doc "Asks the engine selected for `^use` the `^questions`, a map from snake_case ids to `{^type \"choice\" ^instructions ^criteria ...}`, `{^type \"score\" ...}` or `{^type \"noul\" ...}`, about `^state`. It returns `{^status \"ok\" ^answers ^engine ^latency_ms ...}` or `{^status S ^reason}` with `S` one of `unavailable`, `timeout`, `rate_limited`, `too_large`, `stale` or `error`; engine and transport problems never raise. A malformed question set raises `ServiceError` with code `invalid_request`. `^fence` may carry an `^active` function; if it returns false when the answer arrives the status is `stale`."
+  nil)
+
+(fn decision_engines [] : Any
+  @for "src/api/decisions/decision_engines"
+  @doc "Lists the registered decision engines as `{^name ^doc ^summary ^auto ^owner ^reason}` records; `reason` is nil when the engine is available and otherwise says why it is not."
+  nil)

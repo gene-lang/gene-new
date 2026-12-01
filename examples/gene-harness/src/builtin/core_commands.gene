@@ -21,7 +21,7 @@
         (host .PluginHost:contribute "commands" row))
       (contribute_doc host "harness/objects"
         "The global workspace, manager and session objects: read and change everything from Gene."
-        "examples/gene-harness/docs/objects.md" ^tags ["objects" "workspace" "manager" "session" "reflection" "sessions" "settings"])
+        "examples/gene-harness/docs/book/objects.md" ^tags ["objects" "workspace" "manager" "session" "reflection" "sessions" "settings"])
       (contribute_doc host "harness/commands"
         "Operator commands: help, Gene evaluation and file inspection."
-        "examples/gene-harness/docs/commands.md" ^tags ["commands" "operator" "run" "files"]))))
+        "examples/gene-harness/docs/book/operator_input.md" ^tags ["commands" "operator" "run" "files"]))))

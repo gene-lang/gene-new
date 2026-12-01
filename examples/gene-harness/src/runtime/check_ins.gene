@@ -1,4 +1,4 @@
-# Round check-ins (docs/decisions.md): every check_in_turns task turns a
+# Round check-ins (docs/book/decisions.md): every check_in_turns task turns a
 # checked round asks the decision service whether the work is progressing.
 # They judge progress, never permission. A deterministic rule pauses a
 # genuinely unchanged failure loop without asking an engine.
@@ -216,7 +216,7 @@
 (fn criterion_evidence [verdict : Str] : Str
   (if (== verdict "operator_now") operator_now_text else (?? (criteria_text .get verdict) "")))
 
-# Provisional bands (docs/decisions.md). They read class probabilities, never
+# Provisional bands (docs/book/decisions.md). They read class probabilities, never
 # an engine's confidence statistic.
 (fn fuse [rule, result]
   (if ($present? rule)
@@ -244,7 +244,7 @@
 (fn check_in_key [round, boundary : Int] : Str
   $"check_in/${round/id}/${boundary}")
 
-# Counters after a check (docs/decisions.md, Counters). An answered check moves
+# Counters after a check (docs/book/decisions.md). An answered check moves
 # the fallback allowance; an unanswered one only moves the next check.
 (fn next_counters [round, record, boundary : Int, interval : Int]
   (let answered (== record/verdict_answered true))

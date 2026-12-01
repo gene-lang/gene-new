@@ -15,28 +15,28 @@
         ^docs ["harness/ui/quickstart"])
       (contribute_doc host "harness/web_components"
         "Complete contract for UI slots, keyed forms, browser state, actions and safe workspace images."
-        "examples/gene-harness/docs/web-components.md"
+        "examples/gene-harness/docs/book/web_components.md"
         ^tags ["ui" "web" "components" "reference"]
         ^docs ["harness/ui/quickstart" "harness/ui" "harness/ui/forms" "harness/ui/drafts" "harness/ui/revisions"])
       (contribute_doc host "harness/ui/quickstart"
         "Complete tested persistent counter plugin: actions, keyed form, view, publication and smoke checks. Start UI implementation here."
-        "examples/gene-harness/docs/recipes/ui-quickstart.md"
+        "examples/gene-harness/docs/book/ui.md" ^section "Quickstart"
         ^tags ["ui" "web" "quickstart" "starter" "plugin" "forms" "state"]
         ^docs ["harness/ui" "harness/ui/forms" "harness/ui/publication"])
       (contribute_doc host "harness/cards"
         "Inline conversation cards: static cards, question views and live cards with state."
-        "examples/gene-harness/docs/cards.md"
+        "examples/gene-harness/docs/book/cards.md"
         ^tags ["cards" "card" "ui" "questions" "interactive" "conversation"]
         ^docs ["harness/web_components"])
       (contribute_doc host "harness/ui"
         "Start a customized workflow UI: layout, routes and relevant recipes."
-        "examples/gene-harness/docs/recipes/ui.md" ^tags ["ui" "web" "workflow" "layout"]
+        "examples/gene-harness/docs/book/ui.md" ^tags ["ui" "web" "workflow" "layout"]
         ^docs ["harness/ui/quickstart" "harness/ui/forms" "harness/ui/drafts" "harness/ui/revisions" "harness/ui/publication"])
       (for entry in
-          [["forms" "Build keyed forms, named action arguments and friendly labels."]
-           ["drafts" "Retain browser drafts and selection; use true host discard."]
-           ["revisions" "Protect durable edits with expected revisions and a shared state lock."]
-           ["publication" "Publish and verify UI plugins; distinguish previews from browser acceptance."]]
+          [["forms" "Build keyed forms, named action arguments and friendly labels." "Forms"]
+           ["drafts" "Retain browser drafts and selection; use true host discard." "Drafts"]
+           ["revisions" "Protect durable edits with expected revisions and a shared state lock." "Revisions"]
+           ["publication" "Publish and verify UI plugins; distinguish previews from browser acceptance." "Publication"]]
         (contribute_doc host $"harness/ui/${entry/0}" entry/1
-          $"examples/gene-harness/docs/recipes/ui-${entry/0}.md"
+          "examples/gene-harness/docs/book/ui.md" ^section entry/2
           ^tags ["ui" "web" "recipe"] ^docs ["harness/web_components"])))))

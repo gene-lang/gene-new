@@ -1,5 +1,6 @@
 (mod notifications)
 (import NotificationHost Plugin PluginHost ^from "../plugin_api")
+(import contribute_doc ^from "../public/documentation")
 
 (fn notifications [] : Plugin
   (Plugin ^id "notifications" ^requires ["notifications/host"]
@@ -23,11 +24,8 @@
         (definition .put "tags" ["notifications" "messages" "attention"])
         (definition .put "docs" ["harness/notifications" "harness/notifications/publishing"])
         (host .PluginHost:contribute "functions" definition))
-      (for chapter in
-        [["harness/notifications" "Notices, pending workflows and the producer inbox."
-          "notifications.md" ["notifications" "messages" "questions"]]
-         ["harness/notifications/publishing" "Source-scoped plugin publishing, receipts and declared actions."
-          "notification-publishing.md" ["notifications" "plugins" "actions"]]]
-        (host .PluginHost:contribute "docs"
-          {^name chapter/0 ^summary chapter/1 ^tags chapter/3
-           ^path ($path/join this_pkg/root "docs" "recipes" chapter/2)})))))
+      (contribute_doc host "harness/notifications" "Notices, pending workflows and the producer inbox."
+        "examples/gene-harness/docs/book/notifications.md" ^tags ["notifications" "messages" "questions"])
+      (contribute_doc host "harness/notifications/publishing" "Source-scoped plugin publishing, receipts and declared actions."
+        "examples/gene-harness/docs/book/notifications.md" ^section "Publish from a plugin"
+        ^tags ["notifications" "plugins" "actions"]))))

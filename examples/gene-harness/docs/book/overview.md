@@ -76,6 +76,18 @@ a plugin cannot import other Harness modules. This corpus's reference covers
 `Outcome` is not imported: the Harness binds it, with `append_prompt` and
 `attachment`, in every response.
 
+## Where to read next
+
+Each chapter is a page of short sections; load the section you need.
+
+- **Running it:** [Getting started](getting_started.md) starts a workspace and shows the command line; [The workspace manager](manager.md), [Settings](settings.md) and [Providers](providers.md) configure it.
+- **How a conversation works:** [Turns and rounds](turns.md) is the loop; [Writing a response](responses.md) is the grammar a model must follow; [Objects](objects.md) and [Discovery](discovery.md) are the names and help calls available inside a response.
+- **Extending it:** [Writing a plugin](plugins.md), [Contribution registries](registries.md) and [Turn participants](participants.md) cover plugin code. [Web components](web_components.md), [UI recipes](ui.md), [Cards](cards.md) and [Themes](theming.md) cover what plugins show.
+- **Features:** [The browser client](web_client.md), [Notifications](notifications.md), [Media and images](media.md), [Voice](voice.md), [Computer use](computer.md), [Channels](channels.md), [Triggers](triggers.md), [Sub-agents](delegation.md), [Commands, shell and REPL](operator_input.md) and [Quick decisions and check-ins](decisions.md).
+- **How it is built:** [Architecture](architecture.md), [Records and wire contracts](protocol.md) and [Logging](logging.md).
+
+The reference lists the callable surface: the functions and objects bound in a response, the plugin functions, the plugin contract (`src/plugin_api.gene`) and the helper modules under `src/public/`.
+
 ## Managing workspaces
 
 The `gene-harness` launcher serves the manager and a workspace's web UI. The

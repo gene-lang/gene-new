@@ -95,7 +95,7 @@
 
 # The channel host (seam "channels/host"): queues, authority and receipts
 # stay here; a transport plugin owns its connections and contributes a
-# `channel_transports` row (docs/channels.md, "Transports").
+# `channel_transports` row (docs/book/channels.md).
 (protocol ChannelHost
   (message state [] : Any)
   (message options [] : Any)
@@ -189,7 +189,7 @@
   (message finish [run : Str, reason : Str] : Any)
   (message image_input [run : Str, id : Str] : Any))
 
-# Quick decisions (docs/decisions.md). decide picks among the caller's options
+# Quick decisions (docs/book/decisions.md). decide picks among the caller's options
 # and never raises for engine or transport problems: it returns a status. A
 # malformed question set is a caller bug and raises ServiceError.
 (protocol DecisionHost

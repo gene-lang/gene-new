@@ -1,4 +1,4 @@
-# Conversation cards (docs/cards.md): inline rendering, Enable and card actions.
+# Conversation cards (docs/book/cards.md): inline rendering, Enable and card actions.
 # Enabled state belongs to this page: a card is enabled when this page saw it
 # defined live, or after the user clicks Enable. A reload disables every card
 # that has code or command buttons; nothing here survives a reload on purpose.

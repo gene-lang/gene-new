@@ -178,7 +178,8 @@ proc namespaceScope*(pkg: Package): seq[string] =
   ## The files and directories a package's reference lists name. A namespace
   ## is a module path: `archive` is `<source dir>/archive.gene`, and
   ## `src/public` is the directory of that name under the package root. A name
-  ## may therefore point at one file. Only a package with no library root is
+  ## may therefore point at one file, or at a declaration file with no source
+  ## (`name.doc.gene`). Only a package with no library root is
   ## scoped this way: its source tree is not a module namespace, so the index
   ## says which files are the reference. A library package documents its whole
   ## library root. When any name matches nothing on disk, the lists are not
@@ -195,7 +196,13 @@ proc namespaceScope*(pkg: Package): seq[string] =
   for name in names:
     var found = false
     for base in bases:
-      for candidate in [base / name, base / (name & SourceSuffix)]:
+      for candidate in [base / name, base / (name & SourceSuffix),
+                         base / (name & DocSuffix)]:
+        # A `.doc.gene` file stands alone only when no source module has its
+        # name; beside a source it is that module's sidecar and is read with it.
+        if candidate.endsWith(DocSuffix) and
+            fileExists(base / (name & SourceSuffix)):
+          continue
         if (dirExists(candidate) or fileExists(candidate)) and
             candidate notin result:
           result.add candidate

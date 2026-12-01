@@ -201,7 +201,7 @@
     when (node : Node) (== ($head node) (quote fn))
     else false))
 
-# A card keeps its ^view and ^update functions as source (docs/cards.md), so
+# A card keeps its ^view and ^update functions as source (docs/book/cards.md), so
 # they are quoted here and never evaluated in the turn that made the card.
 (fn rewrite_card_form [form]
   (let meta ($node/meta form))

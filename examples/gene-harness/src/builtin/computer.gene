@@ -28,4 +28,4 @@
         (definition .put "docs" ["harness/computer"])
         (host .PluginHost:contribute "functions" definition))
       (contribute_doc host "harness/computer" "Computer-use workflow, target grants, screenshots and action recovery."
-        "examples/gene-harness/docs/computer.md" ^tags ["computer" "browser" "screenshot" "skill"]))))
+        "examples/gene-harness/docs/book/computer.md" ^tags ["computer" "browser" "screenshot" "skill"]))))

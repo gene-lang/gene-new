@@ -1,0 +1,7 @@
+(mod appearance @doc "The appearance function that the Harness core contributes. A response uses it to change how every connected browser looks, for example to switch to dark mode; the change is a request to the open browser tabs and writes no workspace file.")
+
+(fn set_appearance [fields : Any] : Any
+  ^errors [AppearanceError]
+  @for "src/api/appearance/set_appearance"
+  @doc "Asks every connected browser to apply the preferences in the map `fields` and returns `fields`. Keys are `mode` (`light` or `dark`), `density` (`comfortable` or `compact`), `text_size` (`small`, `default`, `large` or `larger`), `content_width` (`narrow`, `default`, `wide` or `full`) and `theme`, a theme name. A non-map or an unknown key or value raises `AppearanceError` with code `invalid_request`."
+  nil)

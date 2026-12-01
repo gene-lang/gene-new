@@ -72,7 +72,7 @@
       ($panic "turn/response reply_hint must be a string of at most 1 KiB")))
   payload)
 
-# One ignorable trace per quick decision (docs/decisions.md). It never carries
+# One ignorable trace per quick decision (docs/book/decisions.md). It never carries
 # the state that was judged.
 (fn validate_decision_event [payload]
   (require_event_fields payload ["type" "use" "status" "latency_ms"] "decision")

@@ -21,4 +21,4 @@
         (definition .put "docs" ["harness/media"])
         (host .PluginHost:contribute "functions" definition))
       (contribute_doc host "harness/media" "Read attachments, inspect images and render PDF pages."
-        "examples/gene-harness/docs/media.md" ^tags ["media" "image" "document" "screenshot"])) ))
+        "examples/gene-harness/docs/book/media.md" ^tags ["media" "image" "document" "screenshot"])) ))

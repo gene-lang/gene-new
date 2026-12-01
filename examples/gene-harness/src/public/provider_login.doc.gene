@@ -1,0 +1,29 @@
+(mod provider_login @doc "Loopback browser sign-in for providers that give the user a key or token, and the owner-only record that holds it.\n\nA sign-in is an attempt map created by `openrouter_login` (or `new_chatgpt_login` in `chatgpt_auth`), opened in the browser through its `^url`, and finished when the browser returns to the running host's `http://127.0.0.1:<port>/auth/callback`. The attempt moves through the states `pending`, `exchanging` and then `complete`, `declined`, `failed`, `timed_out` or `cancelled`. Public status contains only the attempt id, provider, state and account label, never callback parameters or keys. The Harness host drives this module for the Models page; a provider plugin that needs the stored key reads it with `read_openrouter_record`.")
+
+{^for "src/public/provider_login/require_login_key" ^doc "Returns `value` when it is a nonempty string of at most 16 KiB without line breaks, and raises `ProviderError` (`Sign-in returned an invalid key`) otherwise. Use it on any key received from a sign-in service before storing it."}
+
+{^for "src/public/provider_login/login_root" ^doc "Returns the directory that holds sign-in records: `supplied` when given, else `GENE_HARNESS_AUTH_HOME`, else `~/.config/gene-harness`. It raises `ProviderError` when none is set and `HOME` is missing."}
+
+{^for "src/public/provider_login/openrouter_record_path" ^doc "Returns the path `<sign-in root>/openrouter/login.json` of the stored OpenRouter key for an optional `root`."}
+
+{^for "src/public/provider_login/read_openrouter_record" ^doc "Returns `{^key ^account}` for the stored OpenRouter key, where `account` is a 12-character fingerprint that is safe to show, or nil when no record exists. It raises `ProviderError` (`OpenRouter sign-in record is unreadable; connect again`) when the file is malformed or holds an invalid key."}
+
+{^for "src/public/provider_login/write_openrouter_record" ^doc "Validates `key` with `require_login_key` and writes it to the record under `root` atomically with owner-only permissions (directory 0700, file 0600). It raises `ProviderError` for an invalid key."}
+
+{^for "src/public/provider_login/pkce_challenge" ^doc "Returns the PKCE S256 challenge for `verifier`: the base64url form without padding of its SHA-256 digest, as OAuth authorization requests expect."}
+
+{^for "src/public/provider_login/query_string" ^doc "Takes a map and returns its entries as an `a=b&c=d` string with percent-encoded names and values, in the map's order. Values must be strings."}
+
+{^for "src/public/provider_login/openrouter_login" ^doc "Creates a sign-in attempt for OpenRouter and returns the map `{^id ^provider ^url ^status ^state ^expires_at ...}`; send the browser to `^url`. `callback` must be `http://127.0.0.1:<port>/auth/callback` or `ProviderError` is raised; `^root` selects the record directory and `^timeout_ms` (default 300000) bounds the attempt. The attempt carries a random state and PKCE verifier, and the callback URL is bound to the state."}
+
+{^for "src/public/provider_login/login_status" ^doc "Returns `{^id ^provider ^state}` (plus `^account` once present) for an attempt, after marking it `timed_out` if its deadline passed. This is what the Models page polls."}
+
+{^for "src/public/provider_login/close_login" ^doc "Cancels an attempt that is still `pending` or `exchanging` by setting its state to `cancelled`, and returns nil. An attempt that already ended keeps its state."}
+
+{^for "src/public/provider_login/exchange_openrouter" ^doc "Exchanges the authorization `code` of an attempt for a key at its exchange URL and stores the key, but only if the attempt is still `exchanging` when the response arrives; it then becomes `complete`. It raises `ProviderError` (`OpenRouter sign-in exchange failed`) for a non-200 answer or an invalid key."}
+
+{^for "src/public/provider_login/expire_login" ^doc "Sets an attempt that is `pending` or `exchanging` past its deadline to `timed_out`, under the attempt's gate. It returns nil and changes nothing otherwise."}
+
+{^for "src/public/provider_login/complete_openrouter_login" ^doc "Handles the browser callback `params` for an OpenRouter attempt and returns `{^status ^message}` for the page to show: 400 for a state mismatch, a missing code or a failed exchange (the attempt becomes `failed`), 409 when the attempt is not pending, and 200 when connected or declined. It does not raise."}
+
+{^for "src/public/provider_login/run_openrouter_login" ^doc "Polls an attempt every 100 ms until it leaves `pending` and `exchanging`, expiring it at its deadline, and closes it when the worker is cancelled. The host runs it as the attempt's worker task, for ChatGPT attempts as well; it returns nil."}

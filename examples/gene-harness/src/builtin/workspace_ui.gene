@@ -24,5 +24,5 @@
            (ui .UiHost:receipts ^view view ^status status ^input_id input_id ^before before ^limit limit))})
       (contribute_doc host "harness/ui/configuration"
         "Enable a panel; layout, width, theme tokens and default-UI recovery."
-        "examples/gene-harness/docs/recipes/ui-configuration.md"
+        "examples/gene-harness/docs/book/ui.md" ^section "Configuration"
         ^tags ["ui" "layout" "theme" "panel" "recovery"] ^docs ["harness/ui"]))))

@@ -94,9 +94,9 @@
   {^package $"${repository_url}/tree/main/examples/gene-harness"
    ^example $"${repository_url}/tree/main/examples/gene-harness/website/examples/project_audit"
    ^readme (repository_file "examples/gene-harness/README.md")
-   ^design (repository_file "examples/gene-harness/docs/design.md")
-   ^web_client (repository_file "examples/gene-harness/docs/web-client.md")
-   ^claude (repository_file "examples/gene-harness/docs/claude.md")
+   ^design (repository_file "examples/gene-harness/docs/book/architecture.md")
+   ^web_client (repository_file "examples/gene-harness/docs/book/web_client.md")
+   ^claude (repository_file "examples/gene-harness/docs/book/providers.md")
    ^workflows (repository_file "docs/book/getting_started.md")
    ^page (repository_file "examples/gene-harness/src/website/page.gene")
    ^style (repository_file "examples/gene-harness/src/website/style.gene")

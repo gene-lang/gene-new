@@ -34,7 +34,7 @@
 
 # A contributor's namespaces: its own id, plus every feature slot it claims,
 # so a replacement implementation keeps the routes of work its predecessor
-# admitted (docs/plugins.md, feature slots).
+# admitted (docs/book/plugins.md, feature slots).
 (fn ^^private contributor_namespaces [runtime, owner : Str]
   (let names [owner])
   (for record in (registry_row_records runtime/h "feature_slots")

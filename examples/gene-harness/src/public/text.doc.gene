@@ -1,0 +1,7 @@
+(mod harness_text @doc "UTF-8-safe text bounds and image stripping for plugin and host text.\n\nPlugins use it to clip text to a byte budget without splitting a character, and to drop Markdown images before text reaches a model or a log. Import it as `(import byte_prefix byte_suffix without_markdown_images ^from \"src/public/text.gene\")`.")
+
+{^for "src/public/text/byte_prefix" ^doc "Returns the longest prefix of `text` that is at most `maximum` bytes and ends on a character boundary. It returns the whole text when it already fits and an empty string when `maximum` is smaller than the first character."}
+
+{^for "src/public/text/byte_suffix" ^doc "Returns the longest suffix of `text` that is at most `maximum` bytes and starts on a character boundary. It returns the whole text when it already fits."}
+
+{^for "src/public/text/without_markdown_images" ^doc "Returns `text` with every Markdown image removed (an exclamation mark, bracketed alt text and a parenthesized target); ordinary links and other text are kept."}

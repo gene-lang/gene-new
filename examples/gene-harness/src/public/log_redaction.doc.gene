@@ -1,0 +1,7 @@
+(mod log_redaction @doc "Credential replacement for Harness log text.\n\nThe manager diagnostics and the browser Logs tab redact the same runtime secrets: the web secret and the CLI cookie and CSRF token stored under `<workspace>/.gene-harness/`. Read the secrets once with `read_secrets` and reuse the list with `redact_text` so a turn never performs file I/O to log a line. A plugin imports it as `(import read_secrets redact_text ^from \"src/public/log_redaction.gene\")`.")
+
+{^for "src/public/log_redaction/read_secrets" ^doc "Takes the workspace `root` and returns a list of the non-empty secret strings found in `.gene-harness/web_secret` (trimmed) and the `cookie` and `csrf` values of `.gene-harness/cli_cookie`. A missing or unreadable file contributes nothing, so it returns `[]` rather than raising. It reads files, so call it once at host setup."}
+
+{^for "src/public/log_redaction/redact_text" ^doc "Takes `text` and a list of secrets and returns the text with every occurrence of each non-empty string secret replaced by `[redacted]`. Other list entries and a nil list are ignored; it does no I/O and is the call to use in a hot path."}
+
+{^for "src/public/log_redaction/redact_secrets" ^doc "Takes the workspace `root` and a `text` and returns the text redacted with the secrets `read_secrets` finds right now. It reads files on every call, so prefer `redact_text` with a cached list when redacting repeatedly."}

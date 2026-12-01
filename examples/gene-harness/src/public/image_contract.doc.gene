@@ -1,0 +1,23 @@
+(mod image_contract @doc "The data contract of image generation and review.\n\nIt validates the request a model sends to the image workflow, resolves the timing limits, checks the capability flags a generator or reviewer declares, parses the reviewer's JSON verdict and keeps provider usage numbers to a safe shape. Every validation failure raises `ImageError` with a short `code`. An image generator or reviewer plugin imports it as `(import image_error image_usage pixel_dimensions ^from \"src/public/image_contract.gene\")`.")
+
+{^for "src/public/image_contract/image_error" ^doc "Takes a `code` and a `message` and raises `ImageError` with them. It never returns; generator plugins use it to report a failure in the shared error type."}
+
+{^for "src/public/image_contract/nonempty" ^doc "Returns true when `value` is a string with at least one non-whitespace character, false otherwise. It is a predicate, not a trimming function."}
+
+{^for "src/public/image_contract/input_fields" ^doc "Returns the names an image request may contain: `prompt`, `reference_images`, `max_attempts`, `generator`, `generation_model`, `size` and `background`."}
+
+{^for "src/public/image_contract/normalize_image_request" ^doc "Takes the request map and a `defaults` map and returns the frozen request: `prompt`, `reference_images` (default `[]`), `max_attempts` (default 3, 1 through 10), `generator`, `generation_model`, `size` (default `1024x1024`) and `background` (`auto`, `transparent` or `opaque`, default `auto`). Explicit input beats `defaults`, and the prompt is never taken from defaults. It raises `ImageError` with code `invalid_request` for a non-map, an unknown field, or a missing or invalid value."}
+
+{^for "src/public/image_contract/image_limits" ^doc "Takes the image configuration map and returns the frozen limits in milliseconds: `run_timeout_ms` 590000, `generation_timeout_ms` 240000, `review_timeout_ms` 60000 and `persistence_margin_ms` 5000, each overridable by the key of the same name. It raises `ImageError` with code `invalid_request` when a value is not an integer from 1 through 86400000 or the margin is not below the run timeout."}
+
+{^for "src/public/image_contract/pixel_dimensions" ^doc "Parses a `WIDTHxHEIGHT` size such as `1024x768` into `{^width ^height}`, returns nil for any other text (for example `auto`), and raises `ImageError` with code `invalid_request` when either dimension is zero."}
+
+{^for "src/public/image_contract/capability" ^doc "Reads the capability `key` from a declared capability map and returns `yes`, `no` or `unknown` (the default for a missing key). It raises `ImageError` with code `invalid_capabilities` for any other value."}
+
+{^for "src/public/image_contract/require_capability" ^doc "Takes a capability map, a `key` and the `role` name used in the message, and returns the capability value unless it is `no`. It raises `ImageError` with code `unsupported_capability` when the role declares it does not support the key; `unknown` passes."}
+
+{^for "src/public/image_contract/invalid_review" ^doc "Takes a `message` and returns the failed review result `{^valid false ^error message}` that `parse_image_review` returns for a rejected review."}
+
+{^for "src/public/image_contract/image_usage" ^doc "Takes a provider usage value and returns a copy that keeps only finite numbers and nested maps (up to four levels) under keys matching `[a-zA-Z_][a-zA-Z0-9_]{0,63}`; it returns nil when the value is not a map. Use it before storing or logging usage so provider data cannot inject arbitrary content."}
+
+{^for "src/public/image_contract/parse_image_review" ^doc "Parses the reviewer's text into `{^valid true ^review {^score ^comments ^revision}}` or `{^valid false ^error message}`; it does not raise. The text must be one JSON object of at most 64 KiB, optionally inside a single `json` code fence, with an integer `score` from 0 through 100 (no coercion), a nonempty `comments` list of nonempty strings and a string `revision` that is nonempty below score 85."}

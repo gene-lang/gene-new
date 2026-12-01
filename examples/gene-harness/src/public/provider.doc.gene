@@ -1,0 +1,37 @@
+(mod provider_common @doc "The shared provider toolkit: credential resolution, JSON probes, and the five HTTP endpoint adapters.\n\nA workspace plugin that contributes a provider imports it as `(import resolve_credential probe_json ^from \"src/public/provider.gene\")`. `openai_chat`, `openrouter_chat`, `deepseek_chat`, `openai_responses` and `anthropic_messages` each take a `models.gene` provider entry and return a complete `providers` registry row (connection check, model discovery, configure, prepare, send); `endpoint_plugin` contributes every endpoint of a models file. Secrets are returned only to a transport operation, never to `prepare`. Failures raise `ProviderError` with messages that never include a secret.")
+
+{^for "src/public/provider/anthropic_messages" ^doc "Builds the provider row for an entry sent through the Anthropic Messages API (`messages` path, streamed responses, `x-api-key` header). The entry is a `models.gene` provider map; it raises `ProviderError` when it is invalid."}
+
+{^for "src/public/provider/configure_model" ^doc "Resolves a call's settings: `model` (blank means `default_model`), requested effort (blank means `auto`) mapped onto the catalog row with `resolve_effort`, and the timeout. It returns `{^model ^requested_effort ^effort ^timeout_ms}` and raises `ProviderError` unless `timeout` is an integer from 1 to 86400000."}
+
+{^for "src/public/provider/deepseek_chat" ^doc "Builds the provider row for an entry sent through a DeepSeek chat-completions endpoint (`chat/completions`, `max_tokens`, `reasoning_effort`). It raises `ProviderError` when the entry is invalid."}
+
+{^for "src/public/provider/endpoint_billing" ^doc "Returns the billing class of a base URL: `local` for `localhost`, `127.0.0.1` and `[::1]` hosts, `unknown` for any other."}
+
+{^for "src/public/provider/endpoint_connection" ^doc "Returns the connection map of an endpoint entry. A credential source that cannot be resolved gives `sign_in_required`; an entry with `discover` true is probed within 5 seconds (`models`, or `key` for OpenRouter): 401 or 403 gives `expired`, failures give a stale record (`unavailable` unless the server answered 404 or 405), and otherwise it is `ready`."}
+
+{^for "src/public/provider/endpoint_headers" ^doc "Builds the request headers of an endpoint entry: JSON content type, plus the resolved credential as `x-api-key` and `anthropic-version` for the `anthropic_messages` adapter or as `authorization: Bearer` for the others. It raises `ProviderError` when the credential cannot be resolved."}
+
+{^for "src/public/provider/endpoint_models" ^doc "Returns the models an endpoint reports from `<base_url>/models`, normalized (DeepSeek rows by their own normalizer, others to ids only), or `[]` when the entry's `discover` is not true. It raises `ProviderError` (with `status`) when the probe times out or does not return a usable list."}
+
+{^for "src/public/provider/endpoint_plugin" ^doc "Returns a `Plugin` with id `model_endpoints` that provides one `providers` row per entry and contributes `file_endpoint` of each when activated. Use it to load the endpoints of a models file."}
+
+{^for "src/public/provider/endpoint_provider" ^doc "Builds the provider registry row for one `models.gene` endpoint entry: name, `transport`, built-in models (efforts default to `[]`), billing, `connection`, `models`, `configure`, `prepare` and `send` functions for its adapter, rank `auto` 1000 and `media_recording` `inventory`. It validates the entry and raises `ProviderError` with the reason when it is invalid; `configure` raises when no model can be chosen."}
+
+{^for "src/public/provider/endpoint_url" ^doc "Joins a base URL and a path with exactly one `/`, dropping trailing slashes of the base."}
+
+{^for "src/public/provider/file_endpoint" ^doc "Builds the provider row for an entry like `endpoint_provider` and marks it as coming from `models.gene` with `from_models_file` and a `config_digest` of the entry, which the catalog uses to reserve names and detect changes."}
+
+{^for "src/public/provider/http_json_attempt" ^doc "Sends one POST with a JSON body to `url` and returns the result of `parse_response` applied to the HTTP response (default response cap 2,000,000 bytes). A timeout returns `{^timeout true}`; any other HTTP client failure is re-raised."}
+
+{^for "src/public/provider/nonempty" ^doc "Returns the trimmed text of a value, or nil when the value is absent or blank."}
+
+{^for "src/public/provider/openai_chat" ^doc "Builds the provider row for an entry sent through an OpenAI-compatible chat-completions endpoint (`chat/completions`, `max_completion_tokens`, `reasoning_effort`). It raises `ProviderError` when the entry is invalid."}
+
+{^for "src/public/provider/openai_responses" ^doc "Builds the provider row for an entry sent through an OpenAI Responses endpoint (`responses` path, streamed responses). It raises `ProviderError` when the entry is invalid."}
+
+{^for "src/public/provider/openrouter_chat" ^doc "Builds the provider row for an entry sent through OpenRouter chat completions (`max_tokens`, `reasoning: {effort}`), whose connection probe uses the `key` path. It raises `ProviderError` when the entry is invalid."}
+
+{^for "src/public/provider/probe_json" ^doc "Fetches `url` with GET and returns `{^status ^data}` with the parsed JSON on 200, `{^status ^data nil}` for any other status, `{^status 200 ^error invalid_json}` for a bad body and `{^status 0 ^error timeout}` or `network_error` when no response arrived. `^credential` is resolved and sent as `^auth_header` (default `authorization`) with `^scheme` (default `Bearer`, empty sends it bare); the whole call is bounded by `^timeout_ms` (default 5000) and 8 MiB. Only a credential that cannot be resolved raises `ProviderError`."}
+
+{^for "src/public/provider/resolve_credential" ^doc "Returns the secret named by a credential source: `{^env NAME}` reads the process environment (or the `^environment` map), `{^command [program args...]}` runs the program (default 5000 ms, output capped at 64 KiB) and uses its trimmed stdout. A nil source returns nil. It raises `ProviderError` for an invalid source, an unset variable, or a command that fails, times out or prints nothing; the messages never contain the secret."}

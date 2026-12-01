@@ -413,7 +413,7 @@
   (queue_terminal_result service parent admission))
 
 # A check-in pause keeps its children running until the operator decides:
-# Continue adopts them, Stop or new input settles them (docs/decisions.md).
+# Continue adopts them, Stop or new input settles them (docs/book/decisions.md).
 (fn live_pause? [service, parent, receipt] : Bool
   (if (|| (!= receipt/state "paused") ($present? receipt/continuation_stop)) (return false))
   (if ($absent? receipt/continued_by) (return true))

@@ -20,4 +20,4 @@
          ^close (fn [session reason] (operator .OperatorHost:close "repl" session))})
       (contribute_doc host "harness/repl"
         "Persistent Gene evaluation, imports, cwd and live plugin functions."
-        "examples/gene-harness/docs/repl.md" ^tags ["repl" "Gene" "evaluate" "imports"]))))
+        "examples/gene-harness/docs/book/operator_input.md" ^section "REPL mode" ^tags ["repl" "Gene" "evaluate" "imports"]))))

@@ -1582,7 +1582,7 @@ suite "doc builder — package corpora":
       if path.endsWith(".md"):
         check "**Status:** experimental" notin readFile(path)
 
-  test "the Harness reference covers the public API, the plugin contract, and Outcome":
+  test "the Harness reference covers the public API, the plugin contract, Outcome, and the response API":
     let harness = docTestRepoRoot() / "examples/gene-harness"
     docTestBuildPackage(harness)
     let coverage = readFile(harness / "build" / "docs" / "coverage.gene")
@@ -1596,12 +1596,17 @@ suite "doc builder — package corpora":
     for path in walkFiles(harness / "src" / "public" / "*.gene"):
       if not path.endsWith(".doc.gene"):
         expected.add "src/public/" & lastPathPart(path)[0 ..< ^5]
+    # Declaration files with no source module document the names a response
+    # can call (`src/api`).
+    for path in walkFiles(harness / "src" / "api" / "*.doc.gene"):
+      expected.add "src/api/" & lastPathPart(path)[0 ..< ^9]
     expected.sort()
     modules.sort()
     check modules == expected
     # An index that lists only those namespaces leaves every other source file
     # out, and the Plugin SDK's response helpers are in.
     check "src/public/response" in modules
+    check "src/api/response" in modules
     check "src/runtime/plugin_sdk" notin modules
 
   test "the Harness index lists each dependency with its description and corpus link":
@@ -1633,3 +1638,18 @@ suite "doc builder — package corpora":
     check "^\"(path ffi fn)\"" in readFile(root / "build" / "docs" / "manifest.gene")
     let corpus = loadCorpus(findCorpus(root))
     check "sdl2/load" in corpus.showText("sdl2/load")
+
+  test "the Harness book lists every chapter file and every section links":
+    let harness = docTestRepoRoot() / "examples/gene-harness"
+    docTestBuildPackage(harness)
+    let index = readFile(harness / "build" / "docs" / "llms.txt")
+    var chapters = 0
+    for path in walkFiles(harness / "docs" / "book" / "*.md"):
+      inc chapters
+      let id = lastPathPart(path)[0 ..< ^3]
+      check "(md/book/" & id & ".md)" in index
+      check fileExists(harness / "build" / "docs" / "md" / "book" / (id & ".md"))
+    check chapters >= 25
+    # Every API entry has prose: the reference documents the whole surface.
+    let manifest = readFile(harness / "build" / "docs" / "coverage.gene")
+    check "^without_doc 0" in manifest

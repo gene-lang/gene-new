@@ -112,7 +112,7 @@
     (fail (HarnessError ^_msg "Synthesizers declare streaming Bool.")))
   candidate)
 
-# A quick-decision engine (docs/decisions.md). available, open, decide and
+# A quick-decision engine (docs/book/decisions.md). available, open, decide and
 # limits receive the engine's settings; open returns the resource that decide
 # and close receive.
 (fn validate_decision_engine_row [candidate]
@@ -207,7 +207,7 @@
 (fn validate_interaction_row [candidate]
   (if (|| ($absent? candidate/name) (! ($runtime/callable? candidate/validate_request)) (! ($runtime/callable? candidate/validate_reply)))
     (fail (HarnessError ^_msg "an interaction needs a name and request/reply validators")))
-  # An optional render draws the kind's question view (docs/cards.md).
+  # An optional render draws the kind's question view (docs/book/cards.md).
   (if (&& ($present? candidate/render) (! ($runtime/callable? candidate/render)))
     (fail (HarnessError ^_msg "an interaction render must be callable")))
   candidate)

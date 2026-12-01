@@ -1,0 +1,9 @@
+(mod model_defaults @doc "The small offline model lists a provider falls back to before discovery or `models.gene` supply better data.\n\nEach function returns fresh model rows (`id`, `label`, `window`, `max_output`, `input`, `efforts`, `default_effort`). The built-in Anthropic, Claude Code and DeepSeek providers use them as `builtin_models`; discovery and file overrides replace or extend them by id in the merged catalog.")
+
+{^for "src/public/model_defaults/anthropic_models" ^doc "Returns the offline Anthropic API model rows (Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.1), each with a 1,000,000-token window, text and image input and its default effort. `none` is listed as an effort only for models whose thinking-off mode is known."}
+
+{^for "src/public/model_defaults/anthropic_thinking_off" ^doc "Returns the thinking type that switches reasoning off for a known Anthropic model id (`disabled`, or `between_tools` for `claude-sonnet-5-5`), or nil for any other id. The Models API does not advertise this, so an unfamiliar model gets no inferred off mode and effort `none` is rejected for it."}
+
+{^for "src/public/model_defaults/claude_models" ^doc "Returns the Claude Code rows, keyed by the CLI aliases `opus`, `sonnet`, `haiku` and `fable`: text input only, a 131072-byte prompt limit and the whole effort list including `none`."}
+
+{^for "src/public/model_defaults/deepseek_models" ^doc "Returns the offline DeepSeek rows `deepseek-flash` (text and image input) and `deepseek-v4-pro` (text only), with efforts `none`, `low`, `high`, `max` and default `high`."}

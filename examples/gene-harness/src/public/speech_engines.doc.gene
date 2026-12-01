@@ -1,0 +1,33 @@
+(mod speech_engines @doc "The built-in host speech engines of the voice plugin, as registry rows.\n\n`whisper_row` is a recognizer (a warm local whisper.cpp server); `piper_row`, `elevenlabs_row` and `mac_synthesizer_row` are synthesizers. Each `*_row` function returns the map the plugin contributes to `speech_recognizers` or `speech_synthesizers`; the speech service picks one by name or by the lowest `auto` rank among engines whose `available` check passes, so a plugin author reads these rows as the contract for contributing another engine. Configuration comes from environment variables (`GENE_WHISPER_URL`, `GENE_PIPER_MODEL`, `GENE_PIPER_PYTHON`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `GENE_MAC_SPEECH_HELPER`); failures raise `AudioError`.")
+
+{^for "src/public/speech_engines/close_http" ^doc "Closes the HTTP client of an engine resource once and waits until it is closed; a second call does nothing. It returns nil. It is the `^close` of the whisper and ElevenLabs rows."}
+
+{^for "src/public/speech_engines/elevenlabs_row" ^doc "Returns the `elevenlabs` synthesizer row: streaming, 24000 Hz mono s16le PCM, no `auto` rank (it is cloud and opt-in, chosen by name), available only when `ELEVENLABS_API_KEY` is set."}
+
+{^for "src/public/speech_engines/elevenlabs_synthesize" ^doc "Streams the speech for `text` from the ElevenLabs text-to-speech API, calling `emit` with each PCM chunk as it arrives. The voice is `settings/voice` or `ELEVENLABS_VOICE_ID`, the model `settings/model` (default `eleven_multilingual_v2`). It raises `AudioError` when no voice is set or the API answers with a status other than 200."}
+
+{^for "src/public/speech_engines/framed_synthesize" ^doc "Synthesizes one text segment through a framed helper worker (Piper or the macOS helper): sends the text with rate, speaker, voice and language, reads the PCM packets up to the empty terminator packet, then calls `emit` with each. Reading finishes before `emit` runs, so downstream playback credit never holds the protocol lock. It raises `AudioError` when the helper rejects the request, the worker is closed or the response passes 16 MiB, and retires the worker if a response was interrupted."}
+
+{^for "src/public/speech_engines/local_whisper_url" ^doc "Returns the whisper.cpp endpoint from `GENE_WHISPER_URL`. It raises `AudioError` when it is unset, or when it is not an `http://127.0.0.1:` or `http://localhost:` loopback URL."}
+
+{^for "src/public/speech_engines/mac_helper" ^doc "Returns the path of the macOS speech helper executable from `GENE_MAC_SPEECH_HELPER`, or nil when unset or blank."}
+
+{^for "src/public/speech_engines/mac_reason" ^doc "Returns nil when the macOS speech helper is configured and exists, otherwise the message telling the operator to build `src/audio/build_mac.gene` and set `GENE_MAC_SPEECH_HELPER`. It is the `available` check of both macOS rows."}
+
+{^for "src/public/speech_engines/mac_synthesizer_row" ^doc "Returns the `macos` synthesizer row: not streaming, `auto` rank 30, an in-flight synthesis is allowed to finish rather than cancelled, backed by the macOS helper in `--tts` mode. Opening it raises `AudioError` when the helper does not initialize."}
+
+{^for "src/public/speech_engines/nonempty" ^doc "Returns the trimmed text of a value, or nil when the value is absent or blank."}
+
+{^for "src/public/speech_engines/piper_model" ^doc "Returns the Piper voice model path from `GENE_PIPER_MODEL`, or nil when unset or blank."}
+
+{^for "src/public/speech_engines/piper_open" ^doc "Starts the Piper helper (`src/audio/piper_worker.py`) with the interpreter `GENE_PIPER_PYTHON` (default `python3`) and the voice model, waits for its ready message and returns the worker resource with its PCM `format`. It raises `AudioError` when Piper does not initialize, and closes the worker before raising."}
+
+{^for "src/public/speech_engines/piper_row" ^doc "Returns the `piper` synthesizer row: not streaming, `auto` rank 20, an in-flight synthesis is allowed to finish rather than cancelled. It is available when `GENE_PIPER_MODEL` names an existing voice file."}
+
+{^for "src/public/speech_engines/speech_segments" ^doc "Splits text into the segments a non-streaming synthesizer speaks one at a time: words are packed up to about 60 bytes for the first segment and about 300 afterwards, and a word ending in `.`, `!` or `?` closes a segment. It returns the list of segment strings."}
+
+{^for "src/public/speech_engines/whisper_row" ^doc "Returns the `whisper_local` recognizer row: mode `segments`, `auto` rank 20, available when `GENE_WHISPER_URL` is set. Its `open` requires a loopback URL and opens an HTTP client; `transcribe` is `whisper_transcribe`."}
+
+{^for "src/public/speech_engines/whisper_transcribe" ^doc "Transcribes one PCM segment: encodes it as 16 kHz WAV and posts it to the whisper.cpp `/inference` endpoint with `settings/language` (default `en`) and `settings/context` as the prompt, then returns the trimmed transcript text. It raises `AudioError` when the server answers with a status other than 200 or returns no text (30 second timeout)."}
+
+{^for "src/public/speech_engines/whisper_url" ^doc "Returns the `GENE_WHISPER_URL` value trimmed, or nil when unset or blank."}

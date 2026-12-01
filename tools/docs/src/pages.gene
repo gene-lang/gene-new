@@ -447,14 +447,21 @@
           (do
             (lines .push module/doc)
             (lines .push "")))
-        (let usage (if (== module/module "gene")
-          "Built in as `$…`."
-          elif (starts_with? module/module "gene/")
-          ($str/join ["Built in as `$" tail "/…`."] "")
-          else
-          (import_usage module/module)))
-        (lines .push usage)
-        (lines .push "")))
+        # A module that exists only as a declaration file has nothing to
+        # import; its own prose says how its names are reached.
+        (let declared_only (&& ($present? module/source) (ends_with? module/source ".doc.gene")
+                               (not (== module/module "gene"))
+                               (not (starts_with? module/module "gene/"))))
+        (if (not declared_only)
+          (do
+            (let usage (if (== module/module "gene")
+              "Built in as `$…`."
+              elif (starts_with? module/module "gene/")
+              ($str/join ["Built in as `$" tail "/…`."] "")
+              else
+              (import_usage module/module)))
+            (lines .push usage)
+            (lines .push "")))))
     (if (> page_count 1)
       (do
         # One line names every page, its first and last entry, and its size in

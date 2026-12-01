@@ -1,5 +1,5 @@
 # Quick-decision engine rows contributed by the decisions built-in
-# (docs/decisions.md). Each row answers in the service's portable shape; the
+# (docs/book/decisions.md). Each row answers in the service's portable shape; the
 # service validates every answer centrally, so a row only maps its transport.
 (mod decision_engines)
 (import $io/IoResource)

@@ -1,0 +1,19 @@
+(mod voice_protocol @doc "The binary audio frames and flow-control state of the voice socket.\n\nThe browser and the host exchange 16-bit little-endian mono PCM in frames with a nine-byte header (kind, stream id, sequence); the sequence belongs to one PCM stream only. This module encodes and decodes frames, tracks one microphone utterance (`new_capture`, `capture_frame`) and the playback credit that stops the host from sending faster than the browser plays (`new_credit`, `charge_playback`, `playback_ack`, `playback_credit`). Violations raise `AudioError`.")
+
+{^for "src/public/voice_frames/capture_frame" ^doc "Appends one decoded microphone frame to an utterance created by `new_capture`, advancing its `next` sequence and byte count, and returns nil. It raises `AudioError` when the capture is not `capturing`, the frame is not kind 1, belongs to another stream, is out of sequence, is longer than 640 bytes (20 ms), or the utterance would pass 120 seconds of audio."}
+
+{^for "src/public/voice_frames/charge_playback" ^doc "Charges `count` bytes of PCM sent to the player against its credit and counts one more sent frame; it returns nil. It raises `AudioError` when `count` is not positive and even, or exceeds `playback_credit`."}
+
+{^for "src/public/voice_frames/decode_audio_frame" ^doc "Parses a frame into `{^kind ^stream ^sequence ^pcm}`. It raises `AudioError` unless the frame has the nine-byte header and a whole number of 16-bit samples (11 to 65545 bytes), kind 1 (microphone) or 2 (playback) and a non-zero stream id."}
+
+{^for "src/public/voice_frames/encode_audio_frame" ^doc "Builds a frame: one kind byte (1 microphone, 2 playback), the stream id and sequence as little-endian 32-bit integers, then the PCM. It raises `AudioError` (`Invalid audio frame.`) for another kind, a stream id outside 1 to 4294967295, a negative or too large sequence, or PCM that is empty, longer than 65536 bytes or an odd length."}
+
+{^for "src/public/voice_frames/new_capture" ^doc "Returns the state of one microphone utterance for capture `id` and `stream`: `{^id ^stream ^next 0 ^chunks [] ^bytes 0 ^state capturing}`. `capture_frame` fills it."}
+
+{^for "src/public/voice_frames/new_credit" ^doc "Returns the playback credit state for a player consuming `rate` samples per second: `{^rate ^sent 0 ^played 0 ^sequence 0}`. The credit is two seconds of audio."}
+
+{^for "src/public/voice_frames/playback_ack" ^doc "Records the absolute number of PCM bytes the browser reports as played and returns nil. It raises `AudioError` (`Invalid player acknowledgement.`) when the figure goes backwards, passes what was sent, or is odd, which fences stale player reports."}
+
+{^for "src/public/voice_frames/playback_credit" ^doc "Returns how many bytes may still be sent: two seconds of audio at the credit's rate (rate x 4 bytes) minus the bytes sent and not yet reported played, never below 0. A paused player stops its own credit."}
+
+{^for "src/public/voice_frames/protocol_error" ^doc "Raises `AudioError` with the given message. It never returns."}

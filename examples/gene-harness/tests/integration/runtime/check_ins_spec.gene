@@ -1,4 +1,4 @@
-# Round check-ins end to end (docs/decisions.md), with a scripted engine row.
+# Round check-ins end to end (docs/book/decisions.md), with a scripted engine row.
 (import $test/[describe it])
 (import isolated run_spec test_controller ^from "../../support")
 (import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")

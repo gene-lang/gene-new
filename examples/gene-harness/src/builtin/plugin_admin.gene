@@ -48,11 +48,11 @@
            (administration .CompositionHost:revert id revision ^expected expected))})
       (contribute_doc host "harness/plugin_manager"
         "Review plugin capabilities, validate batches, revert versions, and repair startup."
-        "examples/gene-harness/docs/plugin-manager-guide.md" ^tags ["plugins" "manager" "recovery" "history" "revert"])
+        "examples/gene-harness/docs/book/plugins.md" ^section "The plugin manager" ^tags ["plugins" "manager" "recovery" "history" "revert"])
       (contribute_doc host "harness/turn-participants"
         "Add owned turn callbacks, checked optional Outcome fields and source policies."
-        "examples/gene-harness/docs/turn-participants.md"
+        "examples/gene-harness/docs/book/participants.md"
         ^tags ["plugins" "turn" "outcome" "memory" "extensions" "initiators"])
       (contribute_doc host "harness/plugins"
         "Author self-describing plugins; publication, restricted imports, inert declarations and lifecycle."
-        "examples/gene-harness/docs/plugins.md" ^tags ["plugins" "register" "publish" "discovery" "dependencies" "modules"]))))
+        "examples/gene-harness/docs/book/plugins.md" ^tags ["plugins" "register" "publish" "discovery" "dependencies" "modules"]))))

@@ -1,0 +1,5 @@
+(mod model_page @doc "The standalone Models page of the models plugin.\n\n`model_page` renders the complete HTML document (connections, shared default, add-endpoint and add-model forms) around the plugin's client asset, and `model_styles` is its stylesheet. The host passes its theme data in, so the page imports no private host module; the models plugin provides the function under the `models/page` seam.")
+
+{^for "src/public/model_page/model_page" ^doc "Returns the HTML text of the Models page for one workspace. It takes the page's client `asset`, the `appearance` with the rendered theme (`theme`, `mode`, `density`, `text_size`, `content_width`, `stylesheet`, optional `preloads`), the workspace root (published only as a SHA-256 `data-workspace-id`) and the host's base CSS text. The page carries the theme as data attributes and links the theme stylesheet."}
+
+{^for "src/public/model_page/model_styles" ^doc "The page stylesheet text, with `@compact` already expanded to the compact container query. The host registers it together with its base styles."}

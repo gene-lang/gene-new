@@ -1,0 +1,3 @@
+(mod workspace_paths @doc "Where the Harness manager root is.\n\nThe manager root holds the workspaces' shared state, including the shared `.gene-harness/models.gene`. The CLI, the models host and the settings services resolve it with this module so every one of them picks the same directory.")
+
+{^for "src/public/workspace_paths/manager_root_path" ^doc "Returns the absolute manager root. The first non-empty of `^explicit` (the `--root` value), `^environment` (default `GENE_HARNESS_ROOT` from the process environment) and `$HOME/.gene-harness-root` is used, and a relative result is resolved against the launch directory. It raises `ServiceError` with code `invalid_workspace_settings` when none is set and `HOME` is empty."}

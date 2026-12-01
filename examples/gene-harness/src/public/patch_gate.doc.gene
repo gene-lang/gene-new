@@ -1,0 +1,11 @@
+(mod patch_gate @doc "The workspace write gate and path rules shared by the patch tool and the editor.\n\nBoth hold the same per-root gate while they prepare, record and commit a change, so an editor save and a model patch never interleave on one workspace root. Plugins that write workspace files should take the gate with `with_patch_gate` and check relative paths with `checked_path`; failures raise `PatchError`.")
+
+{^for "src/public/patch_gate/PatchError" ^doc "Raised for an unusable patch target path. Its message states the reason, for example `invalid relative patch path <path>`."}
+
+{^for "src/public/patch_gate/checked_path" ^doc "Returns `path` when it is a workspace-relative path: not empty, not absolute, free of NUL and without a `..` segment. It raises `PatchError` (`invalid relative patch path <path>`) otherwise."}
+
+{^for "src/public/patch_gate/patch_error" ^doc "Raises `PatchError` with the given message. It never returns."}
+
+{^for "src/public/patch_gate/temporary_path" ^doc "Returns the sibling path a write to `target` is staged in before its rename: `.<name>.gene-harness-tmp` in the target's directory."}
+
+{^for "src/public/patch_gate/with_patch_gate" ^doc "Runs the function `body` while holding the process-wide gate for the real path of `root`, and returns its result. Callers on the same root run one at a time, whichever module they come from; `root` must exist. Hold the gate across preparation, the durable response record and the commit or rollback."}

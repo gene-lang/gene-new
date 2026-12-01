@@ -39,4 +39,4 @@ Return only one JSON object with an integer score from 0 through 100, a nonempty
              (if ($present? value) (request .put key value)))
            (run_image_workflow images request))})
       (contribute_doc host "image/usage" "Generate and review PNG images through replaceable plugins."
-        "examples/gene-harness/docs/image-generation.md" ^tags ["image" "generate" "edit" "png"]))))
+        "examples/gene-harness/docs/book/media.md" ^section "Generate an image" ^tags ["image" "generate" "edit" "png"]))))

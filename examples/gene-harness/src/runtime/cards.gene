@@ -1,4 +1,4 @@
-# Conversation cards (docs/cards.md): values a response places in its session.
+# Conversation cards (docs/book/cards.md): values a response places in its session.
 # A card is data in the session stream, not an installed extension. A live
 # card keeps the source of its view and update functions and evaluates it in a
 # fresh environment on every call, so nothing depends on the turn that made it.

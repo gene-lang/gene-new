@@ -1,0 +1,13 @@
+(mod model_content @doc "Provider-independent image parts of a model message.\n\nHistory keeps media ids; at the model boundary a message may carry `images` (`{^mime ^data ^detail}` with base64 data), and these functions expand them into the content shape of each wire protocol. Provider adapters and plugins that build their own request bodies use them so image rules are checked in one place; every failure is a `ProviderError`.")
+
+{^for "src/public/model_content/anthropic_content" ^doc "Returns the Anthropic Messages content blocks for one message: a `text` block unless the text is empty and images follow, then one base64 `image` block per image. It raises `ProviderError` for invalid images."}
+
+{^for "src/public/model_content/chat_messages" ^doc "Converts a list of messages to chat-completions messages `{^role ^content}`. A message without images keeps its string content; with images the content becomes a list of `text` and `image_url` parts carrying a data URL and `detail`. It raises `ProviderError` for invalid images."}
+
+{^for "src/public/model_content/image_url" ^doc "Returns the data URL `data:<mime>;base64,<data>` for one validated image map."}
+
+{^for "src/public/model_content/message_images" ^doc "Returns the validated image list of one message (`[]` when it has none). It raises `ProviderError` unless `images` is a list, the role is `user` when images are present, each image is a map with mime `image/png`, `image/jpeg` or `image/webp` and non-empty string data, and `detail` is `auto`, `low` or `high`."}
+
+{^for "src/public/model_content/require_text_messages" ^doc "Checks that no message carries images, for a transport that accepts text only. It returns nil, or raises `ProviderError` naming `provider` and the image-capable alternatives."}
+
+{^for "src/public/model_content/responses_content" ^doc "Returns the OpenAI Responses content parts for one message: an `input_text` part (`output_text` for an assistant message) unless the text is empty and images follow, then one `input_image` part per image. It raises `ProviderError` for invalid images."}

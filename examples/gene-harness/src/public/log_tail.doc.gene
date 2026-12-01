@@ -1,0 +1,55 @@
+(mod log_tail @doc "Bounded, resumable reading of the Harness host log.\n\nThe log is one active segment plus at most one previous segment (`host.log` and `host.log.1`). `read_log` delivers the newest lines on a first call and, given the opaque `cursor` string of the previous reply, only the lines after it: the cursor names the segment, a byte offset on a line boundary and a SHA-256 digest of the segment's prefix, and the digest tells a continuation from a rotated or truncated file. Only complete lines advance the cursor, so a UTF-8 sequence or a secret split across a write boundary is never delivered in halves. When continuity cannot be proved the reply has `^state \"gap\"` and restarts from the available tail. Every function except `read_log` is a step of that algorithm. A plugin imports it as `(import read_log ^from \"src/public/log_tail.gene\")`.")
+
+{^for "src/public/log_tail/read_log" ^doc "Takes a `source` name (written into the cursor), the active and previous log paths, the `cursor_text` (empty for a first read), an `options` map and a `redact` function from text to text, and returns a map `{^ok ^state ^lines ^raw_lines ^cursor ^gap ^note ^truncated ^skipped ^bytes}`. `state` is `ok`, `gap`, `absent` (no log files) or `unreadable` (invalid UTF-8; `message` explains); `lines` are rendered with `render_text` when they parse as records, `raw_lines` are the redacted source lines. Options are `max_bytes` (default 65536, at least 4096), `max_line_bytes` (default 8192, at least 256, held below `max_bytes`) and `initial_lines` (default 200, at least 1, used only for a first read); an unusable cursor or one from another source is treated as a first read. It does not raise."}
+
+{^for "src/public/log_tail/int_or" ^doc "Returns `value` when it is an Int, its parsed value when it is a numeric string, and `fallback` for nil or anything else."}
+
+{^for "src/public/log_tail/text_or" ^doc "Returns `value` when it is a string and `fallback` (default empty string) for nil or anything else."}
+
+{^for "src/public/log_tail/min_int" ^doc "Returns the smaller of two integers."}
+
+{^for "src/public/log_tail/max_int" ^doc "Returns the larger of two integers."}
+
+{^for "src/public/log_tail/encode_cursor" ^doc "Returns the cursor string for a read position: JSON `{v: 1, source, segment, offset, prefix}`. Callers treat it as an opaque token."}
+
+{^for "src/public/log_tail/decode_cursor" ^doc "Parses a cursor string for `source` and returns `{^segment ^offset ^prefix}`, or nil when the text is empty, is not JSON, has another version or source, names a segment other than `active` or `previous`, or has a negative offset."}
+
+{^for "src/public/log_tail/read_raw" ^doc "Returns the bytes of the file at `path`, or nil when the path is empty, the file does not exist or it cannot be read."}
+
+{^for "src/public/log_tail/last_newline" ^doc "Returns the index of the last newline byte in `raw`, or -1 when there is none."}
+
+{^for "src/public/log_tail/leading_partial" ^doc "Returns how many of the first three bytes of `raw` are UTF-8 continuation bytes (0x80 to 0xBF), the tail of a character whose start lies at the end of the previous segment."}
+
+{^for "src/public/log_tail/parse_segment" ^doc "Splits a segment's bytes (nil for a missing file) into `{^ok true ^present ^size ^lines ^starts ^incomplete}`: the complete lines, the byte offset where each starts, and the offset of the unterminated tail. Leading continuation bytes left by a rotation are skipped, and invalid UTF-8 gives `{^ok false ^present true ^message ...}`."}
+
+{^for "src/public/log_tail/prefix_digest" ^doc "Returns the SHA-256 hex digest of the first `offset` bytes of `raw`, with the offset clamped into the data."}
+
+{^for "src/public/log_tail/prefix_matches" ^doc "Returns true when the segment is readable, `offset` lies within it and the digest of its first `offset` bytes equals `prefix`, which shows that the cursor was taken from this same file."}
+
+{^for "src/public/log_tail/render_line" ^doc "Returns `{^text ^truncated}` for one line: the line itself when it is at most `max_line` bytes, otherwise its first `max_line` bytes followed by ` … [line truncated]` with `truncated` true."}
+
+{^for "src/public/log_tail/collect" ^doc "Collects the lines of a parsed segment from byte offset `start`, redacting and truncating each, until the `max_bytes` budget is reached (always at least one line). It returns `{^ok ^lines ^raw_lines ^bytes ^end ^consumed ^truncated ^skipped}` where `end` is the offset after the last delivered line and `consumed` says whether all complete lines were delivered, or `{^ok false ^message}` when `start` is outside the segment or not on a line boundary. A start at the end or at the unterminated tail returns no lines."}
+
+{^for "src/public/log_tail/tail_start" ^doc "Returns the byte offset at which the newest lines begin that fit the `initial_lines` count and `max_bytes` budget after redaction and truncation; the segment size when it has no complete line."}
+
+{^for "src/public/log_tail/empty_response" ^doc "Returns a response with no lines and an empty cursor for a `state` such as `absent` or `unreadable`, carrying a `message` that says why."}
+
+{^for "src/public/log_tail/finish" ^doc "Builds the reply for a delivered batch: it redacts and renders the payload's lines, sets `state` to `gap` when a gap text is given and `ok` otherwise, and encodes the new cursor from the segment name, the payload's `end` offset and the digest of the prefix to it. The optional `^note` text describes a rotation event."}
+
+{^for "src/public/log_tail/remaining_budget" ^doc "Returns the bytes left of `max_bytes` after `used`, never below 0."}
+
+{^for "src/public/log_tail/combined_finish" ^doc "Merges the last batch of the previous segment and the first batch of the active segment into one reply positioned in the active segment, with the counts added."}
+
+{^for "src/public/log_tail/finish_waiting_previous" ^doc "Replies when the previous segment ends in the middle of a line that the active file cannot complete yet: it delivers the complete lines and parks the cursor on the unterminated tail, with the note `waiting for the rest of a rotated line`, so the next poll can join and redact the whole line."}
+
+{^for "src/public/log_tail/join_rotation" ^doc "Handles a line split by rotation: joins the previous segment's unterminated tail with the first active line before decoding, rendering and redacting it, then delivers as many following active lines as the budget allows, with the note `joined a line split by rotation`. It falls back to `finish_waiting_previous` when the active file has no complete line, and returns an `unreadable` response when the joined bytes are not UTF-8."}
+
+{^for "src/public/log_tail/continue_previous" ^doc "Continues after the first batch from the previous segment: stops there with the note `host log rotated` when the budget cut the batch short, joins a split line when the segment ends mid-line, and otherwise appends the start of the active segment within the remaining budget."}
+
+{^for "src/public/log_tail/resume_previous_segment" ^doc "Reads from the cursor's offset in the previous segment, then continues into the active segment through `continue_previous`; returns an `unreadable` response when the previous segment cannot be read."}
+
+{^for "src/public/log_tail/resume_active" ^doc "Resumes a cursor that names the active segment. If the active file still has the cursor's prefix it delivers the rest of it; if the previous segment has the prefix the file rotated, so it finishes the previous segment first; otherwise it reports a gap through `resume_after_gap`."}
+
+{^for "src/public/log_tail/resume_previous" ^doc "Resumes a cursor that names the previous segment: continues from it when the prefix still matches, otherwise reports a gap through `resume_after_gap`."}
+
+{^for "src/public/log_tail/resume_after_gap" ^doc "Reports lost continuity: delivers the newest `initial_lines` lines of the active segment (of the previous one when there is no active file) with `^state \"gap\"` and the message `log continuity lost; resumed from the available tail`. `read_log` passes 200 for `initial_lines` here, whatever its option says."}

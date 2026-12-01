@@ -1,0 +1,3 @@
+(mod file_lock @doc "A cross-process file lock that waits a bounded time.\n\nThe Harness uses it to serialize writers of shared files such as account records, settings and workspace state. A plugin imports it as `(import try_lock_wait ^from \"src/public/file_lock.gene\")`.")
+
+{^for "src/public/file_lock/try_lock_wait" ^doc "Takes a lock file `path` and a `wait_ms` budget (a negative value counts as 0) and retries `$fs/try_lock` every 10 ms or less. It returns the lock handle as soon as the lock is held, or nil when the budget runs out; close the handle (`lock/.close`) to release it. The lock also excludes other holders in the same process, and it raises nothing for contention."}

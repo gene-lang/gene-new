@@ -75,4 +75,4 @@
          ^fn (fn [^trigger trigger = nil] (list_occurrences scheduler ^trigger trigger))})
       (contribute_doc host "harness/triggers"
         "Schedule heartbeat, one-shot and cron work; policies and verification."
-        "examples/gene-harness/docs/triggers.md" ^tags ["schedule" "heartbeat" "cron" "triggers"]))))
+        "examples/gene-harness/docs/book/triggers.md" ^tags ["schedule" "heartbeat" "cron" "triggers"]))))

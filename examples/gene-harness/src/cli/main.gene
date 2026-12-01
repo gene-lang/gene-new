@@ -68,7 +68,7 @@ Use --file FILE for send/run text, --no-wait for operator commands,
   (if_not (["round" "command"] .contains? kind) (problem "Receipt kind must be round or command."))
   kind)
 
-# Cards (docs/cards.md) are interactive only in the browser; the terminal
+# Cards (docs/book/cards.md) are interactive only in the browser; the terminal
 # prints their title and text, with buttons shown as [label].
 (fn tree_text [tree] : Str
   (if (!= ($head tree) Map) (return (if ($absent? tree) "" else ($to_str tree))))

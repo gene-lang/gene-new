@@ -1,0 +1,47 @@
+(mod model_catalog @doc "The live model catalog of one manager root: providers, their connection state and models, merged with `models.gene`.\n\nThe turn loop reads only the published snapshot (`catalog_snapshot`); every file read, credential operation and network probe runs on a background worker (`run_model_catalog`) or in an explicit `refresh_catalog`. The catalog merges built-in rows, discovered rows and file overrides per provider, keeps the discovery cache in `.gene-harness/model_catalog.gene` (models and transport digests only, never connection or account records), and publishes a new frozen snapshot whenever data changes. The models host opens one catalog per composition; plugins use `list_catalog_models` and the snapshot to offer choices. Failures to save settings raise `ModelsFileError`; invalid provider data raises `ProviderError`.")
+
+{^for "src/public/model_catalog/ModelCatalog" ^doc "The state of one open catalog: its root, the `providers` function that returns the candidate provider rows, the current published snapshot, discovery data, the read `models.gene` and the refresh and worker bookkeeping. Create it with `open_model_catalog` and treat its fields as private."}
+
+{^for "src/public/model_catalog/accept_file" ^doc "Stores a `read_models_file` result as the catalog's current file state, after calling the `on_file_change` callback given at open (if any). It does not publish; follow it with `publish_catalog`."}
+
+{^for "src/public/model_catalog/adopt_catalog_connection" ^doc "Records a Harness-owned sign-in or account change for `provider` immediately: the connection is canonicalized (`ProviderError` when invalid), cached models are kept only if the transport identity is unchanged, the entry is marked stale and a refresh is requested. Probes started earlier can no longer restore the previous account's connection or models. It returns nil when the catalog is closed."}
+
+{^for "src/public/model_catalog/adopt_catalog_file" ^doc "Installs a models file that the host already applied to the provider contribution, publishes a snapshot and requests a refresh, without calling `on_file_change` again. It returns the new snapshot, or nil when the catalog is closed."}
+
+{^for "src/public/model_catalog/canonical_connection" ^doc "Cleans a connection map reported by a provider for `name`, keeping `state`, `label` (default the name), `billing` (default `unknown`), `reason`, string `account` and `transport`, and numeric `limit_remaining`. It raises `ProviderError` when the value is not a map, the state is not `ready`, `sign_in_required`, `expired` or `unavailable`, the billing is not `plan`, `metered`, `local` or `unknown`, or a metadata field is not a string."}
+
+{^for "src/public/model_catalog/canonical_models" ^doc "Returns the valid model rows of a provider's list, copying only the declared fields and dropping invalid rows, non-map entries and repeated ids. It raises `ProviderError` when the value is not a list, or when a non-empty list has no valid row."}
+
+{^for "src/public/model_catalog/catalog_failure" ^doc "Reports that a model call to `provider` was rejected with `status`. For 401 it marks the provider's connection `expired`, stale, schedules a probe in 30 seconds and publishes a snapshot; other statuses, an unknown provider and a `^transport` that no longer matches the recorded one are ignored. It returns nil."}
+
+{^for "src/public/model_catalog/catalog_snapshot" ^doc "Returns the current published snapshot: a frozen map with `id`, `revision`, `providers` (connection, merged models, `stale`, `updated_ms`, `transport` per provider), `default`, `presets`, `default_error`, `errors`, `digest` and `refreshing`. It never blocks or probes, so the turn loop can call it freely."}
+
+{^for "src/public/model_catalog/close_model_catalog" ^doc "Closes the catalog: no further snapshots are published, and the background worker is cancelled and joined. It is safe to call more than once and returns nil."}
+
+{^for "src/public/model_catalog/list_catalog_models" ^doc "Pages the models of the ready providers in a snapshot, hiding models marked `hidden`, and returns `{^models ^total ^next_offset}` (`next_offset` is nil on the last page). `^provider` restricts to one provider, `^q` keeps models whose provider, id and label contain every word of the query, `^offset` and `^limit` (1 to 200, default 50) select the page, and each item carries provider, id, label, billing and the capability fields but no account data. It raises `ProviderError` for an offset below 0 or a limit outside 1 to 200."}
+
+{^for "src/public/model_catalog/load_catalog_cache" ^doc "Loads the discovery cache `.gene-harness/model_catalog.gene` into the catalog as stale discovered models. A missing, unreadable or wrong-version file and invalid provider entries are ignored. It returns nil."}
+
+{^for "src/public/model_catalog/merge_models" ^doc "Merges the `builtin`, `discovered` and `overrides` model lists into one list for `provider`, keyed by id in order of first appearance. Fields are overlaid in that order, so a file override beats discovery, which beats the built-in row; each row gets `provider` and a `source` (`builtin`, `discovery` or `file`, the last layer that supplied the row), rows that name another provider are skipped, and a `default_effort` not listed in `efforts` is cleared."}
+
+{^for "src/public/model_catalog/open_model_catalog" ^doc "Opens the catalog of a manager `root`. `providers` is a function returning the candidate provider rows; `^on_change` receives each published snapshot, `^on_file_change` each accepted models file, `^reserved` returns the provider names `models.gene` may not use, and `^seed` carries discovered data over from a previous catalog. It loads the cache and the file, publishes the first snapshot and, unless `^start` is false, starts the background worker. It returns the `ModelCatalog`."}
+
+{^for "src/public/model_catalog/probe_provider" ^doc "Probes one candidate provider and returns its record `{^connection ^models ^transport ^provider_transport ^updated_ms ^stale}`. The `connection` and `models` callbacks run under `bounded_probe`; failures keep the previous data and mark the record stale, a 401 or 403 from the model list marks the connection `expired`, and a 404 or 405 empties the models. It does not raise for probe failures."}
+
+{^for "src/public/model_catalog/publish_catalog" ^doc "Builds a new snapshot from the file state, discovered data and candidate rows, stores it with an incremented revision and calls `on_change` with it. It does nothing when the catalog is closed and returns nil."}
+
+{^for "src/public/model_catalog/read_file" ^doc "Reads `models.gene` for the catalog's root with its reserved provider names and returns the `read_models_file` result. When the file cannot be read it returns an empty config with one `file` error and the digest `unreadable`."}
+
+{^for "src/public/model_catalog/refresh_catalog" ^doc "Runs one refresh: re-reads `models.gene`, publishes, probes the candidate providers concurrently (only those whose next probe is due when `^due_only` is true), saves the discovery cache and schedules the next refresh (30 seconds to 5 minutes, doubling, for failing providers; a day otherwise). It returns nil at once when the catalog is closed or a refresh is already running, and probe errors do not escape."}
+
+{^for "src/public/model_catalog/request_catalog_refresh" ^doc "Asks the worker for a full refresh on its next pass and returns `{^accepted true}` without waiting."}
+
+{^for "src/public/model_catalog/reserved_provider_names" ^doc "Returns the provider names a `models.gene` endpoint may not take: the result of the `reserved` callback given at open, or else the names of the candidate rows that do not come from `models.gene`."}
+
+{^for "src/public/model_catalog/run_model_catalog" ^doc "The catalog worker loop, started by `open_model_catalog`: until the catalog closes it runs a refresh when one is requested or due, checks every second whether `models.gene` changed (publishing, or requesting a full refresh if that fails) and sleeps 100 ms. It runs outside any turn; do not call it directly."}
+
+{^for "src/public/model_catalog/save_catalog_cache" ^doc "Writes the discovered models and transport digests to `.gene-harness/model_catalog.gene` atomically, without connection or account records. Write failures are ignored. It returns nil."}
+
+{^for "src/public/model_catalog/save_catalog_settings" ^doc "Saves a whole models config through `write_models_file`, using `expected` as the digest of the file you last read, then accepts the saved file, publishes and requests a refresh. It returns the new snapshot and raises `ModelsFileError` (`invalid_models`, `busy` or `revision_conflict`)."}
+
+{^for "src/public/model_catalog/set_catalog_default" ^doc "Sets the shared default model in `models.gene` to `selection` (`{^provider ^model}`, optional `effort`) by saving the current config with it; `expected` is the file digest you last read. It returns the new snapshot and raises `ModelsFileError` with `invalid_models` for an invalid selection or one without provider and model, or `revision_conflict` when the file changed."}

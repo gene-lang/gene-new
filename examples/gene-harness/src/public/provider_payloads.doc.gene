@@ -1,0 +1,37 @@
+(mod provider_payloads @doc "Request construction and complete-response decoding for the model transports.\n\nThe `prepare_*` functions turn a call (`{^messages ^settings ...}` with `settings` holding `model`, `effort`, `max_output` and `timeout_ms`) into the wire `{^body ^timeout_ms}` of one API family: chat completions, OpenAI Responses or Anthropic Messages. The `*_result` functions take a finished HTTP response (or its streamed body) and return `{^text ^usage}`. A response that did not finish its turn, was refused, or contains output of an unexpected kind is rejected with `ProviderError` so incomplete text is never evaluated. Credentials never enter this module. The built-in OpenRouter, Anthropic and ChatGPT providers use it; a provider plugin imports it as `(import prepare_chat chat_result ^from \"src/public/provider_payloads.gene\")`.")
+
+{^for "src/public/provider_payloads/output_budget" ^doc "Returns the output-token limit of a call: `call/max_tokens` if given, else a default by effort (8192 for none, minimal, low or unset; 16384 medium; 32768 high; 65536 xhigh; 128000 max and ultra), capped at `settings/max_output` when that is a positive integer. It raises `ProviderError` when `max_tokens` is not a positive integer."}
+
+{^for "src/public/provider_payloads/prepare_chat" ^doc "Builds a chat-completions request for `adapter`: `openrouter_chat` and `deepseek_chat` send `max_tokens`, other adapters `max_completion_tokens`, and an effort becomes `reasoning {^effort}` for OpenRouter and `reasoning_effort` otherwise. It returns `{^body ^timeout_ms}`."}
+
+{^for "src/public/provider_payloads/split_system" ^doc "Splits a message list into `{^system ^conversation}`: the contents of all `system` messages joined by a blank line, and the remaining messages in order."}
+
+{^for "src/public/provider_payloads/prepare_responses" ^doc "Builds an OpenAI Responses request (`store` false, streaming): system messages become `instructions`, assistant messages carry the phase `final_answer`, and the effort becomes `reasoning`. `^omit_budget true` leaves out `max_output_tokens`. It returns `{^body ^timeout_ms}`."}
+
+{^for "src/public/provider_payloads/prepare_messages" ^doc "Builds a streaming Anthropic Messages request: system messages become `system`, the last two assistant messages get an `ephemeral` cache checkpoint on their first block, and an effort other than `none` selects adaptive thinking with `output_config.effort`. An effort of `none` sends the model's verified thinking-off form, and raises `ProviderError` when the model has none. It returns `{^body ^timeout_ms}`."}
+
+{^for "src/public/provider_payloads/require_success" ^doc "Returns nil for an HTTP status of 200 and raises `ProviderError` (`<label> <status>: provider request failed`, carrying the status) otherwise. The response body is never copied into the message."}
+
+{^for "src/public/provider_payloads/require_messages_success" ^doc "Like `require_success` for the Anthropic API: for a failure it recognizes an exhausted credit balance (message `API credits are insufficient`), appends a valid `request-id`, and sets `^code` to the API's error type when it is a known one such as `rate_limit_error` or `overloaded_error`. It returns nil for a 200."}
+
+{^for "src/public/provider_payloads/response_json" ^doc "Returns the parsed JSON map of a 200 response. It raises `ProviderError` when the status is not 200, the body is not JSON (`<label> returned invalid JSON`) or the value is not a map."}
+
+{^for "src/public/provider_payloads/require_text" ^doc "Returns `text` when it is a string with a nonblank character, and raises `ProviderError` (`<label> returned no complete output text`) otherwise."}
+
+{^for "src/public/provider_payloads/chat_result" ^doc "Decodes a finished chat-completions response into `{^text ^usage}` from its single choice. It raises `ProviderError` when there is not exactly one choice, the finish reason is not `stop`, the model refused, or the text is empty."}
+
+{^for "src/public/provider_payloads/responses_result" ^doc "Decodes a completed Responses object into `{^text ^usage}`, joining the `output_text` blocks of the assistant messages (only the `final_answer` phase when phases are present) and ignoring reasoning items. It raises `ProviderError` for any other status, an error, incomplete details, unsupported or refused output, or empty text."}
+
+{^for "src/public/provider_payloads/messages_result" ^doc "Decodes a complete Anthropic message into `{^text ^usage}`, joining its text blocks and ignoring thinking blocks. It raises `ProviderError` unless the message is an assistant turn that stopped with `end_turn` without a refusal, and for tool use or any other block type."}
+
+{^for "src/public/provider_payloads/event_payload" ^doc "Parses the `data:` lines of one server-sent event into its JSON map, returning nil for an empty event or `[DONE]`. It raises `ProviderError` (`<label> returned invalid stream data`) when the data is not a JSON map."}
+
+{^for "src/public/provider_payloads/server_events" ^doc "Splits a complete server-sent-events body into the list of its JSON event maps in order, skipping `[DONE]` and empty events. It raises `ProviderError` when an event is not JSON."}
+
+{^for "src/public/provider_payloads/chatgpt_failure" ^doc "Raises `ProviderError` for a failed ChatGPT call: `code` is kept when it looks like `[a-z][a-z0-9_]{0,95}` (else `provider_error`), the known plan-sharing codes map to a status and a recovery message, and `^status`, `^shape`, `^param` and `^request_id` are added to the message after validation. It never returns, and never includes the raw service text."}
+
+{^for "src/public/provider_payloads/responses_stream_result" ^doc "Decodes the complete body of a streamed Responses call into `{^text ^usage}` from its single `response.completed` event. It raises `ProviderError` for a non-200 status, an `error`, `response.failed` or `response.incomplete` event, more than one completion, or a stream that ends without one; with label `chatgpt` errors go through `chatgpt_failure`."}
+
+{^for "src/public/provider_payloads/stream_index" ^doc "Returns the content-block `index` of a stream event and raises `ProviderError` (`<label> stream referenced an unknown content block`) when it is not an integer naming a block already started."}
+
+{^for "src/public/provider_payloads/messages_stream_result" ^doc "Assembles the complete body of a streamed Anthropic call into `{^text ^usage}`: it follows message, content-block and delta events, accepts text, thinking and signature deltas, and ends with `messages_result`. It raises `ProviderError` for an error event, an event out of order, data after `message_stop`, an unclosed block, or a stream that ends before `message_stop`."}

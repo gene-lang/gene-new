@@ -39,4 +39,4 @@
               (close_transport transport)))))
       (contribute_doc host "harness/channels"
         "Slack accounts, thread sessions, operator trust and queue controls."
-        "examples/gene-harness/docs/channels.md" ^tags ["slack" "channels" "sessions"]))))
+        "examples/gene-harness/docs/book/channels.md" ^tags ["slack" "channels" "sessions"]))))

@@ -1,0 +1,25 @@
+(mod computer @doc "Functions of the `computer` plugin for driving windows the operator granted to a conversation. The operator selects a window with `/computer allow PID WINDOW` (or `/computer browser PID WINDOW`); the response then observes it, acts on what it observed and observes again to verify. `computer_observe`, `computer_act` and `computer_receipt` append their result as a `computer` prompt item, so end the turn with an Outcome prompt to read it. Operations need an open turn in a conversation and raise `ServiceError` with code `turn_required`, `session_required` or `unavailable` otherwise.")
+
+(fn computer_targets [] : Any
+  ^errors [ServiceError]
+  @for "src/api/computer/computer_targets"
+  @doc "Returns the windows and browser pages the operator granted to this conversation, as an immutable list; an empty list means the operator has not selected one with `/computer`. Target ids are valid until the host restarts."
+  nil)
+
+(fn computer_observe [target : Str ^query : Str = ""] : Any
+  ^errors [ServiceError]
+  @for "src/api/computer/computer_observe"
+  @doc "Observes one granted `target` and returns `{^target ^observation ^state ^content ^isError}`; `observation` is the id `computer_act` needs, and screenshots in `content` are stored as media and shown on the next turn. `^query` narrows a large accessibility tree. The result is also appended to the next prompt."
+  nil)
+
+(fn computer_act [target : Str, observation : Str, name : Str, params : Any, request : Str] : Any
+  ^errors [ServiceError]
+  @for "src/api/computer/computer_act"
+  @doc "Dispatches the action `name` (`click`, `type`, `key`, `scroll`, or `navigate` for a browser) once on `target`, using the `observation` id from a fresh `computer_observe` and the stable `request` id; `params` holds the action's fields such as `{^element_token ...}`. It returns the durable receipt, which is also appended to the next prompt, and a repeated `request` id returns the earlier receipt without dispatching again. Observe again afterwards; an `unknown` receipt means the action may have happened."
+  nil)
+
+(fn computer_receipt [request : Str] : Any
+  ^errors [ServiceError]
+  @for "src/api/computer/computer_receipt"
+  @doc "Reads the durable outcome of the action with `request` id without dispatching anything, including after a restart, and appends it to the next prompt. Use it to learn whether an action whose result was lost took effect."
+  nil)

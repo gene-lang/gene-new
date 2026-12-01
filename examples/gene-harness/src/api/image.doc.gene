@@ -1,0 +1,7 @@
+(mod image @doc "The image generation function of the `image` plugin. A response calls `image_generate` once per user request; the workflow generates a PNG, has the main model review it and refines it until the score reaches 85 or the attempt limit is used. It needs an enabled generator plugin such as `image_openrouter` and runs only inside a model response of a named conversation.")
+
+(fn image_generate [prompt : Str ^reference_images = [] ^max_attempts : Int = 3 ^generator = nil ^generation_model = nil ^size = nil ^background = nil] : Any
+  ^errors [ImageError]
+  @for "src/api/image/image_generate"
+  @doc "Generates one PNG for `prompt`, reviews each candidate and refines it up to `^max_attempts` (1–10), then returns the finished run: `run_id`, `state`, `image_id`, `image` (a media descriptor), `score`, `comments`, `revision`, `attempts_used`, `stop_reason` (`target_reached` or `attempt_limit`), `usage` and `recall`. `prompt` must hold the complete requirements; `^reference_images` lists earlier media ids, `^size` defaults to `1024x1024` and `^background` is `auto`, `transparent` or `opaque`. It raises `ImageError` with a `^code` such as `invalid_request`, `response_required`, `round_conflict` or `generator_unavailable`; a second call in the same round with the same inputs returns the earlier run with `reused` true."
+  nil)

@@ -1,5 +1,5 @@
 # Whether a channel message that does not mention the assistant is meant for it
-# (docs/decisions.md, "Channel messages"). A quick decision with a short
+# (docs/book/decisions.md). A quick decision with a short
 # deadline; any other status keeps the channel's own rule.
 (mod addressed)
 (import decide decision_available? ^from "./decision_service")

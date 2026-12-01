@@ -1,0 +1,55 @@
+(mod response @doc "The names the Harness binds in every response, in `/run` and in cards, besides the functions that plugins contribute: `Outcome`, `append_prompt`, `attachment`, `recall`, `doc`, `discover`, `card`, `card_update` and `card_state`. They are ordinary bindings; a response calls them without importing anything. The objects `workspace`, `manager` and `session` are documented in `src/api/objects`, and the plugin-contributed functions have one page per owning plugin under `src/api`.")
+
+(fn Outcome [^done = nil ^prompt = nil ^reply = nil ^questions = nil ^attention = nil ^extensions = nil] : Any
+  ^errors [OutcomeError]
+  @for "src/api/response/Outcome"
+  @doc "Builds the value a response returns to say what happens next, for example `(Outcome ^prompt \"checked\")` or `(Outcome ^done true ^reply \"Finished.\")`. A response that returns something other than an `Outcome` is treated as `(Outcome ^prompt value)`; an invalid combination of fields raises `OutcomeError` when the Harness validates the result. The type itself is documented at `src/agents/outcome/Outcome`."
+  nil)
+
+(fn append_prompt [label : Str, value] : Any
+  ^errors [OutcomeError TurnClosed]
+  @for "src/api/response/append_prompt"
+  @doc "Adds `value` to the prompt of the next turn under the id `<turn>.<label>` and returns `value`. `label` must be a string literal matching `[a-z0-9_]+`, because the Harness rewrites the call before evaluation and records the source form of `value`; any other label raises `OutcomeError` with the response line. Calling it after the turn has closed raises `TurnClosed`. Use it to feed the model data that the response computed, instead of printing it."
+  nil)
+
+(fn attachment [name : Str] : Str
+  ^errors [OutcomeError]
+  @for "src/api/response/attachment"
+  @doc "Returns the raw text of the attachment named `name` in the current response, the body of a `<<<name END` block that follows the code. It raises `OutcomeError` with the message `unknown attachment <name>` when the response has no such block. Use it to move text that is awkward to quote, such as source code with quotes or newlines, into a call."
+  nil)
+
+(fn recall [id : Str] : Any
+  ^errors [HistoryError OutcomeError]
+  @for "src/api/response/recall"
+  @doc "Returns the full text that the history abbreviated as `[elided ... bytes; (recall \"id\")]`, for an `id` printed in that marker such as `\"3.label\"` (turn number and item label); a plugin can register a prefix with the `recall_sources` registry for ids of its own. It raises `HistoryError` with `unknown or expired recall id <id>` when the body is not kept, and `OutcomeError` with the same message when the evaluation has no recall source. Use it instead of re-running work or copying an elided marker into a new attachment."
+  nil)
+
+(fn doc [name : Str] : Str
+  ^errors [HarnessError]
+  @for "src/api/response/doc"
+  @doc "Returns the text of one documentation chapter by its name, such as `harness/objects`, from the chapters that the plugins of the current composition contribute. An unknown name raises `HarnessError` that lists the valid chapter names. Find chapter names with `discover ^kind \"docs\"`."
+  nil)
+
+(fn discover [query : Str = "" ^kind kind : Str = "" ^owner owner : Str = "" ^limit limit : Int = 12 ^offset offset : Int = 0] : Any
+  ^errors [HarnessError]
+  @for "src/api/response/discover"
+  @doc "Searches the metadata that active plugins contribute and returns `{^matches ^total ^next_offset}`. Each match has `kind`, `name`, `owner`, `summary`, `docs` and `tags`, and a function match also has its `signature`; every word of `query` must occur in a match. `^kind` is one of `docs`, `functions`, `commands`, `input_modes`, `providers`, `image_generators`, `hooks`, `web_components` or `seams`, `^owner` is a plugin id, and `^next_offset` is passed as `^offset` for the next page. An unknown kind or a `^limit` outside 1–100 or a negative `^offset` raises `HarnessError`; no callback of a result runs."
+  nil)
+
+(fn card [id, tree = nil ^title title = nil ^state state = nil ^view view = nil ^update update = nil] : Any
+  ^errors [OutcomeError CardError]
+  @for "src/api/response/card"
+  @doc "Shows or replaces the card `id` (`[a-z0-9][a-z0-9_]{0,39}`) in the conversation and returns `{^id ^title ^kind ^definition_revision ^revision ^outline ^warnings}`. A static card takes `tree`, a component tree, and a live card takes `^title`, a literal `(fn ...)` as `^view` with `^state`, and optionally a literal `(fn ...)` as `^update`; the two shapes cannot be mixed. It must be written as a direct `(card ...)` form so the Harness can keep the function sources: a call through a variable, or a `^view` or `^update` that is not a literal `fn`, raises `OutcomeError`, and an invalid card raises `CardError` with a code such as `invalid_request` or `too_large`."
+  nil)
+
+(fn card_update [id, state] : Any
+  ^errors [CardError]
+  @for "src/api/response/card_update"
+  @doc "Replaces the `state` of the live card `id` and returns `{^id ^revision ^live}` when the card was defined by this round, which then shows the new state at once, or `{^id ^revision ^stale}` for an earlier round's card, which stores the state and waits for the user to redraw it. It raises `CardError` with code `not_found` for an unknown card and `invalid_request` for a static card or a state that is too large."
+  nil)
+
+(fn card_state [id] : Any
+  ^errors [CardError]
+  @for "src/api/response/card_state"
+  @doc "Returns `{^id ^title ^kind ^state ^definition_revision ^revision ^stale}` for the card `id` of this session, including progress that `card_update` has not yet made durable. It raises `CardError` with code `not_found` for an unknown card. Use it to read what the user changed in a live card."
+  nil)

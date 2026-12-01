@@ -1,0 +1,28 @@
+(mod notifications @doc "Functions of the `notifications` plugin for the operator's message inbox. A response posts a message the operator sees in the notification list, updates a keyed one, and reads or clears retained messages. Messages posted from a response have the source `operator`, and a response can change or clear only messages of that source.")
+
+(fn notification_post [message : Any] : Any
+  @for "src/api/notifications/notification_post"
+  @doc "Posts a message to the inbox. `message` is a map with a required `^title` (up to 256 bytes) and optional `^summary`, `^detail`, `^severity` (`info`, `success`, `warning` or `error`), `^key` (a stable id; posting the same key again revises the message), `^scope` (`workspace` or `session`), `^origin`, `^actions` (up to eight) and `^expires_at`. It does not raise on a rejected message: it returns `{^ok true ^id ^revision ^sequence}` on success or `{^ok false ^code ^message}`, so check `ok` before reporting success."
+  nil)
+
+(fn notification_update [id : Str, changes : Any] : Any
+  @for "src/api/notifications/notification_update"
+  @doc "Changes fields of the message `id` that this source posted with a `^key`, by merging the map `changes` over its definition, and returns the same `{^ok ...}` result as `notification_post`. An unkeyed message, a message of another source, or a changed `^key` yields `{^ok false ^code ^message}` with code `invalid_request` or `forbidden`."
+  nil)
+
+(fn notification_list [] : Any
+  @for "src/api/notifications/notification_list"
+  @doc "Returns the inbox as an immutable record: `revision`, `watermark` (the newest sequence), `opened` (the sequence the operator has seen), `new_messages` (the unread count) and `messages`, the retained messages that are neither cleared nor expired. Each message holds `id`, `revision`, `sequence`, `source`, `key`, `severity`, `title`, `summary` and `actions`."
+  nil)
+
+(fn notification_detail [id : Str] : Any
+  ^errors [NotificationError]
+  @for "src/api/notifications/notification_detail"
+  @doc "Returns one retained message with its `detail` and the references to the original evidence. It raises `NotificationError` with code `not_found` when the message is no longer retained."
+  nil)
+
+(fn notification_clear [id : Str, revision : Int] : Any
+  ^errors [NotificationError]
+  @for "src/api/notifications/notification_clear"
+  @doc "Clears message `id` at the `revision` the caller observed, so a newer revision of the message stays visible, and returns `{^ok true}`. It clears only; it never answers a question. It raises `NotificationError` with code `not_found` for an unknown id and `invalid_request` for a revision below 1 or beyond the message's current one."
+  nil)

@@ -1,32 +1,37 @@
-# Harness documentation
+# Gene Harness documentation
 
-The reference documents describe implemented behavior. Proposals are separate
-so planned APIs are not mistaken for available features. Historical rollout
-and measurement records are available in Git history.
+The book explains the Harness in reading order, one idea per `##` section. Start with the overview, then read the chapters you need.
 
-## Reference
+| # | Chapter | Covers |
+| --- | --- | --- |
+| 1 | [Overview](book/overview.md) | what the Harness is, how a response works, how to load these docs |
+| 2 | [Getting started](book/getting_started.md) | starting a workspace, the command line, offline recovery |
+| 3 | [Turns and rounds](book/turns.md) | the turn loop, history, the budget, repair and stopping |
+| 4 | [Writing a response](book/responses.md) | the response grammar, `Outcome`, `append_prompt`, attachments, patches, questions |
+| 5 | [Objects](book/objects.md) | `workspace`, `manager` and `session` |
+| 6 | [Discovery and docs](book/discovery.md) | `discover`, `doc`, publishing a chapter |
+| 7 | [Writing a plugin](book/plugins.md) | the plugin descriptor, publishing, imports, history, the plugin manager |
+| 8 | [Contribution registries](book/registries.md) | every row a plugin can contribute, seams, ordering |
+| 9 | [Turn participants](book/participants.md) | turn callbacks, Outcome extensions, initiators |
+| 10 | [Web components](book/web_components.md) | the UI component contract |
+| 11 | [Plugin UI recipes](book/ui.md) | quickstart, forms, drafts, revisions, publication, configuration |
+| 12 | [Cards](book/cards.md) | inline conversation cards and question views |
+| 13 | [Themes and appearance](book/theming.md) | tokens, themes, guards |
+| 14 | [The browser client](book/web_client.md) | the conversation page, views, sidebar, Spotlight, editor |
+| 15 | [Notifications](book/notifications.md) | publishing, keys, actions, the inbox |
+| 16 | [Media and images](book/media.md) | attachments, documents, image generation |
+| 17 | [Voice](book/voice.md) | speech engines, spoken prompts and replies |
+| 18 | [Computer use](book/computer.md) | targets, observe and act, recovery |
+| 19 | [Channels (Slack)](book/channels.md) | transports, routes, delivery |
+| 20 | [Providers, models and effort](book/providers.md) | choosing and configuring the model |
+| 21 | [Settings](book/settings.md) | scopes, groups, plugin settings |
+| 22 | [The workspace manager](book/manager.md) | many workspaces from one root |
+| 23 | [Triggers](book/triggers.md) | schedules and heartbeats |
+| 24 | [Sub-agents](book/delegation.md) | child sessions and results |
+| 25 | [Commands, shell and REPL](book/operator_input.md) | `/run`, `/sh`, `/view`, input modes |
+| 26 | [Quick decisions and check-ins](book/decisions.md) | the decision service and round check-ins |
+| 27 | [Logging](book/logging.md) | records, types, levels, sinks |
+| 28 | [Architecture](book/architecture.md) | owners, lifetimes, storage, source map |
+| 29 | [Records and wire contracts](book/protocol.md) | durable records, model call, HTTP and event stream |
 
-- [Global objects](objects.md): `workspace`, `manager`, `session`, and how to read and change everything
-- [Settings](settings.md): the Settings screen, groups, choices, workspace and shared scopes, shortcuts
-- [Design and ownership](design.md), [protocol](protocol.md) and [contributor guide](../CONTRIBUTING.md)
-- [Plugin contract, manager and source history](plugins.md), [operator guide](plugin-manager-guide.md)
-- [Turn participants, Outcome schemas and initiators](turn-participants.md)
-- [Browser client](web-client.md), [workspace views](workspace-views.md), [components](web-components.md) and the [Gene editor panel](editor.md)
-- [Workspace manager](manager.md), [commands](commands.md), [shell](shell.md) and [REPL](repl.md)
-- [Notifications](notification.md), [cards](cards.md), [media](media.md) and [images](image-generation.md)
-- [Voice](audio.md), [computer use](computer.md), [Slack channels](channels.md) and [sub-agents](sub-agent.md)
-- [Triggers](triggers.md), [discovery](discovery.md), [sidebar](sidebar.md), [themes](theming.md) and [Claude providers](claude.md)
-- [Providers, models and effort](models.md), [Spotlight](spotlight.md)
-- [Logging](logging.md): record schema, types and targets, levels and sinks
-- [Quick decisions and round check-ins](decisions.md)
-- [UI recipes](recipes/ui.md) and [notification recipes](recipes/notifications.md)
-- [Project board example](../examples/project_board/README.md)
-- [Tests and verification commands](../tests/README.md)
-
-## Verification records
-
-- [Jev on round check-in states](verification/check-in-jev-2026-11-03.md), 2026-11-03
-
-## Proposals
-
-- [Durable memory](proposals/memory.md): planned; not implemented.
+The API reference (the functions and objects bound in a response, the plugin functions, the plugin contract and the helper modules under `src/public/`) is generated from the source into `build/docs/`. `gene doc build examples/gene-harness` writes it, and `gene doc show <id> --corpus examples/gene-harness` reads one page. Files from the earlier hand-written documentation are kept in `archive/`, which git ignores.

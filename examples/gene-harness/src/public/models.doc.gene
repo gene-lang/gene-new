@@ -1,0 +1,19 @@
+(mod models @doc "Pure operations on model catalog data, shared by the turn loop and by plugins that contribute providers.\n\nThey cover the effort ladder and how a requested effort maps onto what a model supports, model lookup, context-window and image-capability rules, validation of the `model_settings` map a session or workspace stores, and the identity digests that tell the catalog whether cached models still belong to the same account and transport. Nothing here does I/O; every failure is a `ProviderError`.")
+
+{^for "src/public/models/effort_ladder" ^doc "The ordered list of effort names the Harness knows: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`."}
+
+{^for "src/public/models/model_capabilities" ^doc "Returns `{^image_input ^image_output}` for a model row: `image_input` is `yes` or `no` from the row's `input` list, or `unknown` when the row has none; `image_output` is always `no`."}
+
+{^for "src/public/models/model_entry" ^doc "Returns the row with the given `id` from a model list (nil is an empty list), or `{^id id}` when the list has no such row. It never raises, so an unlisted model id still yields a usable row."}
+
+{^for "src/public/models/model_window" ^doc "Returns the usable context window in tokens: the row's `window` (128000 when absent) scaled by `effective_percent` (default 100) and truncated to an integer, then capped at `cap` when one is given."}
+
+{^for "src/public/models/provider_transport" ^doc "Returns a canonical digest of a provider candidate's name and declared `transport` descriptor. The catalog compares it to the digest stored with discovered data to see whether the provider's configuration changed."}
+
+{^for "src/public/models/require_model_input" ^doc "Checks that the chosen model can take the images in `messages`. It returns nil, or raises `ProviderError` (`Selected model does not support image input; choose a model with image support.`) when a message has images and the row's `input` list is present without `image`. A row without `input` is allowed."}
+
+{^for "src/public/models/resolve_effort" ^doc "Maps a requested effort onto a model row. `auto` or nil gives the row's `default_effort` (nil when none); a level the row lists is returned as is; otherwise the nearest listed level below it (or the lowest listed level when none is below) is returned, and a row listing no efforts returns nil. It raises `ProviderError` when the request is not on the effort ladder."}
+
+{^for "src/public/models/transport_identity" ^doc "Returns a string identifying the account and transport a provider is using, so cached models are reused only for the same one. It is the connection's reported `transport` when the candidate declares none, the digest of the provider name when the candidate has neither transport nor connection, and otherwise a canonical digest of the declared transport plus billing, account and reported transport."}
+
+{^for "src/public/models/validate_model_settings" ^doc "Validates a `model_settings` map and returns a thawed copy. Only `provider`, `model` and `effort` are allowed, each a non-empty string, and `model` requires `provider`. It raises `ProviderError` otherwise (`Unknown model setting <key>`, `A model id requires its provider`)."}

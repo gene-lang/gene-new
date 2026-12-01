@@ -1,6 +1,6 @@
 # Contributing to Harness
 
-Read [design](docs/design.md) for owners and lifetimes and [protocol](docs/protocol.md)
+Read [architecture](docs/book/architecture.md) for owners and lifetimes and [protocol](docs/book/protocol.md)
 for the response and record contract. Follow the repository's AGENTS.md.
 
 ## Source ownership
@@ -35,10 +35,11 @@ Edit [the event catalog](src/storage/event_catalog.gene) directly when changing
 event definitions or payload validators. Preserve persisted names, versions
 and ignorable flags unless explicitly changing the storage contract. Run the
 storage and recovery specs after changing event schemas.
-Keep reference chapters current. Retain measurement or live-service evidence
-under docs/verification when automated tests cannot reproduce it, and index it
-in docs/README.md. Completed rollout checklists and migration discussions belong
-in Git history rather than permanent reference chapters.
+Keep the book current: a change to behavior updates the chapter section that
+teaches it, and a new public function, type or protocol gets an `@doc` in its
+`.doc.gene` sidecar (`gene doc build examples/gene-harness` reports entries
+without one). Completed rollout checklists, measurement logs and migration
+discussions belong in Git history rather than in the book.
 
 ## Tooling constraints
 
