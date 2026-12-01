@@ -192,20 +192,29 @@
   (var bd : Int ($json/parse b/1))
   (|| (< ac bc) (&& (== ac bc) (< ad bd))))
 
+# Request records can also carry a boolean `delegation` flag, so only blocks in
+# the delegation phase hold a descriptor map.
+(fn delegation_revision [block : Any] : Int
+  (if ($absent? block/phase) (return -1))
+  (var phase : Str block/phase)
+  (if (!= phase "delegation") (return -1))
+  (if ($absent? block/delegation) (return -1))
+  (var revision : Int block/delegation/revision) revision)
+
 (fn merge_delegation [records : (List Any), block : Any] : (List Any)
   (var id : Str block/id)
-  (var revision : Int block/delegation/revision)
+  (var revision : Int (delegation_revision block))
   (for old in records
     (var old_id : Str old/id)
     (if (== old_id id)
-      (var previous : Int old/delegation/revision)
+      (var previous : Int (delegation_revision old))
       (if (> previous revision) (return records))))
   (merge_blocks records [block]))
 
 (fn delegation_snapshot [incoming : (List Any), current : (List Any)] : (List Any)
   (var result incoming)
   (for block in incoming
-    (if ($present? block/delegation)
+    (if (>= (delegation_revision block) 0)
       (var id : Str block/id)
       (for previous in current
         (var previous_id : Str previous/id)
