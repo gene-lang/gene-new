@@ -27,25 +27,38 @@
     (if ($str/contains? text needle) (return true)))
   false)
 
+(fn repair_page [id : Str] : Str
+  # The hint's last sentence names the page that explains the rule, so a model
+  # that needs more than one line loads that section instead of guessing.
+  $" Read (doc \"${id}\")."
+)
+
 (fn response_repair_hint [message : Str] : Str
   (if (contains_any? message ["attachment header" "unterminated attachment" "expected an attachment or patch"])
     (return
-      "Put every executable Gene form above the first <<< or *** Begin Patch block. An attachment header is exactly <<<name END, followed by raw body lines, then END on its own line. Never put code after a block."))
+      ($to_str
+        "Put every executable Gene form above the first <<< or *** Begin Patch block. An attachment header is exactly <<<name END, followed by raw body lines, then END on its own line. Never put code after a block."
+        (repair_page "book/responses/attachments"))))
   (if (contains_any? message ["character literal" "read_all:" "ParseError" "unexpected token" "expected a"])
     (return
-      "The previous response was not readable Gene. Return only Gene forms and # comments. Do not use Markdown or uncommented prose; apostrophes in uncommented prose start character literals."))
+      ($to_str
+        "The previous response was not readable Gene. Return only Gene forms and # comments. Do not use Markdown or uncommented prose; apostrophes in uncommented prose start character literals."
+        (repair_page "book/responses/forms_and_comments_only"))))
   (if ($str/contains? message "undefined symbol: println")
-    (return "Console output is ($println value). Do not call bare println."))
+    (return ($to_str "Console output is ($println value). Do not call bare println." (repair_page "book/responses/names_bound_in_a_response"))))
   (if ($str/contains? message "undefined symbol: str")
-    (return "Use ($to_str value) for string conversion, not (str value)."))
+    (return ($to_str "Use ($to_str value) for string conversion, not (str value)." (repair_page "book/responses/names_bound_in_a_response"))))
   (if ($str/contains? message "undefined symbol:")
-    (return "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."))
+    (return
+      ($to_str
+        "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
+        (repair_page "book/responses/forms_and_comments_only"))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "session/"))
-    (return "Property paths are values, not calls: write session/id, not (session/id)."))
+    (return ($to_str "Property paths are values, not calls: write session/id, not (session/id)." (repair_page "book/objects/read_by_property_path"))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "workspace/"))
-    (return "Property paths are values, not calls: write workspace/root, not (workspace/root)."))
+    (return ($to_str "Property paths are values, not calls: write workspace/root, not (workspace/root)." (repair_page "book/objects/read_by_property_path"))))
   (if (&& ($str/contains? message "expected Str") ($str/contains? message "got Nil"))
-    (return "A required value was nil. Use (?? map/key default) or check ($present? value) before passing it to a Str parameter."))
+    (return ($to_str "A required value was nil. Use (?? map/key default) or check ($present? value) before passing it to a Str parameter." (repair_page "book/responses/repair_hints"))))
   "")
 
 (fn literal_reply_hint [response]

@@ -280,7 +280,7 @@ This ends the round with that sentence as the reply. A single non-symbol value s
 
 ## Repair hints
 
-When a turn fails, the next request carries `[N.error]` with the message, then a `[repair]` block when the Harness has a hint for that message. The first rule that matches wins:
+When a turn fails, the next request carries `[N.error]` with the message, then a `[repair]` block when the Harness has a hint for that message. Each hint ends with `Read (doc "<id>").`, naming the section of this book that explains the rule. The first rule that matches wins:
 
 | Message contains | `[repair]` says |
 | --- | --- |

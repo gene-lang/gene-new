@@ -1653,3 +1653,30 @@ suite "doc builder — package corpora":
     # Every API entry has prose: the reference documents the whole surface.
     let manifest = readFile(harness / "build" / "docs" / "coverage.gene")
     check "^without_doc 0" in manifest
+
+  test "check 3 gates: every entry a book names has a summary, in every corpus":
+    # The manifest counts the entries the book's fences name (functions,
+    # types, protocols, macros) and how many have an authored summary. The
+    # counts must agree, for Gene's corpus, the Harness and every package, and
+    # no reachable runtime binding may lack an entry page.
+    let root = docTestRepoRoot()
+    var dirs = @["", "examples/gene-harness"]
+    dirs.add docTestPackageDirs()
+    for dir in dirs:
+      let corpus = if dir == "": root else: root / dir
+      if dir == "":
+        var built = docBuilder.buildPackage(root)
+        built.writeOutputs()
+        writeCompilerDocData(root)
+        docTestRunGenerator(root)
+      else:
+        docTestBuildPackage(corpus)
+      let manifest = readFile(corpus / "build" / "docs" / "manifest.gene")
+      let at = manifest.find("^book_used {^entries ")
+      check at >= 0
+      let line = manifest[at ..< manifest.find('}', at)]
+      let counts = line.split({' ', '}'})
+      # `^book_used {^entries N ^with_summary M`
+      check counts[2] == counts[4]
+      if dir == "":
+        check "^undocumented {^count 0 " in manifest

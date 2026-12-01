@@ -1,0 +1,53 @@
+# A repair hint names the book page that explains its rule, and the page
+# exists: the hint cannot point at a section that was renamed or removed.
+(import $test/[describe it run])
+(import response_repair_hint ^from "../../../src/agents/turn_eval")
+
+(let not_word #"[^a-z0-9]+")
+(let edge_underscores #"(^_+|_+$)")
+
+(fn slug [text : Str] : Str
+  (edge_underscores .replace_all (not_word .replace_all ($str/lower text) "_") ""))
+
+(fn book_sections [chapter : Str]
+  (let path ($path/join this_pkg/root "docs" "book" $"${chapter}.md"))
+  (let found [])
+  (var fenced false)
+  (for line in ($str/split ($fs/read_text path) "\n")
+    (if ($str/starts_with? line "```") (set fenced (! fenced)))
+    (if (&& (! fenced) ($str/starts_with? line "## "))
+      (found .push (slug ($str/slice_bytes line 3 (- ($str/byte_size line) 3))))))
+  found)
+
+(fn page_ids [hint : Str]
+  (let ids [])
+  (for part in ($str/split hint "(doc \"")
+    (if ($str/contains? part "\")")
+      (let id (($str/split part "\")") .get 0))
+      (if ($str/starts_with? id "book/") (ids .push id))))
+  ids)
+
+(describe "Response repair hints"
+  (it "point at book sections that exist" []
+    (for message in ["response:5: expected an attachment or patch after response code"
+                     "read_all: character literal must contain one Unicode scalar value"
+                     "undefined symbol: println"
+                     "undefined symbol: str"
+                     "undefined symbol: Here"
+                     "session/id is not callable"
+                     "workspace/root is not callable"
+                     "parameter 'x' expected Str, got Nil"]
+      (let hint (response_repair_hint message))
+      (let ids (page_ids hint))
+      ($assert (== ($size ids) 1) $"${message}: expected one page id in the hint, got ${hint}")
+      (let id (ids .get 0))
+      (let parts ($str/split id "/"))
+      ($assert (== ($size parts) 3) $"${message}: ${id} is not a section id")
+      ($assert ((book_sections (parts .get 1)) .contains? (parts .get 2))
+        $"${message}: ${id} names no section")))
+
+  (it "stay empty for a message without a rule" []
+    ($assert (== (response_repair_hint "boom") ""))))
+
+(fn main [args] : Int
+  (run args))
