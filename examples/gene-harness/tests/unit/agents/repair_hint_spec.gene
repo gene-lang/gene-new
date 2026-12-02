@@ -39,6 +39,12 @@
                      "append_prompt requires a literal label and a value"
                      "unknown attachment todo_plugin"
                      "read_all: unexpected EOF: unclosed '('"
+                     "duplicate binding: label"
+                     "cannot call $str/length: gene/str/length is not defined here"
+                     "cannot call $parse/parse_float: gene/parse/parse_float is not defined here"
+                     "size expects a list-like value, got Str"
+                     "function '' expects 2..2 argument(s), got 3"
+                     "to_float expected Int or Float, got Str"
                      "undefined symbol: str"
                      "undefined symbol: Here"
                      "session/id is not callable"
@@ -143,7 +149,8 @@
   (it "explain unbalanced forms, append_prompt labels and missing attachments" []
     (let open (response_repair_hint "read_all: unexpected EOF: unclosed '('\n  while reading '(' opened at response:2:1; expected ')'"))
     ($assert ($str/contains? open "write it as an attachment") open)
-    ($assert ($str/contains? open "($parse/read_all text)") open)
+    ($assert ($str/contains? open "(check_source text)") open)
+    ($assert ($str/contains? open "names the line") open)
     ($assert (! ($str/contains? open "Markdown")) open)
     ($assert ($str/contains? (response_repair_hint "read_all: unexpected closing delimiter '}'") "not balanced"))
     (let label (response_repair_hint "append_prompt requires a literal label and a value"))
@@ -152,6 +159,70 @@
     ($assert ($str/contains? missing "<<<name END") missing)
     # A plain reader error still gets the general reader hint.
     ($assert ($str/contains? (response_repair_hint "read_all: unexpected token") "not readable Gene"))))
+
+(describe "Response repair hints for the gaps agents hit most"
+  (it "name the Gene spelling for text, number, parse and fold helpers" []
+    (for case in [["$str/length" "($str/byte_size text)"] ["$str/len" "($str/byte_size text)"]
+                  ["$floor" "($math/floor x)"] ["$round" "($math/round x)"] ["$max" "($math/max a b)"]
+                  ["$parse/parse_float" "($parse/read_all text)"] ["$parse/float" "($parse/read_all text)"]
+                  ["$reduce" "(var total 0)"] ["$sum" "(var total 0)"] ["$fold" "(var total 0)"]
+                  ["$str/replace" ".replace_all"] ["$replace" ".replace_all"]]
+      (let hint (response_repair_hint $"cannot call ${(case .get 0)}: gene/x is not defined here"))
+      ($assert ($str/contains? hint (case .get 1)) $"${(case .get 0)}: ${hint}")
+      ($assert ($str/contains? hint "gene_idioms_for_responses") $"${(case .get 0)} did not point at the idioms page: ${hint}")))
+
+  (it "explain an unexpected option, a for without in, nil receivers, recall ids and println" []
+    (let named (response_repair_hint "function '' got unexpected named argument: state"))
+    ($assert ($str/contains? named "(ui_preview \"name\" {^filter \"open\"})") named)
+    ($assert (! ($str/contains? named "wrong type")) named)
+    (let loop (response_repair_hint "for requires 'in' after the pattern"))
+    ($assert ($str/contains? loop "(for item in items") loop)
+    (let nothing (response_repair_hint "no message 'filter' on Nil"))
+    ($assert ($str/contains? nothing "is nil") nothing)
+    ($assert ($str/contains? nothing "append_prompt") nothing)
+    (let recalled (response_repair_hint "unknown or expired recall id 4.result"))
+    ($assert ($str/contains? recalled "(recall \"4.attachment.todo\")") recalled)
+    (let printed (response_repair_hint "continuing Outcome requires a prompt or append_prompt items"))
+    ($assert ($str/contains? printed "never shown to you") printed))
+
+  (it "explain and, nil?, a copied history stub and a prefix arrow" []
+    (let logic (response_repair_hint "undefined symbol: and"))
+    ($assert ($str/contains? logic "(&& a b)") logic)
+    (let absent (response_repair_hint "undefined symbol: nil?"))
+    ($assert ($str/contains? absent "($absent? value)") absent)
+    (let stub (response_repair_hint "response:9: attachment todo is a history placeholder; use recall to recover its original body or provide the full attachment"))
+    ($assert ($str/contains? stub "never copy one") stub)
+    (let arrow (response_repair_hint "read_all: '->' requires a preceding pipeline segment"))
+    ($assert ($str/contains? arrow "not a prefix operator") arrow)
+    (let sized (response_repair_hint "size expects a list-like value, got Stream"))
+    ($assert ($str/contains? sized "-> $into []") sized))
+
+  (it "explain a let given more than one value" []
+    (let hint (response_repair_hint "let expects a pattern, an optional type annotation, and one value; found 1 extra forms"))
+    ($assert ($str/contains? hint "(let name value)") hint)
+    ($assert ($str/contains? hint "(do ...)") hint)
+    ($assert (! ($str/contains? hint "wrong type")) hint))
+
+  (it "explain a name bound twice, text given to a number converter and $size on text" []
+    (let twice (response_repair_hint "duplicate binding: label"))
+    ($assert ($str/contains? twice "(var name value)") twice)
+    ($assert ($str/contains? twice "(set name value)") twice)
+    (let convert (response_repair_hint "to_float expected Int or Float, got Str"))
+    ($assert ($str/contains? convert "($parse/parse_int text)") convert)
+    (let sized (response_repair_hint "size expects a list-like value, got Str"))
+    ($assert ($str/contains? sized "($str/byte_size text)") sized)
+    ($assert (! ($str/contains? sized "wrong type")) sized))
+
+  (it "explain a call with the wrong number of arguments, and the append_prompt one-value rule" []
+    (let arity (response_repair_hint "function '' expects 2..2 argument(s), got 3"))
+    ($assert ($str/contains? arity "wrong number of arguments") arity)
+    ($assert ($str/contains? arity "(register_plugin ^^replace \"id\" source)") arity)
+    ($assert (! ($str/contains? arity "wrong type")) arity)
+    (let inside (response_repair_hint "function 'helper' expects 1..1 argument(s), got 2" ^in_response false))
+    ($assert ($str/contains? inside "inside code the response called") inside)
+    (let label (response_repair_hint "append_prompt requires a literal label and a value"))
+    ($assert ($str/contains? label "exactly one value") label)
+    ($assert ($str/contains? label "(do ...)") label)))
 
 (fn main [args] : Int
   (run args))

@@ -25,7 +25,10 @@
 (fn response_owned? [failure] : Bool
   # False when the failure was raised in code the response called, not in one of
   # the response's own forms. A hint that teaches a spelling only fits the latter.
-  (== (?? failure/file "response") "response"))
+  # A syntax error in the response's own forms is raised where the evaluator compiles
+  # them, so that file counts as the response too.
+  (let file (?? failure/file "response"))
+  (|| (== file "response") ($str/ends_with? file "agents/eval_site.gene")))
 
 (fn contains_any? [text : Str, needles] : Bool
   (for needle in needles
@@ -42,10 +45,20 @@
   "There is no concat or append function. Join lists with spread, [a... b...]; add one item with (items .push item); join text with ($to_str a b) or ($str/join items sep).")
 (const push_fix "push is a message, not a function: write (items .push item).")
 (const path_fix "Path helpers live in the $path namespace: ($path/join dir name).")
+(const text_size_fix "Text has no length function: ($str/byte_size text) counts bytes. $size is for lists and maps.")
+(const math_fix "Numeric functions live in the $math namespace: ($math/floor x), ($math/round x), ($math/max a b).")
+(const float_fix "$parse has parse_int only. Read a decimal from text with (let forms (($parse/read_all text) -> $into [])) and use forms/0.")
+(const fold_fix "There is no reduce, fold or sum. Add up with a var and a loop: (do (var total 0) (for x in items (set total (+ total x))) total).")
+(const replace_fix "Replace text with a regex: (#\"-\" .replace_all text \"+\").")
+(const idioms_page "book/responses/gene_idioms_for_responses")
+(const logic_fix "Logic operators are symbols: && for and, || for or, ! (or not) for not, as in (&& a b).")
+(const absent_fix "There is no nil?. Test with ($absent? value) or ($present? value); a missing map key reads as nil.")
 
 # Type errors that need more than the general hint.
 (let expects_fixes
-  [["+" "+ adds numbers only. Join lists with spread, [a... b...], and text with ($to_str a b) or ($str/join items sep)."]])
+  [["let" "let takes a name and exactly one value, (let name value). Several forms need (do ...), and a let cannot be one of several values passed to a call such as append_prompt."]
+   ["size" "$size counts the items of a list or map, so it rejects text and numbers; ($str/byte_size text) is the size of text in bytes, and a stream such as $parse/read_all must be collected first: (($parse/read_all text) -> $into [])."]
+   ["+" "+ adds numbers only. Join lists with spread, [a... b...], and text with ($to_str a b) or ($str/join items sep)."]])
 
 # Names a model reaches for from other languages, with the Gene spelling. The
 # whole name must match: `stream` is not `str`.
@@ -65,6 +78,30 @@
    ["$push" push_fix]
    ["path" path_fix]
    ["path/join" path_fix]
+   ["$str/length" text_size_fix idioms_page]
+   ["$str/len" text_size_fix idioms_page]
+   ["$str/size" text_size_fix idioms_page]
+   ["$floor" math_fix idioms_page]
+   ["$ceil" math_fix idioms_page]
+   ["$round" math_fix idioms_page]
+   ["$abs" math_fix idioms_page]
+   ["$sqrt" math_fix idioms_page]
+   ["$pow" math_fix idioms_page]
+   ["$max" math_fix idioms_page]
+   ["$min" math_fix idioms_page]
+   ["$parse/parse_float" float_fix idioms_page]
+   ["$parse/float" float_fix idioms_page]
+   ["$parse/parse_number" float_fix idioms_page]
+   ["$parse/number" float_fix idioms_page]
+   ["$reduce" fold_fix idioms_page]
+   ["$fold" fold_fix idioms_page]
+   ["$sum" fold_fix idioms_page]
+   ["$str/replace" replace_fix idioms_page]
+   ["$replace" replace_fix idioms_page]
+   ["and" logic_fix idioms_page]
+   ["or" logic_fix idioms_page]
+   ["nil?" absent_fix idioms_page]
+   ["null?" absent_fix idioms_page]
    ["_" "Gene has no _ placeholder. A step in a => or -> pipeline takes a function: (items => (fn [x] (* x 2))). Name every parameter."]])
 
 (fn missing_name [message : Str]
@@ -128,13 +165,58 @@
   (if (contains_any? message ["unclosed" "unexpected closing delimiter"])
     (return
       ($to_str
-        "A form is not balanced: the message says where it opened. Long source is easy to unbalance inside a quoted form, so write it as an attachment (<<<plugin END, the raw text, END on its own line, after all code), read it with (attachment \"plugin\"), and check it with ($parse/read_all text) before registering. Keep each fn short."
+        "A form is not balanced: the message says where it opened. Long source is easy to unbalance inside a quoted form, so write it as an attachment (<<<plugin END, the raw text, END on its own line, after all code), read it with (attachment \"plugin\"), and run (check_source text) on it before registering: it names the line of a stray or unclosed delimiter and shows the lines around it. Keep each fn short."
         (repair_page "book/responses/attachments"))))
   (if ($str/contains? message "append_prompt requires a literal label")
     (return
       ($to_str
-        "append_prompt takes a string literal written in the call as its label, matching [a-z0-9_]+; a variable or computed label is rejected. Write (append_prompt \"files\" ($fs/list_dir workspace/root))."
+        "append_prompt takes a string literal written in the call as its label, matching [a-z0-9_]+, and exactly one value after it; a variable label is rejected, and several forms go in (do ...). Write (append_prompt \"files\" ($fs/list_dir workspace/root))."
         (repair_page "book/responses/names_bound_in_a_response"))))
+  (if ($str/starts_with? message "duplicate binding:")
+    (return
+      ($to_str
+        "A name can be bound once with let in a scope. Use (var name value) and then (set name value) for a value that changes, or choose another name."
+        (repair_page idioms_page))))
+  (if ($str/contains? message "is a history placeholder")
+    (return
+      ($to_str
+        "The [elided N bytes; (recall ...)] stubs in history only show how earlier turns are displayed; never copy one into a response. An attachment must hold the full text. To reuse an earlier body, (recall \"ID\") with the id exactly as an earlier stub printed it, then pass that value on, or write the whole attachment again."
+        (repair_page "book/responses/recall_an_elided_body"))))
+  (if ($str/contains? message "'->' requires a preceding pipeline segment")
+    (return
+      ($to_str
+        "-> is not a prefix operator. It joins segments of one form: (value -> function). Call the function directly, (function value), or bind the value first."
+        (repair_page idioms_page))))
+  (if ($str/contains? message "unexpected named argument")
+    (return
+      ($to_str
+        "That function has no such option. Options are only the ^names in its signature; a value the signature lists without a ^ is positional, as in (ui_preview \"name\" {^filter \"open\"}). Read the signature with ($docs/search \"function_name\") before passing options."
+        (repair_page idioms_page))))
+  (if ($str/starts_with? message "for requires")
+    (return
+      ($to_str
+        "A loop is written (for item in items body...), with the word in; there is no (for [a b] items ...) form. To walk a map's entries write (map_for [key value] in map body...)."
+        (repair_page idioms_page))))
+  (if (&& ($str/starts_with? message "no message") ($str/ends_with? message "on Nil"))
+    (return
+      ($to_str
+        "A value you called a message on is nil: a path to a key that is not there gives nil, not an error. Append the whole value with (append_prompt \"label\" value) to see its real keys before calling a message such as .filter on a part of it."
+        (repair_page idioms_page))))
+  (if ($str/starts_with? message "unknown or expired recall id")
+    (return
+      ($to_str
+        "recall takes an id printed in an elided body, such as (recall \"4.attachment.todo\"), exactly as shown. A turn's results are not recallable by a guessed id; append what you need with (append_prompt \"label\" value) and read it in the next request."
+        (repair_page "book/responses/recall_an_elided_body"))))
+  (if ($str/starts_with? message "continuing Outcome requires")
+    (return
+      ($to_str
+        "A continuing Outcome needs ^prompt text, or values added with (append_prompt \"label\" value). ($println ...) goes to the operator's console and is never shown to you, so it cannot carry a result into the next turn."
+        (repair_page "book/responses/names_bound_in_a_response"))))
+  (if (|| ($str/starts_with? message "to_float expected") ($str/starts_with? message "to_int expected"))
+    (return
+      ($to_str
+        "$to_float and $to_int convert numbers, not text. For text, ($parse/parse_int text) reads a whole number, and a decimal is read with (let forms (($parse/read_all text) -> $into [])) and forms/0."
+        (repair_page idioms_page))))
   (if ($str/starts_with? message "unknown attachment")
     (return
       ($to_str
@@ -147,18 +229,24 @@
         (repair_page "book/responses/forms_and_comments_only"))))
   (let name (missing_name message))
   (let subject (if ($present? name) nil else (expects_subject message)))
+  (let arity ($str/contains? message "argument(s), got"))
   # A failure inside code the response called is not a mistake in what the response
   # wrote, so do not teach a spelling or a type for it.
-  (if (&& (|| ($present? name) ($present? subject)) (! in_response))
+  (if (&& (|| ($present? name) ($present? subject) arity) (! in_response))
     (return
       ($to_str
         "This was raised inside code the response called, not in the response's own forms; what the response wrote is not the problem. Fix or avoid the called code."
         (repair_page "book/responses/names_bound_in_a_response"))))
+  (if arity
+    (return
+      ($to_str
+        "A function was called with the wrong number of arguments. Options are ^name value or ^^flag written in the call, never a map: (register_plugin ^^replace \"id\" source) works, and a trailing {^^replace} counts as one more argument. Check the signature with ($docs/search \"name\")."
+        (repair_page idioms_page))))
   (if ($present? subject)
     (do
       (for fix in expects_fixes
         (if (== subject fix/0)
-          (return ($to_str fix/1 (repair_page "book/responses/repair_hints")))))
+          (return ($to_str fix/1 (repair_page idioms_page)))))
       (let term ($last ($str/split subject "/")))
       (let lookup
         (if (!= (#"^[A-Za-z_][A-Za-z0-9_?]*$" .match term) nil)
@@ -177,7 +265,7 @@
             (repair_page "book/delegation/start_children_and_wait"))))
       (for fix in name_fixes
         (if (== name fix/0)
-          (return ($to_str fix/1 (repair_page "book/responses/names_bound_in_a_response")))))
+          (return ($to_str fix/1 (repair_page (?? (fix .get 2) "book/responses/names_bound_in_a_response"))))))
       (return
         ($to_str
           ($to_str name " is not bound in a response. Look a name up before using it: ($docs/search \"" name "\") lists matching ids, and standard names carry their $ prefix, for example $to_str and $size.")
@@ -376,6 +464,15 @@ Return executable Gene code only. Put any prose preamble in # comments; evaluati
       (if (!= hint "")
         (set error ($to_str error "\n\n[repair]\n" hint)))))
   (let patch_text (if ($absent? patch_result) nil else patch_result/text))
+  # A model that prints to the console expects to read it next turn. Say once, in the
+  # next request, that it will not: otherwise it proceeds as if it had seen a result.
+  (if (&& ($present? validated) ($absent? error) (== validated/kind "continue")
+          (== ($size turn/items/.get) 0) (> ($size console/.get) 0))
+    (do
+      (let pending turn/items/.get)
+      (pending .push
+        {^id $"${number}.console_not_shown" ^line nil ^form nil ^function nil
+         ^value "Your ($println ...) output from this turn was not shown to you: it goes to the operator's console. This turn appended nothing, so you have seen no result. Put each value you need next turn in (append_prompt \"label\" value)."})))
   (let request (if (|| cancelled (&& ($present? validated) (== validated/kind "done"))) ""
     else (render_request turn validated ^patch patch_text ^error error ^error_line error_line ^result_line last_line)))
   (let kind (if cancelled

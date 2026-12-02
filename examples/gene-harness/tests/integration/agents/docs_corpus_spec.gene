@@ -114,6 +114,10 @@
           ($assert ($str/contains? overview "Gene Harness runs durable conversations"))
           (let section (doc runtime/h "book/responses/forms_and_comments_only"))
           ($assert ($str/contains? section "Forms and comments only"))
+          # The prompt and the repair hints send the model to the idioms page by id.
+          (let idioms (doc runtime/h "book/responses/gene_idioms_for_responses"))
+          ($assert ($str/contains? idioms "Gene idioms for responses") idioms)
+          ($assert ($str/contains? idioms "(if c a else b)") idioms)
           (let entry (doc runtime/h "lib/src/api/media/media_list"))
           ($assert ($str/contains? entry "media_list"))
           (let kept ($fs/list_dir ($path/join runtime/state_root "docs")))

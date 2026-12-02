@@ -2,7 +2,7 @@
 
 This chapter walks through building a workspace UI as an ordinary plugin: a first complete view, forms, browser drafts, safe durable saves, publication and checking, and configuration. After it you can ship a small stateful view whose buttons and forms call plugin functions, edit records without losing work, and verify and recover it.
 
-A workspace view is a `web_components` row with `^slot "view"`, a `^view_state` map and a list of `^actions`. The host renders it on the server as validated data, the browser draws it and keeps the user's drafts, and a form submission calls a plugin function with a durable receipt. The element vocabulary, slots, styling and validation rules are in [Web components](web_components.md); this chapter is the workflow around them. Plugin shell and publication are in [Plugins](plugins.md).
+A workspace view is a `web_components` row with `^slot "view"`, a `^view_state` map and a list of `^actions`. The host renders it on the server as validated data, the browser draws it and keeps the user's drafts, and a form submission calls a plugin function with a durable receipt. The element vocabulary, slots, styling and validation rules are in [Web components](web_components.md), `(doc "harness/web_components")`; this chapter is the workflow around them. Plugin shell and publication are in [Plugins](plugins.md), `(doc "harness/plugins")`. Chapter ids are `harness/` plus the file name, never nested under this chapter.
 
 The shipped example, `(doc "harness/ui/example")`, is a larger version of everything below: a task list with filter, selection and an editor with revisions.
 

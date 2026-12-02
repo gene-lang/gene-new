@@ -6,6 +6,11 @@
   @doc "Publishes a workspace plugin under `id` from `source`, a Str or a single `(mod ...)` form whose `init` returns a `Plugin`; `^dependencies` lists the source of modules it imports. The descriptor is checked before anything is activated. Without `^replace` an id already used by a built-in or stored plugin raises `CompositionError`; inside a turn it returns `{^id ^digest ^status \"queued\" ^boundary \"turn\"}`, otherwise `{^id ^revision ^digest ^status ^state ^message}` where `^state` is `active` or `quarantined`."
   nil)
 
+(fn check_source [text : Str] : Any
+  @for "src/api/plugin_admin/check_source"
+  @doc "Reads Gene source `text` without running it. Returns `{^ok true ^forms N ^lines M}` when it reads, or `{^ok false ^message ^line ^context}` when it does not: `line` is the line of a stray closing delimiter or of the innermost form left open (0 when the reader names none), and `context` is that line with two lines either side, numbered, with `>` on it. Run it on long source before `register_plugin`; it raises nothing for bad source."
+  nil)
+
 (fn plugin_states [] : Any
   @for "src/api/plugin_admin/plugin_states"
   @doc "Returns an immutable record `{^plugins ^readiness}`: the state of every plugin in the composition this turn is reading, and the host's readiness report. Use it to see which plugins are ready, disabled or failed before enabling or inspecting one."

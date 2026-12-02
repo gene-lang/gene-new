@@ -1,21 +1,27 @@
 (mod plugin_admin)
 (import CompositionHost Plugin PluginHost ^from "../plugin_api")
 (import contribute_doc ^from "../public/documentation")
+(import check_source ^from "../public/source_check")
 
 (fn plugin_admin [] : Plugin
   (Plugin ^id "plugin_admin" ^requires ["plugins/host"]
-    ^provides [["functions" "register_plugin"] ["functions" "plugin_states"]
+    ^provides [["functions" "register_plugin"] ["functions" "check_source"] ["functions" "plugin_states"]
       ["functions" "inspect_plugin"] ["functions" "enable_plugin"] ["functions" "disable_plugin"]
       ["functions" "restore_plugin"] ["functions" "plugin_history"] ["functions" "revert_plugin"]
       ["docs" "harness/plugins"] ["docs" "harness/plugin_manager"] ["docs" "harness/turn-participants"]]
     ^activate (fn [host]
       (let administration (host .PluginHost:resolve "plugins/host"))
       (host .PluginHost:contribute "functions"
-        {^name "register_plugin" ^doc "Queue a workspace plugin for publication."
+        {^name "register_plugin" ^doc "Queue a workspace plugin for publication. Pass ^^replace to update an id that is already published."
          ^tags ["plugins" "publish" "register" "replace"] ^docs ["harness/plugins"]
          ^fn (fn [id : Str source, ^dependencies dependencies = [],
                   ^replace replace : Bool = false]
            (administration .CompositionHost:register id source ^dependencies dependencies ^replace replace))})
+      (host .PluginHost:contribute "functions"
+        {^name "check_source"
+         ^doc "Check Gene source text without running it. Returns {^ok true ^forms N} or {^ok false ^message ^line ^context} naming the line of a stray or unclosed delimiter, with the lines around it."
+         ^tags ["source" "syntax" "parse" "check" "balance" "paren" "plugins"] ^docs ["harness/plugins"]
+         ^fn (fn [text : Str] (check_source text))})
       (host .PluginHost:contribute "functions"
         {^name "plugin_states" ^doc "List plugins from the leased composition."
          ^tags ["plugins" "inspect"] ^docs ["harness/plugins"]

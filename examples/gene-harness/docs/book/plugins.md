@@ -132,7 +132,9 @@ The call validates the source, loads it, runs `init` under its descriptor budget
 
 After the commit the plugin belongs to the workspace: every session can use it, and a restart loads it again from stored source.
 
-Optional arguments: `^dependencies [mod ...]` for [helper modules](#helper-modules) and `^^replace` to take an id that is already used.
+Optional arguments: `^dependencies [mod ...]` for [helper modules](#helper-modules) and `^^replace` to take an id that is already used. Options are written in the call, `(register_plugin ^^replace "line_counter" source)`; a trailing map such as `{^^replace}` is one more positional argument and fails with `expects 2..2 argument(s), got 3`.
+
+Check source before registering it. `(check_source text)` never raises, so test its `ok` or append it with `append_prompt`; wrapping it in `try` proves nothing. It reads the text without running it and returns `{^ok true ^forms N}`, or `{^ok false ^message ^line ^context}`: `line` is the stray or unclosed delimiter's line and `context` shows it with two lines either side. A long plugin written from memory is easy to unbalance, and the reader alone reports a stray `)` without a position.
 
 ## Read the publication result
 

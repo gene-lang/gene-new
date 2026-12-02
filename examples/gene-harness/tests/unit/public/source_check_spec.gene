@@ -1,0 +1,50 @@
+# `check_source` says where Gene source stops reading.
+(import $test/[describe it run])
+(import check_source ^from "../../../src/public/source_check")
+
+(describe "Source check"
+  (it "accepts source that reads and counts its forms" []
+    (let result (check_source "(fn a [] 1)\n(fn b [] 2)\n"))
+    ($assert (== result/ok true) ($to_str result))
+    ($assert (== result/forms 2) ($to_str result)))
+
+  (it "names the line of a stray closing delimiter" []
+    (let text "(fn a []\n  1)\n(fn b []\n  2))\n(fn c [] 3)")
+    (let result (check_source text))
+    ($assert (== result/ok false))
+    ($assert ($str/contains? result/message "unexpected closing delimiter") result/message)
+    ($assert (== result/line 4) ($to_str result))
+    ($assert ($str/contains? result/context "4>   2))") result/context)
+    # Two lines either side, numbered.
+    ($assert ($str/contains? result/context "2    1)") result/context))
+
+  (it "names the line where a form was left open" []
+    (let result (check_source "(fn a [] 1)\n(fn b []\n  (let x 1)\n  x\n"))
+    ($assert (== result/ok false))
+    ($assert ($str/contains? result/message "unclosed") result/message)
+    ($assert (== result/line 2) ($to_str result))
+    ($assert ($str/contains? result/context "2> (fn b []") result/context))
+
+  (it "finds the stray delimiter in a long source" []
+    (let lines [])
+    (var n 1)
+    (while (<= n 80)
+      (lines .push $"(fn f${n} [] ${n})")
+      (set n (+ n 1)))
+    (lines .push ")")
+    (let result (check_source ($str/join lines "\n")))
+    ($assert (== result/line 81) ($to_str result)))
+
+  (it "gives no line when the reader names none, and never raises" []
+    (let result (check_source "(let s \"never closed)"))
+    ($assert (== result/ok false))
+    ($assert (== result/line 0) ($to_str result))
+    ($assert (== result/context "")))
+
+  (it "handles empty text" []
+    (let result (check_source ""))
+    ($assert (== result/ok true) ($to_str result))
+    ($assert (== result/forms 0) ($to_str result))))
+
+(fn main [args] : Int
+  (run args))

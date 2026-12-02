@@ -36,6 +36,22 @@
     (assert_raises
       (fn [] (split_response "<<<x STOP\na\nSTOP\n(+ 1 2)\n")) ResponseReadError))
 
+  (it "ignores text that is not code after the last block, and reports it" []
+    # Markup a model emits after its own tool call, and a prompt heading it echoes.
+    (let markup "(let s (attachment \"x\"))\n<<<x END\nbody\nEND\n</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ calls>")
+    (let parsed (split_response markup))
+    (assert_equal (parsed/attachments .get "x") "body\n")
+    (assert_equal parsed/trailing "</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ calls>")
+    (let echoed (split_response "(let s (attachment \"x\"))\n<<<x END\nbody\nEND\n\n# Deliver the TODO app view\nGenerate the deliverable now.\n"))
+    (assert_equal echoed/trailing "# Deliver the TODO app view\nGenerate the deliverable now.")
+    (let clean (split_response "(let a 1)\n<<<x END\nbody\nEND\n"))
+    (assert_equal clean/trailing ""))
+
+  (it "still refuses code-like lines after the last block, even below ignorable text" []
+    (assert_raises
+      (fn [] (split_response "<<<x STOP\na\nSTOP\n</｜｜DSML｜｜ calls>\n(Outcome ^^done ^reply \"x\")\n"))
+      ResponseReadError))
+
   (it "accepts patch-only responses with either a newline or EOF terminator" []
     (for suffix in ["\n" ""]
       (let response (split_response ($to_str "*** Begin Patch\n*** Add File: a.txt\n+hello\n*** End Patch" suffix)))

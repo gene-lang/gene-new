@@ -1,0 +1,57 @@
+# Find where Gene source stops reading, without running it.
+(mod source_check)
+
+(fn closer_error? [text : Str] : Bool
+  # True when the text has a closing delimiter that closes nothing.
+  (try
+    (do
+      (($parse/read_all text) -> $into [])
+      false)
+  catch Throwable
+    ($str/contains? ($to_str $err/.message) "unexpected closing delimiter")))
+
+(fn extra_closer_line [lines : List] : Int
+  # The first line at which the text read so far has a stray closing delimiter. The
+  # reader names the delimiter but not where it is, so read growing prefixes.
+  (var count 1)
+  (while (<= count lines/.size)
+    (if (closer_error? ($str/join (lines .take count) "\n")) (return count))
+    (set count (+ count 1)))
+  0)
+
+(fn opener_line [message : Str] : Int
+  # The line of the innermost form the reader reports as still open, or 0.
+  (let rest (?? (($str/split message "opened at ") .get 1) ""))
+  (let head (?? (($str/split rest ":") .get 0) ""))
+  (try
+    ($parse/parse_int head)
+  catch Throwable
+    0))
+
+(fn problem_line [message : Str, lines : List] : Int
+  (if ($str/contains? message "unexpected closing delimiter") (return (extra_closer_line lines)))
+  (opener_line message))
+
+(fn context_lines [lines : List, line : Int] : Str
+  # Up to two lines either side, numbered, with `>` on the one that is named.
+  (let first ($math/max 1 (- line 2)))
+  (let last ($math/min lines/.size (+ line 2)))
+  (let out [])
+  (var number first)
+  (while (<= number last)
+    (out .push ($to_str number (if (== number line) "> " else "  ") (lines .get (- number 1))))
+    (set number (+ number 1)))
+  ($str/join out "\n"))
+
+(fn check_source [text : Str]
+  (let lines ($str/split text "\n"))
+  (try
+    (do
+      (let forms (($parse/read_all text) -> $into []))
+      {^ok true ^forms forms/.size ^lines lines/.size})
+  catch Throwable
+    (do
+      (let message ($to_str $err/.message))
+      (let line (problem_line message lines))
+      {^ok false ^message message ^line line
+       ^context (if (> line 0) (context_lines lines line) else "")})))

@@ -1,0 +1,44 @@
+# Every row of the "Gene idioms for responses" table in docs/book/responses.md is
+# evaluated, so the page cannot teach a name or a result the language does not give.
+(import $test/[describe it run])
+(import evaluate_response ^from "../../../src/agents/eval_site")
+
+(fn idiom_rows []
+  # Rows of `| To | `code` | `result` |` in the idioms section.
+  (let path ($path/join this_pkg/root "docs" "book" "responses.md"))
+  (let rows [])
+  (var inside false)
+  (for line in ($str/split ($fs/read_text path) "\n")
+    (if ($str/starts_with? line "## ")
+      (set inside (== line "## Gene idioms for responses")))
+    (if (&& inside ($str/starts_with? line "| ") (! ($str/starts_with? line "| ---")) (! ($str/starts_with? line "| To ")))
+      (do
+        (let cells ($str/split line " | "))
+        (let note ($str/slice_bytes (cells .get 0) 2 (- ($str/byte_size (cells .get 0)) 2)))
+        (let code_cell (cells .get 1))
+        (let result_cell ($str/slice_bytes (cells .get 2) 0 (- ($str/byte_size (cells .get 2)) 2)))
+        (rows .push {^note note
+                     ^code ($str/slice_bytes code_cell 1 (- ($str/byte_size code_cell) 2))
+                     ^result ($str/slice_bytes result_cell 1 (- ($str/byte_size result_cell) 2))}))))
+  rows)
+
+(fn evaluate_text [text : Str]
+  (let forms (($parse/read_all text) -> $into []))
+  (evaluate_response `(scope %forms...) (env)))
+
+(describe "Gene idioms for responses"
+  (it "documents each idiom with a result the language gives" []
+    (let rows (idiom_rows))
+    ($assert (> rows/.size 25) $"only ${rows/.size} idiom rows were read; did the table change shape?")
+    (for row in rows
+      (let got (evaluate_text row/code))
+      (let want (evaluate_text row/result))
+      ($assert (== got want) $"${row/note}: ${row/code} gave ${($to_str got)}, the page says ${row/result}")))
+
+  (it "teaches the rules the agents broke" []
+    (let page ($fs/read_text ($path/join this_pkg/root "docs" "book" "responses.md")))
+    (for rule in ["(if c a else b)" "duplicate binding: NAME" "exactly one value" "(register_plugin ^^replace \"id\" source)" "$parse/parse_float"]
+      ($assert ($str/contains? page rule) $"the page lost its rule about ${rule}"))))
+
+(fn main [args] : Int
+  (run args))

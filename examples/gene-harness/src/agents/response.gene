@@ -119,6 +119,7 @@
   (let attachments {})
   (let blocks [])
   (var patch nil)
+  (var trailing "")
   (set index start)
   (while (< index lines/.size)
     (let line (structural_line lines/%index))
@@ -159,7 +160,20 @@
         (set patch ($str/join body_parts ""))
         (blocks .push {^kind "patch" ^line opening ^body patch})
         (set index (+ index 1))
-      else (read_error (+ index 1) "expected an attachment or patch after response code")))
+      else
+        # After the last block a model sometimes keeps generating text that is not
+        # code: its own tool-call markup, or the next prompt heading echoed back.
+        # Ignore that, but keep refusing code-like lines, which would otherwise be
+        # dropped without anyone noticing.
+        (let rest [])
+        (var tail index)
+        (while (< tail lines/.size)
+          (if (gene_code_line? lines/%tail)
+            (read_error (+ tail 1) "expected an attachment or patch after response code"))
+          (rest .push (line_text lines tail))
+          (set tail (+ tail 1)))
+        (set trailing ($str/trim ($str/join rest "")))
+        (set index lines/.size)))
   # Read the code even when there were no blocks. Reading remains inert. If
   # the reader rejects a response that contains no code-like lines, treat the
   # text as a plain final answer instead of entering a repair loop.
@@ -176,4 +190,4 @@
     (do
       (set plain true)
       (set forms (plain_text_forms code))))
-  {^text text ^code code ^forms forms ^attachments attachments ^patch patch ^blocks blocks ^plain plain})
+  {^text text ^code code ^forms forms ^attachments attachments ^patch patch ^blocks blocks ^trailing trailing ^plain plain})

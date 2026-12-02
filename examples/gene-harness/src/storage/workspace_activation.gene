@@ -176,7 +176,7 @@
   (if_not replace
     (if ($present? (workspace/profile_plugins/.get .get id))
       (fail (CompositionDuplicate ^code "already_exists" ^id id
-        ^_msg $"profile plugin ${id} already exists; use ^^replace with register_plugin to replace it")))
+        ^_msg $"profile plugin ${id} already exists; use ^^replace with register_plugin to replace it: (register_plugin ^^replace \"${id}\" source)")))
     (var claimed (composition_entries workspace))
     (if_not (== (find_entry_index claimed id) -1)
       (do
@@ -184,7 +184,7 @@
         # is replaced with `^^replace`, not registered again.
         (let current (if ($present? (workspace/errors/.get .get id)) "quarantined" else "active"))
         (fail (CompositionDuplicate ^code "already_exists" ^id id
-          ^_msg $"composition entry ${id} already exists (${current}, composition revision ${(composition_revision workspace)}); use ^^replace with register_plugin to replace it")))))
+          ^_msg $"composition entry ${id} already exists (${current}, composition revision ${(composition_revision workspace)}); use ^^replace with register_plugin to replace it: (register_plugin ^^replace \"${id}\" source)")))))
   (set source (parse_plugin_source source))
   (let required (source_entry_interfaces workspace source))
   (var bounded

@@ -278,6 +278,52 @@ This ends the round with that sentence as the reply. A single non-symbol value s
 
 > **Watch out:** the fallback is a safety net, not a style. A response such as `Done.` followed by a `(Outcome ...)` line is code mixed with prose and fails as `undefined symbol: Done.`
 
+## Gene idioms for responses
+
+Gene is not Lisp, Python or JavaScript, and the names a model reaches for from those languages are mostly absent. Each row below is evaluated by the test suite, so the result is what the code gives. When you need a list, map, text or number operation, copy a row instead of guessing a name, and search for anything else with `($docs/search "name")`.
+
+| To | Write | Gives |
+| --- | --- | --- |
+| Choose between two values | `(if (> 2 1) "big" else "small")` | `"big"` |
+| See why `else` matters: without it a false condition is nil | `(if false "big")` | `nil` |
+| Change a name's value | `(do (var n 1) (set n 2) n)` | `2` |
+| Add up numbers | `(do (var total 0) (for x in [1 2 3] (set total (+ total x))) total)` | `6` |
+| Count a list or a map | `(let xs [1 2 3]) ($size xs)` | `3` |
+| Size of text in bytes | `($str/byte_size "hello")` | `5` |
+| Join two lists | `(let a [1]) (let b [2]) [a... b...]` | `[1 2]` |
+| Add an item to a list | `(let xs [1]) (xs .push 2) xs` | `[1 2]` |
+| Item by position | `(let xs [10 20]) xs/1` | `20` |
+| Transform each item | `($map [1 2] (fn [x] (* x 2)))` | `[2 4]` |
+| Keep matching items | `($filter [1 2 3] (fn [x] (> x 1)))` | `[2 3]` |
+| Sort | `($order/sort [3 1 2])` | `[1 2 3]` |
+| Test membership | `([1 2] .contains? 2)` | `true` |
+| Read a map key, with a default | `(let m {^a 1}) (?? m/b 0)` | `0` |
+| Add or replace a map key | `(let m {^a 1}) (m .assoc "b" 2)` | `{^a 1 ^b 2}` |
+| Join pieces of text | `($to_str "a" 1 "b")` | `"a1b"` |
+| Put a value in text | `(let t "x") $"v=${t}"` | `"v=x"` |
+| Join a list of text | `($str/join ["a" "b"] ",")` | `"a,b"` |
+| Split text | `($str/split "a,b" ",")` | `["a" "b"]` |
+| Trim and change case | `($str/upper ($str/trim " ab "))` | `"AB"` |
+| Replace text | `(#"-" .replace_all "a-b" "+")` | `"a+b"` |
+| Whole number from text | `($parse/parse_int "12")` | `12` |
+| Decimal from text | `(let forms (($parse/read_all "1.5") -> $into [])) forms/0` | `1.5` |
+| Round down | `($math/floor 3.7)` | `3.0` |
+| Round to the nearest | `($math/round 3.5)` | `4.0` |
+| Divide whole numbers | `(/ 7 2)` | `3` |
+| Divide with a decimal | `(/ 7.0 2)` | `3.5` |
+| Number to text | `($to_str 3.0)` | `"3.0"` |
+| Probe a call that may fail | `(try ($into [] 1) catch Fault "failed")` | `"failed"` |
+
+Rules that a table cannot show:
+
+- `(if c a b)` is one arm of two forms, not a choice. Both run when `c` holds, and nothing runs when it does not. Write `(if c a else b)`.
+- `let` binds a name once in a scope; binding it again fails with `duplicate binding: NAME`. Use `var` and `set` for a value that changes.
+- `append_prompt` takes a string-literal label and exactly one value. Put several forms in `(do ...)`.
+- Options are `^name value` or `^^flag` written in the call, as in `(register_plugin ^^replace "id" source)`. A map such as `{^^replace}` is one more positional argument, so `(register_plugin "id" source {^^replace})` fails with `expects 2..2 argument(s), got 3`.
+- `$size` counts lists and maps, not text. There is no `$parse/parse_float`, `$to_float` of text, `$str/length`, `$reduce` or `$sum`; use the rows above.
+- A function written in the response is called with the arguments it declares: `(fn [a b] ...)` takes exactly two.
+- Write source longer than a screenful as an attachment, then run `(check_source text)` on it before registering. It returns `{^ok true ^forms N}`, or `{^ok false ^message ^line ^context}` with the line of a stray or unclosed delimiter and the lines around it. Do not count parentheses by eye; see [Attachments](#attachments).
+
 ## Repair hints
 
 When a turn fails, the next request carries `[N.error]` with the message, then a `[repair]` block when the Harness has a hint for that message. Each hint ends with `Read (doc "<id>").`, naming the section of this book that explains the rule. The first rule that matches wins:
@@ -286,13 +332,21 @@ When a turn fails, the next request carries `[N.error]` with the message, then a
 | --- | --- |
 | contains `attachment header`, `unterminated attachment` or `expected an attachment or patch` | Put every form above the first block; the header is exactly `<<<name END`; never put code after a block. |
 | contains `a path cannot follow` | `(f)/tasks` does not read; bind the call first, `(let result (f))`, then write `result/tasks`. |
-| contains `unclosed` or `unexpected closing delimiter` | A form is not balanced; the message says where it opened. Write long source as an attachment, read it with `(attachment "plugin")` and check it with `($parse/read_all text)` before registering. |
-| contains `append_prompt requires a literal label` | The label is a string literal written in the call, matching `[a-z0-9_]+`. |
+| contains `unclosed` or `unexpected closing delimiter` | A form is not balanced; the message says where it opened. Write long source as an attachment, read it with `(attachment "plugin")` and run `(check_source text)` before registering; it names the line. |
+| contains `append_prompt requires a literal label` | The label is a string literal written in the call, matching `[a-z0-9_]+`, followed by exactly one value; several forms go in `(do ...)`. |
+| contains `unexpected named argument` | The function has no such option; options are the `^names` in its signature, and a plain parameter is positional, as in `(ui_preview "name" {^filter "open"})`. |
+| starts with `for requires` | A loop is `(for item in items body...)`; a map's entries are `(map_for [key value] in map body...)`. |
+| starts with `no message` and ends with `on Nil` | A value is nil because a path named a key that is not there; append the whole value with `append_prompt` to see its keys. |
+| starts with `unknown or expired recall id` | `recall` takes an id exactly as printed in an elided body, such as `(recall "4.attachment.todo")`. |
+| starts with `continuing Outcome requires` | A continuing Outcome needs `^prompt` text or `append_prompt` values; `($println ...)` is never shown to the model. |
+| starts with `duplicate binding:` | `let` binds a name once in a scope; use `var` and `set` for a value that changes. |
+| starts with `to_float expected` or `to_int expected` | These convert numbers, not text; read a whole number with `($parse/parse_int text)` and a decimal with `($parse/read_all text)`. |
+| contains `argument(s), got`, raised in the response | The call has the wrong number of arguments; options are `^name value` or `^^flag`, never a map. |
 | starts with `unknown attachment` | `(attachment "name")` reads a `<<<name END` block that follows all of the code. |
 | starts with `read_all:`, or contains `character literal`, `ParseError` or `unexpected token` | The response was not readable Gene; return only forms and `#` comments. |
-| `undefined symbol: NAME` or `cannot call NAME:`, raised in the response | The whole name is matched, so `stream` is not `str`. Known spellings: `println` is `($println value)`; `str` is `($to_str value)`; `count`, `len`, `length` and `$len` are `($size items)`; `$fs/exists` is `($fs/exists? path)`; `concat` and `append` are `[a... b...]` or `(items .push item)`; `push` is the message `(items .push item)`; `path` is the `$path` namespace; `_` is not a placeholder, so name the parameter. `^wait all` and `^wait any` are `^wait "all"` and `^wait "any"` when the response wrote them as bare symbols. Any other name: `NAME is not bound in a response`, with a `($docs/search "NAME")` to run. |
+| `undefined symbol: NAME` or `cannot call NAME:`, raised in the response | The whole name is matched, so `stream` is not `str`. Known spellings: `println` is `($println value)`; `str` is `($to_str value)`; `count`, `len`, `length` and `$len` are `($size items)`; `$fs/exists` is `($fs/exists? path)`; `concat` and `append` are `[a... b...]` or `(items .push item)`; `push` is the message `(items .push item)`; `path` is the `$path` namespace; `$str/length` is `($str/byte_size text)`; `$floor`, `$round`, `$max` and the like are in `$math`; `$parse/parse_float` is `($parse/read_all text)`; `$reduce`, `$fold` and `$sum` are a `var` and a loop; `$str/replace` is a regex `.replace_all`; `_` is not a placeholder, so name the parameter. `^wait all` and `^wait any` are `^wait "all"` and `^wait "any"` when the response wrote them as bare symbols. Any other name: `NAME is not bound in a response`, with a `($docs/search "NAME")` to run. |
 | `FUNCTION expects …`, raised in the response | `FUNCTION` was given a value of the wrong type; look up its signature with `($docs/search "FUNCTION")` and print the argument's type with `($head value)`. `+` adds numbers only. |
-| either of the two rows above, raised inside code the response called | The response's own forms are not the problem; no spelling is taught. |
+| any of the name, type and argument-count rows above, raised inside code the response called | The response's own forms are not the problem; no spelling is taught. |
 | contains `not callable` with `session/` or `workspace/` | Property paths are values, not calls. |
 | contains `expected Str` with `got Nil` | A required value was nil; use `(?? map/key default)` or check `($present? value)`. |
 

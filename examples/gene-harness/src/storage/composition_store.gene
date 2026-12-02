@@ -237,7 +237,7 @@
       (set found true)
         (if replace
           (out .push replacement)
-          else (fail (CompositionDuplicate ^code "already_exists" ^id replacement/id ^_msg $"composition entry ${replacement/id} already exists; use ^^replace with register_plugin to replace it")))
+          else (fail (CompositionDuplicate ^code "already_exists" ^id replacement/id ^_msg $"composition entry ${replacement/id} already exists; use ^^replace with register_plugin to replace it: (register_plugin ^^replace \"${replacement/id}\" source)")))
       else
         (out .push entry)))
   (if_not found (out .push replacement))
