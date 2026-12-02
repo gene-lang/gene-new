@@ -3,7 +3,7 @@
 (import PluginHost ServiceError UiHost ^from "../plugin_api")
 (import require_service service_binding ^from "./service_handles")
 (import immutable_view ^from "./composition")
-(import ui_record ui_settings validate_ui_settings ^from "../ui/state")
+(import ui_record ui_settings validate_ui_settings view_miss_message view_names ^from "../ui/state")
 (import ui_preview ui_validate_fragment ^from "../ui/views")
 (import list_action_receipts ^from "../ui/action_log")
 (import list_sessions load_session require_record ^from "./sessions")
@@ -26,6 +26,16 @@
   (map_for [key value] in settings (merged .put key value))
   (let view_name (if (!= (?? merged/default_view "") "") merged/default_view else (?? merged/panel "")))
   (let record (ui_record service/runtime/h/snapshots/current/.get "web_components" view_name))
+  # A view name that nothing registers is a typo, unless a registration is queued
+  # in this turn: its view names are not known until it activates, so accept the
+  # name and say so.
+  (let warnings [])
+  (if (&& (!= view_name "") ($absent? record))
+    (if service/runtime/h/snapshots/pending/.get/.empty?
+      (fail (ServiceError ^code "not_found"
+        ^_msg (view_miss_message view_name (view_names service/runtime service/runtime/h/snapshots/current/.get))))
+      else
+      (warnings .push $"View ${view_name} is not registered yet; it takes effect when a plugin queued in this turn provides it.")))
   (let declared [])
   (for contribution in (?? service/runtime/h/snapshots/current/.get/registries/web_components [])
     (if (== contribution/owner record/owner)
@@ -33,7 +43,14 @@
         (if_not (declared .contains? token/name) (declared .push token/name)))))
   (let checked (validate_ui_settings merged declared))
   (service/host .PluginHost:update_state checked)
-  (immutable_view checked))
+  (if warnings/.empty?
+    (immutable_view checked)
+    else
+    (do
+      (let result {})
+      (map_for [key value] in checked (result .put key value))
+      (result .put "warnings" warnings)
+      (immutable_view result))))
 
 (type HostedUi ^^private ^props {^token Any}
   (impl UiHost

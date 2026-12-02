@@ -103,6 +103,42 @@
           ($assert (== calls/.get 1))
         ensure (close_session_service service)))))
 
+  (it "answers a missing view with the names that exist and checks a configured view name" []
+    (isolated this_mod/.path "answers a missing view with the names that exist and checks a configured view name"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request] "(Outcome ^done true ^reply \"ok\")")))
+        (try
+          (let h service/runtime/h)
+          (let configure (/fn (row h "functions" "ui_configure")))
+          (configure {^^enabled})
+          (put_cordis_plugin h (Plugin ^id "listed" ^activate (fn [host]
+            (host .PluginHost:contribute "web_components"
+              {^name "listed_view" ^slot "panel" ^view_state {} ^render (fn [context] (quote (p "listed")))}))) {})
+          (host_status service)
+          # A preview of an unknown name lists the views that can be previewed.
+          (let missing (try (ui_preview service/runtime "todo") catch UiError $err/.message))
+          ($assert ($str/contains? missing "View not found: todo") missing)
+          ($assert ($str/contains? missing "Available views:") missing)
+          ($assert ($str/contains? missing "listed_view") missing)
+          # With nothing queued, a misspelled default view is refused with the same names.
+          (let typo (try (configure {^default_view "lisetd_view"}) catch Error $err/.message))
+          ($assert ($str/contains? typo "View not found: lisetd_view") typo)
+          ($assert ($str/contains? typo "listed_view") typo)
+          # A registered name is accepted without a warning.
+          (let accepted (configure {^default_view "listed_view"}))
+          ($assert (== accepted/default_view "listed_view"))
+          ($assert ($absent? accepted/warnings) ($to_str accepted))
+          # With a registration queued, the name cannot be known yet: accept it and warn.
+          # The queue is filled directly here; a model fills it by calling register_plugin.
+          (service/runtime/h/snapshots/pending/.get .push {^id "queued"})
+          (try
+            (let warned (configure {^default_view "not_yet_registered"}))
+            ($assert (== warned/default_view "not_yet_registered"))
+            ($assert ($str/contains? (?? (warned/warnings .get 0) "") "not registered yet") ($to_str warned))
+          ensure
+            (service/runtime/h/snapshots/pending .swap []))
+        ensure (close_session_service service)))))
+
   (it "renders the board on demand and invalidates it without resetting browser state" []
     (isolated this_mod/.path "renders the board on demand and invalidates it without resetting browser state"
       (fn [workspace]

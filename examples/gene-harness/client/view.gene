@@ -2,7 +2,7 @@
 
 (import markdown_view reply_summary ^from "./markdown.gene")
 (import code_view ^from "./highlight.gene")
-(import first_prompt_block run_label status_flag status_text terminal ^from "./state.gene")
+(import displayed_reply first_prompt_block run_label status_flag status_text terminal ^from "./state.gene")
 (import attachment_view ^from "./media.gene")
 (import author_line ^from "./slack_users.gene")
 
@@ -131,7 +131,7 @@
       (var text : Str (str/trim block/text))
       (if (!= text "") (set reply text))))
   (if final_reply (set reply "")
-    else (if (&& (== reply "") (! failed)) (set reply hint)))
+    else (set reply (displayed_reply reply hint ended failed)))
   (set reply (reply_summary reply))
   (if (&& active (! ended) (! final_reply))
     (set progress (if has_code " · Evaluating code…" else " · Generating response…")))

@@ -81,7 +81,7 @@ The usual size handling for request items applies (head and tail, recall). The c
 
 A result is queued when the child settles and counts as seen once a parent turn's request included it and the model responded. A failed model call leaves it queued, and the next request carries it again. Each result has a stable identity (`<id>@<admission number>`), so a crash neither drops nor repeats it.
 
-> **Why:** a `done` from a turn cannot finish the round while any result was not in that turn's request. The reply is shown as progress and the next request says `Done was deferred because this round has unfinished children or unseen results. Use Outcome ^wait all to collect them.`
+> **Why:** a `done` from a turn cannot finish the round while any result was not in that turn's request. The reply is shown as progress and the next request says `Done was deferred because this round has unfinished children or unseen results. Use (Outcome ^wait "all") to collect them.`
 
 ## Follow up, answer and cancel
 

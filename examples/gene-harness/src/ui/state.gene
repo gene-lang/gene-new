@@ -87,6 +87,25 @@
 (fn view_listed? [settings, record] : Bool
   (|| (== settings/enabled true) (== record/payload/always_available true)))
 
+(fn view_names [runtime, snapshot] : (List Str)
+  # The views a preview or configuration can name right now: rows with view state
+  # that the settings list. Used to answer a miss with real names.
+  (let settings (ui_settings runtime))
+  (let names [])
+  (for record in (?? (snapshot/registries .get "web_components") [])
+    (if (&& ($present? record/payload/view_state) (view_listed? settings record))
+      (names .push record/key)))
+  ($order/sort names))
+
+(fn view_miss_message [name : Str, names : (List Str)] : Str
+  (let shown [])
+  (for item in names
+    (if (< shown/.size 10) (shown .push item)))
+  (if shown/.empty?
+    $"View not found: ${name}. No workspace views are registered or listed."
+    else
+    ($to_str "View not found: " name ". Available views: " ($str/join shown ", ") ".")))
+
 (fn ui_data_revision [runtime, snapshot]
   (let h runtime/h)
   (let manager runtime/services/values/manager)

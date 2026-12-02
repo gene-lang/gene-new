@@ -76,6 +76,36 @@
         ($assert ($str/contains? errored/request "[21.patch] applied:") "error lost its patch result")
         ($assert ($str/contains? errored/request "[21.error]") "code error diagnostic was lost"))))
 
+  (it "gives a repair hint that fits the error the response actually made" []
+    (isolated this_mod/.path "gives a repair hint that fits the error the response actually made"
+      (fn [workspace]
+        ($fs/make_dir workspace)
+        (let root ($fs/real_path workspace))
+        # A missing call head is a spelling, not prose.
+        (let call (evaluate_turn 1 root "(Outcome ^prompt ($to_str (count [1 2])))"))
+        ($assert ($str/contains? call/request "[repair]") call/request)
+        ($assert ($str/contains? call/request "$size") call/request)
+        ($assert (! ($str/contains? call/request "Return executable Gene code only")) call/request)
+        # A bare name before a valid Outcome is not a prose preamble either.
+        (let bare (evaluate_turn 2 root "count\n(Outcome ^^done ^reply \"x\")"))
+        ($assert ($str/contains? bare/request "$size") bare/request)
+        ($assert (! ($str/contains? bare/request "Return executable Gene code only")) bare/request)
+        # A genuine prose preamble still gets the prose guidance.
+        (let prose (evaluate_turn 3 root "I will inspect the files.\n(Outcome ^^done ^reply \"x\")"))
+        ($assert ($str/contains? prose/request "Return executable Gene code only") prose/request)
+        ($assert ($str/contains? prose/request "# comments") prose/request)
+        # The wait mode is a string.
+        (let wait (evaluate_turn 4 root "(Outcome ^wait all ^reply \"x\")"))
+        ($assert ($str/contains? wait/request "^wait \"all\"") wait/request)
+        # The same missing name written in the response and inside a bound helper:
+        # only the first is the response's own mistake.
+        (let direct (evaluate_turn 5 root "(Outcome ^prompt (str 7))"))
+        ($assert ($str/contains? direct/request "string conversion") direct/request)
+        (let helper (evaluate_turn 6 root "(Outcome ^prompt (helper))"
+          ^bindings {^helper (fn [] (str 7))}))
+        ($assert ($str/contains? helper/request "inside code the response called") helper/request)
+        ($assert (! ($str/contains? helper/request "string conversion")) helper/request))))
+
   (it "rejects copied history attachment placeholders before file writes" []
     (isolated this_mod/.path "rejects copied history attachment placeholders before file writes"
       (fn [workspace]

@@ -47,7 +47,51 @@
         $"${message}: ${id} names no section")))
 
   (it "stay empty for a message without a rule" []
-    ($assert (== (response_repair_hint "boom") ""))))
+    ($assert (== (response_repair_hint "boom") ""))
+    ($assert (== (response_repair_hint "expected a list") "") "a bare 'expected a' is not a reader error"))
+
+  (it "match the whole missing name, not a prefix of it" []
+    ($assert ($str/contains? (response_repair_hint "undefined symbol: str") "string conversion"))
+    (let stream (response_repair_hint "undefined symbol: stream"))
+    ($assert (! ($str/contains? stream "string conversion")) $"stream got the str hint: ${stream}")
+    ($assert ($str/contains? stream "stream is not bound in a response") stream)
+    ($assert ($str/contains? stream "($docs/search \"stream\")") stream))
+
+  (it "name the Gene spelling for the names models bring from other languages" []
+    (for name in ["count" "len" "length"]
+      (let hint (response_repair_hint $"undefined symbol: ${name}"))
+      ($assert ($str/contains? hint "$size") $"${name}: ${hint}"))
+    (let exists (response_repair_hint "cannot call $fs/exists: gene/fs/exists is not defined here"))
+    ($assert ($str/contains? exists "($fs/exists? path)") exists)
+    # A different unbound callee gets the general hint, not the exists hint.
+    (let other (response_repair_hint "cannot call $fs/nope: gene/fs/nope is not defined here"))
+    ($assert (! ($str/contains? other "exists?")) other)
+    ($assert ($str/contains? other "$fs/nope is not bound in a response") other))
+
+  (it "explain a path after a closing parenthesis before the general reader hint" []
+    (let message "read_all: a path cannot follow ')' without whitespace; use a Path call (/a (g)) or bind the value first\n  while reading '('")
+    (let hint (response_repair_hint message))
+    ($assert ($str/contains? hint "Bind the call first") hint)
+    ($assert (! ($str/contains? hint "Markdown")) hint)
+    (let reader (response_repair_hint "read_all: unexpected token"))
+    ($assert ($str/contains? reader "not readable Gene") reader))
+
+  (it "quote the wait mode only when the response wrote it as a bare symbol" []
+    (let bare (($parse/read_all "(Outcome ^wait all ^reply \"x\")") .into []))
+    (let hint (response_repair_hint "undefined symbol: all" ^forms bare))
+    ($assert ($str/contains? hint "^wait \"all\"") hint)
+    (let quoted_any (response_repair_hint "undefined symbol: any" ^forms (($parse/read_all "(Outcome ^wait any ^reply \"x\")") .into [])))
+    ($assert ($str/contains? quoted_any "^wait \"any\"") quoted_any)
+    # `all` anywhere else is just an unbound name.
+    (let elsewhere (response_repair_hint "undefined symbol: all" ^forms (($parse/read_all "(let n all)") .into [])))
+    ($assert (! ($str/contains? elsewhere "^wait")) elsewhere)
+    ($assert ($str/contains? elsewhere "all is not bound in a response") elsewhere)
+    ($assert (! ($str/contains? (response_repair_hint "undefined symbol: all") "^wait"))))
+
+  (it "do not teach a spelling for a name missing inside called code" []
+    (let hint (response_repair_hint "undefined symbol: str" ^in_response false))
+    ($assert ($str/contains? hint "inside code the response called") hint)
+    ($assert (! ($str/contains? hint "string conversion")) hint)))
 
 (fn main [args] : Int
   (run args))

@@ -9,9 +9,17 @@
       [["examples/gene-harness/" this_pkg/root]
        ["tools/gene-lang-skill/" reference/root]]
     (if ($str/starts_with? relative_path prefix)
-      (return ($path/join root
-        ($str/slice_bytes relative_path ($str/byte_size prefix)
-          (- ($str/byte_size relative_path) ($str/byte_size prefix)))))))
+      (do
+        (let rest ($str/slice_bytes relative_path ($str/byte_size prefix)
+          (- ($str/byte_size relative_path) ($str/byte_size prefix))))
+        # The rest names a file below the package; a `..`, empty or `.` segment or a
+        # backslash would name one outside it.
+        (if ($str/contains? rest "\\")
+          (fail (ServiceError ^code "invalid_request" ^_msg $"Unknown bundled documentation path: ${relative_path}")))
+        (for segment in ($str/split rest "/")
+          (if (|| (== segment "") (== segment ".") (== segment ".."))
+            (fail (ServiceError ^code "invalid_request" ^_msg $"Unknown bundled documentation path: ${relative_path}"))))
+        (return ($path/join root rest)))))
   (fail (ServiceError ^code "invalid_request" ^_msg $"Unknown bundled documentation path: ${relative_path}")))
 
 

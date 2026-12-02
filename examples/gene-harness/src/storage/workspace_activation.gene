@@ -23,6 +23,7 @@
   ^from "../runtime/composition")
 (import
   CompositionConflict
+  CompositionDuplicate
   CompositionError
   Workspace
   active_revision_path
@@ -174,12 +175,16 @@
   # this one is the early answer to a question already decided.
   (if_not replace
     (if ($present? (workspace/profile_plugins/.get .get id))
-      (fail (CompositionError
-        ^_msg $"profile plugin ${id} already exists; use ^^replace")))
+      (fail (CompositionDuplicate ^code "already_exists" ^id id
+        ^_msg $"profile plugin ${id} already exists; use ^^replace with register_plugin to replace it")))
     (var claimed (composition_entries workspace))
     (if_not (== (find_entry_index claimed id) -1)
-      (fail (CompositionError
-        ^_msg $"composition entry ${id} already exists"))))
+      (do
+        # Say what is installed, so the next step is clear: a quarantined entry
+        # is replaced with `^^replace`, not registered again.
+        (let current (if ($present? (workspace/errors/.get .get id)) "quarantined" else "active"))
+        (fail (CompositionDuplicate ^code "already_exists" ^id id
+          ^_msg $"composition entry ${id} already exists (${current}, composition revision ${(composition_revision workspace)}); use ^^replace with register_plugin to replace it")))))
   (set source (parse_plugin_source source))
   (let required (source_entry_interfaces workspace source))
   (var bounded
@@ -302,6 +307,12 @@
       (for change in (take_composition_changes ^origin origin h/snapshots)
         (try
           (results .push (change/apply))
+        catch CompositionDuplicate
+          # The id is already installed. Nothing about the installed plugin
+          # changed, so its health is not touched.
+          (results .push {^status "already_exists" ^state "unchanged"
+            ^id change/id ^message $err/.message ^code $err/code
+            ^current (if ($present? (workspace/errors/.get .get change/id)) "quarantined" else "active")})
         catch CompositionConflict
           (results .push {^status "stale" ^state "unchanged"
             ^id change/id ^message $err/.message ^code $err/code})

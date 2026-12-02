@@ -206,6 +206,11 @@
 
   (it "reports malformed and oversized contributions" []
     ($assert (try (board 42) false catch Error ($str/contains? $err/.message "style could not be rendered")))
+    # The error says what a style is and where to read about it.
+    (let rejected (try (board 42) catch Error $err/.message))
+    ($assert ($str/contains? rejected "style could not be rendered") rejected)
+    ($assert ($str/contains? rejected "(import $css/[css decl rule])") rejected)
+    ($assert ($str/contains? rejected "(doc \"harness/ui/styling\")") rejected)
     (let pieces [])
     (while (< pieces/.size 7000) (pieces .push "0123456789"))
     (let big ($str/join pieces ""))

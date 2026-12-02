@@ -22,6 +22,11 @@
 
 (type CompositionConflict : Error ^props {^code Str ^expected Int ^actual Int})
 
+# A registration whose id is already installed. It is a `CompositionError`, so
+# callers that catch that still see it, but it names the entry that was left
+# untouched; a duplicate never changes the installed plugin.
+(type CompositionDuplicate : CompositionError ^props {^code Str ^id Str})
+
 (type CompositionCommitUncertain : Error ^props {^code Str})
 
 (type Workspace ^props {^root Str ^state_root Str ^workspace_root Str ^store Any ^blob_store Any ^revision Any ^entries Any ^busy Any ^closed Any ^generated_dir Str ^shared Any ^interfaces Any ^core_interface Str ^errors Any ^active_revision Any ^profile_plugins Any ^history_head Any ^history_build Any ^history_profile Any ^metadata_errors Any})
@@ -232,7 +237,7 @@
       (set found true)
         (if replace
           (out .push replacement)
-          else (fail (CompositionError ^_msg $"composition entry ${replacement/id} already exists")))
+          else (fail (CompositionDuplicate ^code "already_exists" ^id replacement/id ^_msg $"composition entry ${replacement/id} already exists; use ^^replace with register_plugin to replace it")))
       else
         (out .push entry)))
   (if_not found (out .push replacement))

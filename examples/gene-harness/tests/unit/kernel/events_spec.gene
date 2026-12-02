@@ -1,0 +1,20 @@
+# A lifecycle record for a failing observer names the event it failed on, so the
+# failure can be traced to the publication that raised it.
+(import $test/[describe it run])
+(import CompositionChanged ^from "../../../src/kernel")
+(import observer_failure_message ^from "../../../src/kernel/events")
+
+(describe "Observer failure records"
+  (it "name the event and keep the observer's own message" []
+    (let message
+      (observer_failure_message (CompositionChanged ^revision 3) "internal: suspended outside a fiber"))
+    ($assert (== message "observer failed on CompositionChanged: internal: suspended outside a fiber") message))
+
+  (it "keep a subscriber's own label inside the message" []
+    (let message
+      (observer_failure_message (CompositionChanged ^revision 3) "[web/observers] boom"))
+    ($assert ($str/contains? message "[web/observers] boom") message)
+    ($assert ($str/starts_with? message "observer failed on CompositionChanged:") message)))
+
+(fn main [args] : Int
+  (run args))

@@ -32,6 +32,16 @@
         "Start a customized workflow UI: layout, routes and relevant recipes."
         "examples/gene-harness/docs/book/ui.md" ^tags ["ui" "web" "workflow" "layout"]
         ^docs ["harness/ui/quickstart" "harness/ui/forms" "harness/ui/drafts" "harness/ui/revisions" "harness/ui/publication"])
+      (contribute_doc host "harness/ui/example"
+        "Source of a larger complete workspace view: task list with filter, selection and an editor with revisions."
+        "examples/gene-harness/examples/project_board/project_board.gene"
+        ^tags ["ui" "example" "project_board" "board" "tasks" "source" "view" "plugin"]
+        ^docs ["harness/ui/quickstart" "harness/web_components"])
+      (contribute_doc host "harness/ui/styling"
+        "How to style a view with $css node data: import css, rule and decl, scoped class names, limits."
+        "examples/gene-harness/docs/book/web_components.md" ^section "Add CSS"
+        ^tags ["ui" "web" "css" "style" "styling" "theme" "decl" "rule" "recipe"]
+        ^docs ["harness/web_components" "harness/ui/quickstart"])
       (for entry in
           [["forms" "Build keyed forms, named action arguments and friendly labels." "Forms"]
            ["drafts" "Retain browser drafts and selection; use true host discard." "Drafts"]

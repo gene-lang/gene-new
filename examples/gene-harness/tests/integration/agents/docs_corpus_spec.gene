@@ -3,7 +3,7 @@
 (import $test/[describe it])
 (import isolated run_spec ^from "../../support")
 (import doc provide withdraw_seam ^from "../../../src/kernel")
-(import open_docs_corpus ^from "../../../src/runtime/docs_corpus")
+(import corpus_key open_docs_corpus ^from "../../../src/runtime/docs_corpus")
 (import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")
 (import baseline_profile ^from "../../../src/profiles/baseline")
 
@@ -30,6 +30,59 @@
           ($assert ($str/contains? unknown "(doc \"book/<chapter>/<section>\")"))
         ensure
           (close_runtime runtime))))))
+
+(describe "The Harness documentation corpus boundary"
+  (it "reads only pages inside the corpus and suggests nearby ids after a miss" []
+    (isolated this_mod/.path "reads only pages inside the corpus and suggests nearby ids after a miss"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (try
+          # A corpus directory with a page beside `md/` that no id may reach, and a
+          # link inside `md/` that points at it.
+          (let corpus ($path/join workspace "corpus"))
+          ($fs/make_dir corpus)
+          ($fs/make_dir ($path/join corpus "md"))
+          ($fs/make_dir ($path/join corpus "md/book"))
+          ($fs/write_text ($path/join corpus "llms.txt") "# Boundary corpus")
+          ($fs/write_text ($path/join corpus "md/book/overview.md") "Boundary overview")
+          ($fs/write_text ($path/join corpus "md/book/styling.md") "Boundary styling")
+          ($fs/write_text ($path/join corpus "outside.md") "OUTSIDE SECRET")
+          ($fs/create_symlink ($path/join corpus "outside.md") ($path/join corpus "md/book/linked.md"))
+          (withdraw_seam runtime/h "core" "docs/corpus")
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir corpus))
+          ($assert ($str/contains? (doc runtime/h "book/overview") "Boundary overview"))
+          (for escape in ["book/../../outside" "book/../../../outside" "../outside" "book//overview" "book/./overview" "book\\..\\outside"]
+            (let failure (try (doc runtime/h escape) catch Error $err/.message))
+            ($assert ($str/contains? failure "unknown documentation") $"${escape} was not refused: ${failure}")
+            ($assert (! ($str/contains? failure "OUTSIDE SECRET")) $"${escape} leaked a page outside the corpus"))
+          (let linked (try (doc runtime/h "book/linked") catch Error $err/.message))
+          ($assert ($str/contains? linked "unknown documentation") $"a link out of md/ was followed: ${linked}")
+          (let missed (try (doc runtime/h "book/stylin") catch Error $err/.message))
+          ($assert ($str/contains? missed "Nearest ids:") $"no suggestions: ${missed}")
+          ($assert ($str/contains? missed "book/styling") $"book/styling was not suggested: ${missed}")
+          (let gene_page (try (doc runtime/h "lib/gene/fs") catch Error $err/.message))
+          ($assert ($str/contains? gene_page "Gene standard-library page") $"no pointer to $docs/show: ${gene_page}")
+          ($assert ($str/contains? gene_page "($docs/show \"lib/gene/fs\")"))
+        ensure
+          (close_runtime runtime))))))
+
+(describe "The Harness documentation corpus key"
+  (it "changes with an edit that keeps the file size, and is stable otherwise" []
+    (isolated this_mod/.path "changes with an edit that keeps the file size, and is stable otherwise"
+      (fn [workspace]
+        (let package ($path/join workspace "package"))
+        ($fs/make_dir package)
+        ($fs/make_dir ($path/join package "docs"))
+        ($fs/make_dir ($path/join package "src"))
+        ($fs/write_text ($path/join package "docs/page.md") "abc")
+        ($fs/write_text ($path/join package "src/mod.gene") "(mod m)")
+        (let first (corpus_key package))
+        ($assert (== first (corpus_key package)) "the key is not stable for unchanged sources")
+        ($fs/write_text ($path/join package "docs/page.md") "xyz")
+        (let second (corpus_key package))
+        ($assert (!= first second) "a same-size edit kept the corpus key")
+        ($fs/write_text ($path/join package "docs/page.md") "abc")
+        ($assert (== first (corpus_key package)) "restoring the content did not restore the key")))))
 
 (describe "The Harness documentation corpus build"
   (it "builds the corpus from the package on the first request and keeps it by package version" []

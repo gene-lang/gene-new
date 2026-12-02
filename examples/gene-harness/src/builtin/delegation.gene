@@ -12,7 +12,7 @@
     ^activate (fn [host]
       (let tasks (host .PluginHost:resolve "delegations/runtime"))
       (for definition in
-        [{^name "delegate" ^doc "Stage one fresh child session with a self-contained brief. It starts after this turn commits. Use Outcome ^wait all/any/[ids] to collect results."
+        [{^name "delegate" ^doc "Stage one fresh child session with a self-contained brief. It starts after this turn commits. Use Outcome ^wait \"all\", ^wait \"any\" or ^wait [ids] to collect results."
           ^fn (fn [id : Str, ^title title : Str, ^brief brief : Str,
                    ^turns turns = nil, ^timeout_ms timeout_ms = nil, ^model model = nil]
             (tasks .DelegationHost:stage {^id id ^title title ^brief brief ^turns turns
@@ -31,6 +31,6 @@
       (host .PluginHost:contribute "prompt"
         {^name "delegation" ^render (fn [runtime metadata]
           (if (== metadata/kind "child") child_prompt
-            else "For concrete independent tasks, discover delegation and read harness/delegation. Children have fresh context and share workspace files. Stage them with delegate, then use (Outcome ^wait all), ^wait any or a list of ids. Do not poll in response code. Parent cancellation owns all unfinished children."))})
+            else "For concrete independent tasks, discover delegation and read harness/delegation. Children have fresh context and share workspace files. Stage them with delegate, then use (Outcome ^wait \"all\"), ^wait \"any\" or a list of ids. Do not poll in response code. Parent cancellation owns all unfinished children."))})
       (contribute_doc host "harness/delegation" "Delegate tasks to durable child sessions and collect their results."
         "examples/gene-harness/docs/book/delegation.md" ^tags ["agent" "delegate" "parallel" "child"])) ))

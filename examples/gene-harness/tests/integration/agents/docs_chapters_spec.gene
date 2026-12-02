@@ -6,6 +6,7 @@
 (import manager_profile ^from "../../../src/profiles/manager")
 (import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")
 (import baseline_profile ^from "../../../src/profiles/baseline")
+(import reference_path ^from "../../../src/public/documentation")
 
 (describe "Registered documentation"
   (it "loads every chapter the baseline and manager profiles register, from the book" []
@@ -18,14 +19,37 @@
             (names .push chapter/name)
             (let text (doc runtime/h chapter/name))
             ($assert (> ($str/byte_size text) 20) $"${chapter/name} is empty")
-            (if (&& ($present? chapter/path) (!= chapter/name "gene/overview"))
+            (if (&& ($present? chapter/path) (!= chapter/name "gene/overview") (!= chapter/name "harness/ui/example"))
               ($assert ($str/contains? chapter/path "/docs/book/") $"${chapter/name} is not served from the book")))
           ($assert (> ($size names) 25))
           ($assert (names .contains? "harness/objects"))
           ($assert ($str/contains? (doc runtime/h "harness/ui/forms") "## Forms"))
           ($assert (! ($str/contains? (doc runtime/h "harness/ui/forms") "## Drafts")))
+          # The shipped example is a registered doc, so a model never has to guess a path.
+          ($assert ($str/contains? (doc runtime/h "harness/ui/example") "web_components"))
+          ($assert ($str/contains? (doc runtime/h "harness/ui/example") "(mod plugin"))
+          ($assert (! ($str/contains? (doc runtime/h "harness/ui") "../../examples/project_board")))
+          # The CSS guide is findable by the words a model would use.
+          ($assert ($str/contains? (doc runtime/h "harness/ui/styling") "css"))
+          ($assert (! ($str/contains? (doc runtime/h "harness/ui/styling") "## Forms")))
+          (for word in ["css" "style" "styling"]
+            (var hits 0)
+            (for chapter in (rows runtime/h "docs")
+              (if (&& ($present? chapter/tags) (chapter/tags .contains? word)) (set hits (+ hits 1))))
+            ($assert (> hits 0) $"no registered doc is tagged ${word}"))
           ensure
           (close_runtime runtime))))))
+
+(describe "Bundled documentation paths"
+  (it "resolves a path below the package and refuses one that leaves it" []
+    ($assert ($str/ends_with? (reference_path "examples/gene-harness/docs/book/ui.md") "docs/book/ui.md"))
+    (for escape in ["examples/gene-harness/../../outside.md"
+                    "examples/gene-harness/docs/../../x.md"
+                    "examples/gene-harness//docs/book/ui.md"
+                    "examples/gene-harness/docs\\..\\x.md"
+                    "elsewhere/ui.md"]
+      (let failure (try (reference_path escape) catch Error $err/.message))
+      ($assert ($str/contains? failure "Unknown bundled documentation path") $"${escape} was resolved: ${failure}"))))
 
 (fn main [args] : Int
   (run_spec args))

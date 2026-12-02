@@ -37,6 +37,8 @@
   (let cases {})
   (cases .put "tests/unit/runtime/kernel_status_spec.gene"
     {^target "composition_bridge" ^names ["plugin_states" "retry"]})
+  (cases .put "tests/unit/kernel/events_spec.gene"
+    {^target "events" ^names ["observer_failure_message"]})
   (cases .put "tests/unit/runtime/logging_spec.gene"
     {^target "log"
      ^names ["log_start" "log_reset" "log_configure" "log_set_levels" "log_refresh_redactions" "log_event"

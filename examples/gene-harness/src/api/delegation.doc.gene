@@ -1,4 +1,4 @@
-(mod delegation @doc "Functions of the `delegation` plugin for handing independent tasks to child sessions. `delegate` stages a child, which starts after the current turn commits; the parent then returns `(Outcome ^wait all)`, `^wait any` or a list of ids to collect results instead of polling. Every function needs an active model response in a round the caller owns, otherwise it raises `DelegationError` with code `round_required`; a child session cannot delegate.")
+(mod delegation @doc "Functions of the `delegation` plugin for handing independent tasks to child sessions. `delegate` stages a child, which starts after the current turn commits; the parent then returns `(Outcome ^wait \"all\")`, `^wait \"any\"` or a list of ids to collect results instead of polling. Every function needs an active model response in a round the caller owns, otherwise it raises `DelegationError` with code `round_required`; a child session cannot delegate.")
 
 (fn delegate [id : Str ^title : Str ^brief : Str ^turns = nil ^timeout_ms = nil ^model = nil] : Any
   ^errors [DelegationError]

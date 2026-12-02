@@ -4,7 +4,7 @@ This chapter walks through building a workspace UI as an ordinary plugin: a firs
 
 A workspace view is a `web_components` row with `^slot "view"`, a `^view_state` map and a list of `^actions`. The host renders it on the server as validated data, the browser draws it and keeps the user's drafts, and a form submission calls a plugin function with a durable receipt. The element vocabulary, slots, styling and validation rules are in [Web components](web_components.md); this chapter is the workflow around them. Plugin shell and publication are in [Plugins](plugins.md).
 
-The shipped example [project_board.gene](../../examples/project_board/project_board.gene) is a larger version of everything below: a task list with filter, selection and an editor with revisions.
+The shipped example, `(doc "harness/ui/example")`, is a larger version of everything below: a task list with filter, selection and an editor with revisions.
 
 ## Quickstart
 

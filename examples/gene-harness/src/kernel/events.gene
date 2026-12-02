@@ -152,6 +152,13 @@
 (fn publish [h : Harness, event] : Any
   (h/bus .publish event))
 
+(fn ^^private event_name [event] : Str
+  (let kind ($head event))
+  (?? kind/.name "event"))
+
+(fn observer_failure_message [event, message : Str] : Str
+  $"observer failed on ${(event_name event)}: ${message}")
+
 (fn notify [h : Harness, event] : Any
   # Lifecycle events go out through the same bus, with one difference: a
   # subscriber must not be able to stall the state machine. The kernel's bus is
@@ -167,5 +174,7 @@
   (var r (publish h event))
   (if (> r/failed 0)
     (for err in r/errors
-      (log_append h "lifecycle" $"observer failed: ${err/.message}")))
+      # Name the event, so a failure can be traced to the publication that
+      # raised it; a subscriber that labels its errors adds its own name.
+      (log_append h "lifecycle" (observer_failure_message event err/.message))))
   nil)

@@ -1,0 +1,22 @@
+# The step title shows a validated progress reply. The `^reply` literal read from
+# the response source is the model's claim about work that may not have run, so it
+# is shown only after its turn ended without failing.
+(import $test/[describe it run])
+(import displayed_reply ^from "../../../client/state")
+
+(describe "Step title reply"
+  (it "shows a validated reply whatever the turn state" []
+    ($assert (== (displayed_reply "validated" "hint" false false) "validated"))
+    ($assert (== (displayed_reply "validated" "hint" true true) "validated")))
+
+  (it "does not announce the literal reply while the turn's code is still running" []
+    ($assert (== (displayed_reply "" "All checks passed." false false) "")))
+
+  (it "does not show the literal reply of a turn that failed" []
+    ($assert (== (displayed_reply "" "All checks passed." true true) "")))
+
+  (it "shows the literal reply once the turn ended without failing" []
+    ($assert (== (displayed_reply "" "Finished the board." true false) "Finished the board."))))
+
+(fn main [args] : Int
+  (run args))

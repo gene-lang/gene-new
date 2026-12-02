@@ -44,7 +44,9 @@
         (service/runtime/services/values/actions/log/observer .set (fn [record, metadata]
           (publish service "ui/action" "" {^record record ^actions metadata})))
         (ctx/subscriptions .push
-          (service/runtime/h/bus .subscribe HarnessEvent (fn [event] (on_event service event))))
+          (service/runtime/h/bus .subscribe HarnessEvent (fn [event]
+            (try (on_event service event)
+              catch Throwable (fail (Error ^_msg ($to_str "[web/observers] " $err/.message)))))))
         service
       unwind (stop_observers ctx)))
     ^recover nil ^quiesce (fn [ctx, service] (stop_observers ctx))

@@ -237,6 +237,15 @@
   (var text : Str value)
   text)
 
+(fn displayed_reply [reply : Str, hint : Str, ended : Bool, failed : Bool] : Str
+  # A validated progress reply is always shown. The `^reply` literal read from the
+  # response source is only the model's claim about work that may not have run, so
+  # show it once the turn has ended without failing, never while its code is still
+  # running or after it failed.
+  (if (!= reply "") (return reply))
+  (if (&& ended (! failed)) (return hint))
+  "")
+
 (fn status_is_current [data : Any, previous : Any, session : Str, epoch : Str,
   wanted_epoch : Str, wanted_revision : Str] : Bool
   (var incoming_session (status_text data/status_session))

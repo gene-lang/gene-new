@@ -12,14 +12,26 @@
 (import HarnessError ^from "../errors")
 (import log_event ^from "../kernel/log")
 
+# Bump when the layout of a built corpus changes (pages, manifest or search
+# index), so an older build is not served as the current one.
+(const corpus_format 1)
+
+(fn content_identity [path : Str, size : Int] : Str
+  # A same-size edit must change the key, so the key reads the content, not
+  # only the size. The sources are a few MB of text, read once per host open.
+  (try
+    ($crypto/sha256 ($fs/read_text path))
+  catch Error
+    $"unreadable:${size}"))
+
 (fn corpus_key [package_root : Str] : Str
-  (let parts [package_root])
+  (let parts [$"format:${corpus_format}" package_root])
   (for part in ["docs" "src"]
     (let top ($path/join package_root part))
     (if ($fs/exists? top)
       (for entry in ($fs/walk top)
         (if (== entry/kind "file")
-          (parts .push $"${part}/${entry/relative_path}:${entry/size}")))))
+          (parts .push $"${part}/${entry/relative_path}:${entry/size}:${(content_identity ($path/join top entry/relative_path) entry/size)}")))))
   (let ordered ($order/sort parts))
   ($str/slice_bytes ($crypto/sha256 ($str/join ordered "\n")) 0 16))
 
@@ -89,12 +101,72 @@
     else
     ($path/join dir "md" $"${id}.md")))
 
+(fn page_id_safe? [id : Str] : Bool
+  # A page id is slash-separated names. An empty, `.` or `..` segment or a
+  # backslash would let the joined path leave `md/`, so such a name is not an id.
+  (if ($str/contains? id "\\") (return false))
+  (for segment in ($str/split id "/")
+    (if (|| (== segment "") (== segment ".") (== segment "..")) (return false)))
+  true)
+
+(fn page_inside? [dir : Str, path : Str] : Bool
+  # Resolve links first, so a link inside `md/` cannot lead out of it.
+  (let root ($fs/real_path ($path/join dir "md")))
+  ($str/starts_with? ($fs/real_path path) ($to_str root "/")))
+
+(fn page_ids [dir : Str] : (List Str)
+  (let md ($path/join dir "md"))
+  (let ids [])
+  (if ($fs/exists? md)
+    (for entry in ($fs/walk md)
+      (if (&& (== entry/kind "file") ($str/ends_with? entry/relative_path ".md"))
+        (ids .push ($str/slice_bytes entry/relative_path 0 (- ($str/byte_size entry/relative_path) 3))))))
+  ids)
+
+(fn page_score [wanted : (List Str), candidate : Str] : Int
+  # Segments that match in place count most; a segment that contains the other
+  # counts less. Only used to rank suggestions after a miss.
+  (let parts ($str/split ($str/lower candidate) "/"))
+  (var score 0)
+  (var index 0)
+  (for part in wanted
+    (let other (?? (parts .get index) ""))
+    (if (== part other)
+      (set score (+ score 2))
+      elif (&& (!= part "") (!= other "") (|| ($str/contains? other part) ($str/contains? part other)))
+      (set score (+ score 1)))
+    (set index (+ index 1)))
+  score)
+
+(fn nearest_page_ids [dir : Str, id : Str] : (List Str)
+  (let wanted ($str/split ($str/lower id) "/"))
+  (let scored [])
+  (for candidate in (page_ids dir)
+    (let score (page_score wanted candidate))
+    (if (> score 0) (scored .push {^id candidate ^score score})))
+  (let ranked ($order/sort_by scored (fn [item] (- item/score))))
+  (let out [])
+  (for item in ranked
+    (if (< out/.size 5) (out .push item/id)))
+  out)
+
+(fn unknown_page [dir : Str, id : Str]
+  (let nearest (if (page_id_safe? id) (nearest_page_ids dir id) else []))
+  (let near (if nearest/.empty? "" else ($to_str " Nearest ids: " ($str/join nearest ", ") ".")))
+  (let gene_page
+    (if ($str/starts_with? id "lib/gene/")
+      ($to_str " That is a Gene standard-library page, not a Harness page; load it with ($docs/show \"" id "\").")
+      else ""))
+  (fail (HarnessError ^code "unknown_documentation"
+    ^_msg ($to_str "unknown documentation " id "." near gene_page
+      " Use (doc \"index\") to list the book chapters and the reference, then (doc \"book/<chapter>/<section>\") or (doc \"lib/<module>/<name>\")."))))
+
 (fn corpus_page [state, id : Str] : Str
   (let dir (ensure_corpus state))
+  (if (== id "index") (return ($fs/read_text (page_path dir id))))
+  (if (! (page_id_safe? id)) (unknown_page dir id))
   (let path (page_path dir id))
-  (if (! ($fs/exists? path))
-    (fail (HarnessError ^code "unknown_documentation"
-      ^_msg $"unknown documentation ${id}. Use (doc \"index\") to list the book chapters and the reference, then (doc \"book/<chapter>/<section>\") or (doc \"lib/<module>/<name>\").")))
+  (if (|| (! ($fs/exists? path)) (! (page_inside? dir path))) (unknown_page dir id))
   ($fs/read_text path))
 
 (fn open_docs_corpus [state_root : Str, ^package_root package_root = nil, ^dir dir = nil]

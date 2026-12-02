@@ -397,7 +397,9 @@
     (let worker (spawn_effect_call service/host/effects "model discovery" run_model_catalog [catalog]))
     (catalog/worker .set worker)
     (service/host .PluginHost:subscribe CompositionChanged
-      (fn [event] (request_catalog_refresh catalog)))
+      (fn [event]
+        (try (request_catalog_refresh catalog)
+          catch Throwable (fail (Error ^_msg ($to_str "[models_host/catalog_refresh] " $err/.message))))))
     (service/host/effects .defer (fn []
       (close_model_catalog catalog)
       (if (same? (state/catalogs .get revision) catalog) (state/catalogs .delete revision))))

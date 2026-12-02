@@ -22,6 +22,11 @@
 (fn response_error_line [failure]
   (?? failure/response_line (if (== failure/file "response") (?? failure/line nil) else nil)))
 
+(fn response_owned? [failure] : Bool
+  # False when the failure was raised in code the response called, not in one of
+  # the response's own forms. A hint that teaches a spelling only fits the latter.
+  (== (?? failure/file "response") "response"))
+
 (fn contains_any? [text : Str, needles] : Bool
   (for needle in needles
     (if ($str/contains? text needle) (return true)))
@@ -33,26 +38,80 @@
   $" Read (doc \"${id}\")."
 )
 
-(fn response_repair_hint [message : Str] : Str
+# Names a model reaches for from other languages, with the Gene spelling. The
+# whole name must match: `stream` is not `str`.
+(const name_fixes
+  [["println" "Console output is ($println value). Do not call bare println."]
+   ["str" "Use ($to_str value) for string conversion, not (str value)."]
+   ["count" "There is no bare count. Use ($size collection) or collection/.size for the size of a collection."]
+   ["len" "There is no bare len. Use ($size collection) or collection/.size for the size of a collection."]
+   ["length" "There is no bare length. Use ($size collection) or collection/.size for the size of a collection."]
+   ["$fs/exists" "Predicates end in ?: write ($fs/exists? path)."]])
+
+(fn missing_name [message : Str]
+  # The name an `undefined symbol` or `cannot call` error is about, or nil.
+  (let first_line (?? (($str/split message "\n") .get 0) ""))
+  (let symbol_prefix "undefined symbol: ")
+  (if ($str/starts_with? first_line symbol_prefix)
+    (return ($str/trim ($str/slice_bytes first_line ($str/byte_size symbol_prefix)
+      (- ($str/byte_size first_line) ($str/byte_size symbol_prefix))))))
+  (let call_prefix "cannot call ")
+  (if ($str/starts_with? first_line call_prefix)
+    (do
+      (let rest ($str/slice_bytes first_line ($str/byte_size call_prefix)
+        (- ($str/byte_size first_line) ($str/byte_size call_prefix))))
+      (return ($str/trim (?? (($str/split rest ":") .get 0) "")))))
+  nil)
+
+(fn wait_mode_symbol? [forms, name : Str] : Bool
+  # `(Outcome ^wait all)` writes the mode as a bare symbol; it is a string.
+  (if (|| ($absent? forms) forms/.empty?) (return false))
+  (match ($last forms)
+    when (form : Node)
+      (if (!= ($head form) (quote Outcome)) (return false))
+      (let value (($node/props form) .get "wait"))
+      (&& ($present? value) (== ($head value) Sym) (== ($to_str value) name))
+    else false))
+
+(fn response_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true] : Str
   (if (contains_any? message ["attachment header" "unterminated attachment" "expected an attachment or patch"])
     (return
       ($to_str
         "Put every executable Gene form above the first <<< or *** Begin Patch block. An attachment header is exactly <<<name END, followed by raw body lines, then END on its own line. Never put code after a block."
         (repair_page "book/responses/attachments"))))
-  (if (contains_any? message ["character literal" "read_all:" "ParseError" "unexpected token" "expected a"])
+  # More specific than the general reader hint, so it comes first.
+  (if ($str/contains? message "a path cannot follow")
+    (return
+      ($to_str
+        "A path such as /tasks cannot directly follow a closing parenthesis, so (f)/tasks does not read. Bind the call first, (let result (f)), then write result/tasks."
+        (repair_page "book/responses/forms_and_comments_only"))))
+  (if (|| ($str/starts_with? message "read_all:") (contains_any? message ["character literal" "ParseError" "unexpected token"]))
     (return
       ($to_str
         "The previous response was not readable Gene. Return only Gene forms and # comments. Do not use Markdown or uncommented prose; apostrophes in uncommented prose start character literals."
         (repair_page "book/responses/forms_and_comments_only"))))
-  (if ($str/contains? message "undefined symbol: println")
-    (return ($to_str "Console output is ($println value). Do not call bare println." (repair_page "book/responses/names_bound_in_a_response"))))
-  (if ($str/contains? message "undefined symbol: str")
-    (return ($to_str "Use ($to_str value) for string conversion, not (str value)." (repair_page "book/responses/names_bound_in_a_response"))))
-  (if ($str/contains? message "undefined symbol:")
-    (return
-      ($to_str
-        "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
-        (repair_page "book/responses/forms_and_comments_only"))))
+  (let name (missing_name message))
+  (if ($present? name)
+    (do
+      # A name that is missing inside code the response called is not a mistake
+      # in what the response wrote, so do not teach a spelling for it.
+      (if (! in_response)
+        (return
+          ($to_str
+            "This was raised inside code the response called, not in the response's own forms; the names the response wrote are not the problem. Fix or avoid the called code."
+            (repair_page "book/responses/names_bound_in_a_response"))))
+      (if (&& (|| (== name "all") (== name "any")) (wait_mode_symbol? forms name))
+        (return
+          ($to_str
+            $"Outcome ^wait takes a string: write ^wait \"${name}\", not ^wait ${name}, or a list of ids."
+            (repair_page "book/delegation/start_children_and_wait"))))
+      (for fix in name_fixes
+        (if (== name fix/0)
+          (return ($to_str fix/1 (repair_page "book/responses/names_bound_in_a_response")))))
+      (return
+        ($to_str
+          ($to_str name " is not bound in a response. Look a name up before using it: ($docs/search \"" name "\") lists matching ids, and standard names carry their $ prefix, for example $to_str and $size.")
+          (repair_page "book/responses/names_bound_in_a_response")))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "session/"))
     (return ($to_str "Property paths are values, not calls: write session/id, not (session/id)." (repair_page "book/objects/read_by_property_path"))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "workspace/"))
@@ -60,6 +119,13 @@
   (if (&& ($str/contains? message "expected Str") ($str/contains? message "got Nil"))
     (return ($to_str "A required value was nil. Use (?? map/key default) or check ($present? value) before passing it to a Str parameter." (repair_page "book/responses/repair_hints"))))
   "")
+
+(fn prose_preamble? [forms] : Bool
+  # A response that opens with prose reads as bare symbols: two in a row, or one
+  # that ends like a sentence. A single bare name before a call is not prose.
+  (if (|| ($absent? forms) (== forms/.size 0) (!= ($head forms/0) Sym)) (return false))
+  (if (&& (> forms/.size 1) (== ($head forms/1) Sym)) (return true))
+  (!= (#"[.!?,:;]$" .match ($to_str forms/0)) nil))
 
 (fn literal_reply_hint [response]
   (if response/forms/.empty? (return nil))
@@ -111,6 +177,8 @@
   (var validated nil)
   (var error nil)
   (var error_line nil)
+  (var error_in_response true)
+  (var prose false)
   (var last_line nil)
   (var cancelled false)
   (var response nil)
@@ -185,13 +253,15 @@
           when (TaskOutcome/error failure)
             (set error ($to_str failure/.message))
             (set error_line (response_error_line failure))
+            (set error_in_response (response_owned? failure))
           when (TaskOutcome/fault fault)
             (let message fault/.message)
             (if (== ($head fault) Panic)
               (set error $"panic: ${message}")
             else
               (set error ($to_str message))
-              (set error_line (response_error_line fault)))
+              (set error_line (response_error_line fault))
+              (set error_in_response (response_owned? fault)))
           when TaskOutcome/cancelled
             (if expired/.get (set error "response budget timed out") else (set cancelled true)))
       else
@@ -200,8 +270,10 @@
     catch Throwable
       (set error ($to_str $err/.message))
       (set error_line (response_error_line $err))
+      (set error_in_response (response_owned? $err))
     ensure (turn/state .set (if cancelled "cancelled" else "closed")))
-  (if (&& ($present? response) (> response/forms/.size 0) (== ($head response/forms/0) Sym) (== error $"undefined symbol: ${response/forms/0}"))
+  (if (&& ($present? response) (> response/forms/.size 0) (== ($head response/forms/0) Sym) (== error $"undefined symbol: ${response/forms/0}") (prose_preamble? response/forms))
+    (set prose true)
     (var line 0)
     (for source_line in ($str/split response/code "\n")
       (set line (+ line 1))
@@ -216,7 +288,13 @@
 Return executable Gene code only. Put any prose preamble in # comments; evaluation stopped at this symbol.""")))
   (if ($present? error)
     (do
-      (let hint (response_repair_hint error))
+      (let hint
+        (if prose
+          ($to_str
+            "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
+            (repair_page "book/responses/forms_and_comments_only"))
+          else
+          (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response)))
       (if (!= hint "")
         (set error ($to_str error "\n\n[repair]\n" hint)))))
   (let patch_text (if ($absent? patch_result) nil else patch_result/text))

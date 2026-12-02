@@ -72,7 +72,7 @@
              (! (has_owned_work? service context/session context/round/id))) (return nil))
      (ParticipantValidation ^error nil ^^defer_done
        ^items [{^id $"${context/turn}.delegation_notice" ^header $"[${context/turn}.delegation_notice]"
-         ^value "Done was deferred because this round has unfinished children or unseen results. Use Outcome ^wait all to collect them."}]))
+         ^value "Done was deferred because this round has unfinished children or unseen results. Use (Outcome ^wait \"all\") to collect them."}]))
    ^commit (fn [context state result] (commit_result service context state result))
    ^finalize (fn [context state result]
      (if ($present? state/staged) (state/staged .set []))
