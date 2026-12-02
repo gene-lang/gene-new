@@ -1,6 +1,6 @@
 # Tests src/agents/response.gene.
 (import $test/[assert_equal assert_raises describe it run])
-(import ResponseReadError split_response ^from "../../../src/agents/response")
+(import ResponseReadError split_response validate_execution_attachments ^from "../../../src/agents/response")
 (import evaluate_response ^from "../../../src/agents/eval_site")
 
 (describe "Harness responses"
@@ -15,6 +15,15 @@
     (let response (split_response "(let text \"hello\n<<<not a block\nbye\")\ntext\n"))
     (assert_equal ($map_size response/attachments) 0)
     (assert_equal response/forms/.size 2))
+
+  (it "uses END when an attachment header omits its terminator" []
+    (let response (split_response "(attachment \"plugin4\")\n<<<plugin4\n(mod example)\nEND\n"))
+    (assert_equal response/attachments/plugin4 "(mod example)\n")
+    (assert_equal response/blocks/0/terminator "END")
+    (assert_raises (fn [] (split_response "<<<plugin4\n(mod example)\n")) ResponseReadError)
+    (assert_raises (fn [] (split_response "<<<plugin4\n(mod example)\nEND\n(+ 1 2)\n")) ResponseReadError)
+    (assert_raises (fn [] (validate_execution_attachments
+      (split_response "<<<plugin4\n[elided 123 bytes; (recall \"5.attachment.plugin4\")]\nEND\n"))) ResponseReadError))
 
   (it "rejects unreadable code" []
     (assert_raises (fn [] (split_response "(+ 1")) ParseError))

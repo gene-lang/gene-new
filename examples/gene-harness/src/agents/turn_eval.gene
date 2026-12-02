@@ -97,6 +97,7 @@
    ["$fold" fold_fix idioms_page]
    ["$sum" fold_fix idioms_page]
    ["$str/replace" replace_fix idioms_page]
+   ["$runtime/type" "Inspect a value with ($head value). There is no $runtime/type function." idioms_page]
    ["$replace" replace_fix idioms_page]
    ["and" logic_fix idioms_page]
    ["or" logic_fix idioms_page]
@@ -160,7 +161,7 @@
   (if ($str/contains? message "a path cannot follow")
     (return
       ($to_str
-        "A path such as /tasks cannot directly follow a closing parenthesis, so (f)/tasks does not read. Bind the call first, (let result (f)), then write result/tasks."
+        "A path such as /tasks cannot directly follow a closing parenthesis, so (f)/tasks does not read. Bind the call first, (let result (f)), then write result/tasks. Count the returned collection with ($size (f))."
         (repair_page "book/responses/forms_and_comments_only"))))
   (if (contains_any? message ["unclosed" "unexpected closing delimiter"])
     (return
@@ -172,6 +173,17 @@
       ($to_str
         "append_prompt takes a string literal written in the call as its label, matching [a-z0-9_]+, and exactly one value after it; a variable label is rejected, and several forms go in (do ...). Write (append_prompt \"files\" ($fs/list_dir workspace/root))."
         (repair_page "book/responses/names_bound_in_a_response"))))
+  (if ($str/starts_with? message "View not found:")
+    (return
+      ($to_str
+        "A new view is unavailable until its plugin publishes at the end of the turn. If ui_configure or ui_preview failed before register_plugin, that registration never ran. Submit the plugin first, check that the next [N.plugins] result says active, then select or preview the view in a later turn. To find a published view name, use (discover \"\" ^kind \"web_components\") and look for a view or panel."
+        (repair_page "book/ui/publication"))))
+  (if (&& in_response (|| (== message "fs/list_dir path expects a Str")
+                         ($str/starts_with? message "fs/list_dir: not a directory: {")))
+    (return
+      ($to_str
+        "$fs/list_dir takes a filesystem path: use ($fs/list_dir workspace/root). (workspace .sessions) returns conversation records. (inspect_plugin \"id\") returns plugin metadata. Append those results directly; converting data to text does not make it a path."
+        (repair_page "book/objects/send_messages"))))
   (if ($str/starts_with? message "duplicate binding:")
     (return
       ($to_str
@@ -266,9 +278,13 @@
       (for fix in name_fixes
         (if (== name fix/0)
           (return ($to_str fix/1 (repair_page (?? (fix .get 2) "book/responses/names_bound_in_a_response"))))))
+      (if (== name "ui_available_views")
+        (return ($to_str
+          "List published workspace views with (discover \"\" ^kind \"web_components\"). Use the exact name of a view or panel. When you just registered a plugin, wait for its [N.plugins] result before previewing it."
+          (repair_page "book/ui/publication"))))
       (return
         ($to_str
-          ($to_str name " is not bound in a response. Look a name up before using it: ($docs/search \"" name "\") lists matching ids, and standard names carry their $ prefix, for example $to_str and $size.")
+          ($to_str name " is not bound in a response. For active Harness and plugin functions, use (discover \"" name "\" ^kind \"functions\"). For Gene standard-library names use ($docs/search \"" name "\"); built-ins carry their $ prefix, for example $to_str and $size.")
           (repair_page "book/responses/names_bound_in_a_response")))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "session/"))
     (return ($to_str "Property paths are values, not calls: write session/id, not (session/id)." (repair_page "book/objects/read_by_property_path"))))

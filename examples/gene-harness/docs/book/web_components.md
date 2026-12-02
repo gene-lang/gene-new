@@ -112,6 +112,14 @@ Underscores in attribute names become hyphens in the DOM. Attribute values are s
 
 A tree is at most 24 levels deep and 64 KiB as JSON.
 
+Evaluate conditions and loops before building a quoted view. Splice their results into the tree. For optional children, splice an empty list when there is nothing to show:
+
+```gene
+(let unread [])
+(let empty_message (if (unread .empty?) [(quote (p "No unread books."))] else []))
+`(section (h2 "Reading Queue") %empty_message...)
+```
+
 > **Watch out:** an unknown element, attribute or an inline `^style` fails with `unsupported web component element script` or `unsupported web component attribute style`. Every message ends with a pointer to this contract. Use the shared classes or a `style` on the row instead.
 
 ## Buttons: commands, prompts, navigation

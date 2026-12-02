@@ -1,5 +1,6 @@
 (mod web_component_spec)
 (import image_source ^from "./images")
+(import byte_prefix ^from "../public/text")
 (import $css/[class_name render:render_css scoped])
 
 (type WebComponentError : Error)
@@ -152,6 +153,8 @@
     (widgets .put props/name true)
     (return {^tag "host_widget" ^props {^name props/name} ^children []}))
   (if_not (|| (component_tags .contains? tag) (&& (|| interactive ($present? card)) (interactive_tags .contains? tag)))
+    (if (["if" "if_not" "for" "do"] .contains? tag)
+      (component_error $"unsupported web component element ${tag}. Evaluate the Gene form before constructing the view, then splice its result into the quasiquoted tree. Splice [] with %children... when there are no children."))
     (component_error $"unsupported web component element ${tag}"))
   (let attributes {})
   (map_for [key item] in props
@@ -315,8 +318,11 @@
     (if (&& ($present? attributes/field) ($present? attributes/state))
       (component_error "a control cannot be both a draft and view state"))
     (if ($present? attributes/key)
-      (if (|| (== attributes/key "") ($present? (keys .get attributes/key)))
+      (if (== attributes/key "")
         (component_error "view keys must be nonempty and unique"))
+      (if ($present? (keys .get attributes/key))
+        (let key_text ($json/stringify (byte_prefix attributes/key 128)))
+        (component_error $"view keys must be nonempty and unique. Repeated key ${key_text}; check for duplicate record IDs or control keys."))
       (keys .put attributes/key true)))
   (if (== tag "img")
     (if (|| ($absent? attributes/src) ($absent? attributes/alt) (! children/.empty?))

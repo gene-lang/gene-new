@@ -6,6 +6,20 @@
 
 (describe
   "Harness web components"
+  (it "explain raw Gene control forms in a quoted view" []
+    (let message (try
+      (bounded_component_view (quote (section (if true (p "Unread")))))
+      ""
+    catch Error $err/.message))
+    ($assert ($str/contains? message "unsupported web component element if") message)
+    ($assert ($str/contains? message "splice its result") message))
+  (it "identify the repeated view key" []
+    (let message (try
+      (bounded_component_view ^^interactive (quote
+        (section (p ^key "book-1" "First") (p ^key "book-1" "Second"))))
+      ""
+    catch Error $err/.message))
+    ($assert ($str/contains? message "Repeated key \"book-1\"") message))
   (it
     "unifies full and docked views and validates explicit navigation"
     []

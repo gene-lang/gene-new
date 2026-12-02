@@ -97,6 +97,8 @@ A malformed requirement fails the descriptor: `registry requirement must be {^re
 
 State survives restart; ordinary variables in the module do not. `put_record kind key value`, `delete_record`, `record` and `records kind` keep workspace-scoped keyed records instead. Records belong to the feature, not to the plugin id, so a replacement published under another id reads the same records. Read through them rather than caching a private copy.
 
+`update_state` replaces the entire saved value. To change one field of a map, read it under the same state lock and write a copy with the field updated, for example `(host .PluginHost:update_state (state .assoc "books" next))`. Preserve other fields such as the next record ID. Test adding another record after an edit to catch an ID counter lost during the edit.
+
 Inside a conversation, `current_session` from `src/plugin_api.gene` returns the calling session or nil; `current_workspace` and `current_manager` return the global objects described in [Objects](objects.md).
 
 ## Log and notify

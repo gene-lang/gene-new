@@ -47,6 +47,9 @@
                      "to_float expected Int or Float, got Str"
                      "undefined symbol: str"
                      "undefined symbol: Here"
+                     "undefined symbol: ui_available_views"
+                     "View not found: reading_queue. Available views: settings, theme."
+                     "fs/list_dir path expects a Str"
                      "session/id is not callable"
                      "workspace/root is not callable"
                      "parameter 'x' expected Str, got Nil"]
@@ -68,7 +71,25 @@
     (let stream (response_repair_hint "undefined symbol: stream"))
     ($assert (! ($str/contains? stream "string conversion")) $"stream got the str hint: ${stream}")
     ($assert ($str/contains? stream "stream is not bound in a response") stream)
-    ($assert ($str/contains? stream "($docs/search \"stream\")") stream))
+    ($assert ($str/contains? stream "($docs/search \"stream\")") stream)
+    ($assert ($str/contains? stream "(discover \"stream\" ^kind \"functions\")") stream))
+
+  (it "recover view lookups without assuming an earlier registration ran" []
+    (let view_hint (response_repair_hint "View not found: reading_queue. Available views: settings, theme." ^in_response false))
+    ($assert ($str/contains? view_hint "that registration never ran") view_hint)
+    ($assert ($str/contains? view_hint "[N.plugins] result says active") view_hint)
+    (let missing_helper (response_repair_hint "undefined symbol: ui_available_views"))
+    ($assert ($str/contains? missing_helper "(discover \"\" ^kind \"web_components\")") missing_helper)
+    ($assert (! ($str/contains? missing_helper "$docs/search")) missing_helper))
+
+  (it "distinguish workspace directory paths from session query results" []
+    (let hint (response_repair_hint "fs/list_dir path expects a Str"))
+    ($assert ($str/contains? hint "($fs/list_dir workspace/root)") hint)
+    ($assert ($str/contains? hint "(workspace .sessions) returns conversation records") hint)
+    (let metadata (response_repair_hint "fs/list_dir: not a directory: {^id reading_queue}"))
+    ($assert ($str/contains? metadata "(inspect_plugin \"id\") returns plugin metadata") metadata)
+    ($assert ($str/contains? (response_repair_hint "cannot call $runtime/type: gene/runtime/type is not defined here") "($head value)"))
+    ($assert (== (response_repair_hint "fs/list_dir path expects a Str" ^in_response false) "")))
 
   (it "name the Gene spelling for the names models bring from other languages" []
     (for name in ["count" "len" "length"]
@@ -85,6 +106,7 @@
     (let message "read_all: a path cannot follow ')' without whitespace; use a Path call (/a (g)) or bind the value first\n  while reading '('")
     (let hint (response_repair_hint message))
     ($assert ($str/contains? hint "Bind the call first") hint)
+    ($assert ($str/contains? hint "($size (f))") hint)
     ($assert (! ($str/contains? hint "Markdown")) hint)
     (let reader (response_repair_hint "read_all: unexpected token"))
     ($assert ($str/contains? reader "not readable Gene") reader))

@@ -10,11 +10,11 @@
     ^activate (fn [host]
       (let ui (host .PluginHost:resolve "ui/host"))
       (host .PluginHost:contribute "functions"
-        {^name "ui_configure" ^doc "Enable, select or theme workspace views. Omitted keys keep their current values."
+        {^name "ui_configure" ^doc "Enable, select or theme workspace views. Omitted keys keep their current values. For a new default view, register the plugin first and wait for its active publication result."
          ^tags ["ui" "layout" "theme" "panel"] ^docs ["harness/ui/configuration"]
          ^fn (fn [settings] (ui .UiHost:configure settings))})
       (host .PluginHost:contribute "functions"
-        {^name "ui_preview" ^doc "Validate a panel tree using supplied browser view state."
+        {^name "ui_preview" ^doc "Validate a published view tree using supplied browser view state. Discover web_components for exact view names."
          ^tags ["ui" "preview" "verify"] ^docs ["harness/ui/publication"]
          ^fn (fn [name : Str, state = {}] (ui .UiHost:preview name state))})
       (host .PluginHost:contribute "functions"

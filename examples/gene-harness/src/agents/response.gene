@@ -93,7 +93,7 @@
   (for block in response/blocks
     (if (!= block/kind "attachment") (continue))
     (let body ($str/trim block/body))
-    (if (&& (== block/terminator "ELIDED") ($str/starts_with? body "[elided ") ($str/contains? body "; (recall \"") ($str/ends_with? body "\")]"))
+    (if (&& ($str/starts_with? body "[elided ") ($str/contains? body "; (recall \"") ($str/ends_with? body "\")]"))
       (read_error
         block/line
         ($to_str
@@ -128,9 +128,10 @@
       (continue))
     (if ($str/starts_with? line "<<<")
       (let header ($str/split line " "))
-        (if (!= header/.size 2) (read_error (+ index 1) "attachment header must be <<<name terminator"))
+        (if (> header/.size 2) (read_error (+ index 1) "attachment header must be <<<name terminator"))
         (let name ($str/slice_bytes header/0 3 (- ($str/byte_size header/0) 3)))
-        (let terminator header/1)
+        # Models sometimes omit the marker on the header while still closing on END.
+        (let terminator (if (== header/.size 1) "END" else header/1))
         (if (|| ($absent? (#"^[A-Za-z0-9_.-]+$" .match name))
                 (== terminator "") ($present? (#"\s" .match terminator)))
           (read_error (+ index 1) "invalid attachment name or terminator"))

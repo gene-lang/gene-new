@@ -193,6 +193,7 @@ A save that can race another editor reads the current record, checks the revisio
 - Increment the record revision on every meaningful write. Invalidate reviews or approvals when the content they covered changes, by your product policy.
 - Render callbacks only read state. A render has a one-second, 32 MiB budget and cannot write durable state.
 - Durable plugin state defaults to the workspace; pass `^session` to `PluginHost:state` and `update_state` only for per-conversation data ([Plugins](plugins.md)).
+- `PluginHost:update_state` replaces the whole value. Preserve fields such as ID counters when saving an edited list. Verify an add → edit → add sequence and check that the view still renders distinct keys.
 
 A plugin raises its own error type for domain failures, as `BoardError` above, rather than `(fail "text")`.
 
@@ -202,13 +203,19 @@ A UI plugin is published with `register_plugin`, previewed, exercised through it
 
 1. Save the module and call `(register_plugin "id" source)` (add `^^replace` for an id that exists). See [Plugins](plugins.md) for the allowed source.
 2. Read the next request. `[N.plugins]` reports `active` or `quarantined` with the error. With workspace views enabled, `[N.ui]` holds a bounded outline of each published stateful view (at most 8 views, 12 KiB in all, truncated nodes marked), or its render error. An absent outline does not mean ordinary slots failed.
-3. `(ui_configure {^^enabled})` if views are not enabled yet ([Configuration](ui.md#configuration)).
+3. After `[N.plugins]` reports `active`, use `(ui_configure {^^enabled ^default_view "name"})` to select the published view, or `(ui_configure {^^enabled})` to enable views without selecting one ([Configuration](ui.md#configuration)). Use the registered view name, which can differ from the plugin id.
 4. `(ui_preview "name" {^filter "ready"})` renders the full validated tree for the supplied view state, or returns `^error`. Preview the roster, a selected editor, the empty results and each filter. It fails `Workspace views are disabled.` while views are off.
 5. Call the action functions with invalid input, stale revisions and review gates. Action functions are ordinary functions, so call them directly in a response.
 6. Verify clicks, form submission, retained drafts, focus, discard, layout and reload in a browser. A server preview cannot prove them; report which checks ran if no browser is available.
 7. Try a reload, a restart and the recovery page ([Configuration](ui.md#configuration)).
 
 `(ui_preview name state)` returns `{^name ^title ^slot ^revision ^view ^data_revision ...}` or the same map with `^error`. A replacement keeps the saved records; keep entity ids and keys stable.
+
+Check `preview/error` before reporting a successful render. Verify durable data through the plugin's read function after a reload or restart. `inspect_plugin` reports metadata, and `(workspace .sessions)` returns records. Use `workspace/root` for filesystem operations.
+
+Use `(discover "" ^kind "web_components")` to find the exact names of published views and panels. Use `(discover "ui_configure" ^kind "functions")` or `(discover "inspect_plugin" ^kind "functions")` for Harness functions. `$docs/search` searches Gene's book and standard library.
+
+> **Watch out:** selecting a new view before calling `register_plugin` can fail with `View not found` and stop the turn before registration runs. Submit the plugin, read the publication result on the next turn, then configure or preview it. `(ui_configure {^^enabled})` can enable views without selecting a new one.
 
 ### Action receipts
 
@@ -226,6 +233,8 @@ Filters are `^view`, `^status`, `^input_id`, `^limit` (1 to 100, default 25) and
 ## Configuration
 
 `ui_configure` enables workspace views and sets the defaults a fresh browser tab opens with. It is the baseline function of the Workspace UI plugin (`ui_experiment`, `src/builtin/workspace_ui.gene`); `ui_preview` and `ui_action_receipts` come with it.
+
+The example below assumes the `project_board` view is already published. For a new view, follow [Publication](#publication) first.
 
 ```gene
 (ui_configure {^^enabled ^default_view "project_board" ^layout "panel"
