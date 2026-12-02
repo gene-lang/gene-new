@@ -31,6 +31,31 @@
   nil)
 
 (describe "Workspace UI views"
+  (it "tells the model a published view is not visible while views are disabled" []
+    (isolated this_mod/.path "tells the model a published view is not visible while views are disabled"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request] "(Outcome ^^done)")))
+        (try
+          (let h service/runtime/h)
+          ((/fn (row h "functions" "ui_configure")) {^^enabled})
+          (put_cordis_plugin h (Plugin ^id "todo_plugin" ^activate (fn [host]
+            (host .PluginHost:contribute "web_components"
+              {^name "todo_app" ^slot "view" ^title "Todo" ^view_state {} ^render (fn [ctx] (quote (p "todo")))}))) {})
+          (put_cordis_plugin h (Plugin ^id "plain_plugin" ^activate (fn [host] nil)) {})
+          ((/fn (row h "functions" "ui_configure")) {^!enabled})
+          (let note (ui_publication_preview service/runtime "" [{^id "todo_plugin" ^state "active"}]))
+          ($assert ($str/contains? note "todo_app") note)
+          ($assert ($str/contains? note "not enabled") note)
+          ($assert ($str/contains? note "(ui_configure {^^enabled ^default_view \"todo_app\"})") note)
+          ($assert ($absent? (ui_publication_preview service/runtime "" [{^id "plain_plugin" ^state "active"}])))
+          ($assert ($absent? (ui_publication_preview service/runtime "" [{^id "todo_plugin" ^state "quarantined"}])))
+          # Once views are enabled the note is replaced by the rendered outline.
+          ((/fn (row h "functions" "ui_configure")) {^^enabled})
+          (let outline ($json/parse (ui_publication_preview service/runtime "" [{^id "todo_plugin" ^state "active"}])))
+          ($assert (== outline/views/0/name "todo_app") ($to_str outline))
+        ensure
+          (close_session_service service)))))
+
   (it "bounds publication outlines and renders only successfully published owners" []
     (isolated this_mod/.path "bounds publication outlines and renders only successfully published owners"
       (fn [workspace]

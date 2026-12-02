@@ -127,10 +127,23 @@
 
 (fn ui_publication_preview [runtime, session : Str, changes]
   (let h runtime/h)
-  (if_not (/enabled (ui_settings runtime)) (return nil))
   (let owners [])
   (for change in changes
     (if (== change/state "active") (owners .push change/id)))
+  (if_not (/enabled (ui_settings runtime))
+    # A published view stays invisible until views are enabled, and nothing else in the
+    # publication result says so. Say it, with the call that fixes it.
+    (let names [])
+    (let current h/snapshots/current/.get)
+    (for record in (?? (current/registries .get "web_components") [])
+      (if (&& (owners .contains? record/owner) ($present? record/payload/view_state)
+              (== (?? record/payload/slot "view") "view"))
+        (names .push record/key)))
+    (if names/.empty? (return nil))
+    (return
+      ($to_str
+        "Published view " ($str/join names ", ") ", but workspace views are not enabled, so it is not visible yet. "
+        "Enable views and select it with (ui_configure {^^enabled ^default_view \"" (names .get 0) "\"}).")))
   (let results [])
   (let summary {^views results ^truncated false})
   (var bytes 64)

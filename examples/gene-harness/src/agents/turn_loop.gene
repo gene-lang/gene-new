@@ -52,6 +52,18 @@
 
 (type TurnReadinessFailure : Error ^props {^code Str?})
 
+# A round that keeps failing the same way is a loop and stops quickly. Errors that
+# differ are progress: each one tells the model something new, so it gets a longer
+# window before the round gives up.
+(const repeated_error_limit 3)
+(const consecutive_error_limit 6)
+
+(fn error_signature [error] : Str
+  # The first line of an error with its numbers removed, so the same mistake on a
+  # different line or turn counts as the same error.
+  (let first ($str/trim (?? (($str/split ($to_str (?? error "")) "\n") .get 0) "")))
+  ($regex/replace_all #"[0-9]+" first "#"))
+
 (fn recall_model_context [runtime, session : Str, id : Str]
   (var source nil)
   (let snapshot (current_snapshot runtime/h/snapshots))
@@ -238,6 +250,8 @@
   (var next_early interval)
   (var count (?? round/turn_count 0))
   (var consecutive_errors 0)
+  (var repeated_errors 0)
+  (var last_signature nil)
   (var last_request (?? round/request round/prompt))
   (if_not resume
     (let recovery (core_state runtime/events "session" session "recovery"))
@@ -663,16 +677,26 @@
     # paused the round (an unchanged failure loop at its boundary) already
     # stopped it, with the evidence, so it takes precedence.
     (if (== result/kind "error")
-      (set consecutive_errors (+ consecutive_errors 1))
-      else (set consecutive_errors 0))
-    (if (&& (>= consecutive_errors 3) ($absent? pause))
+      (do
+        (let signature (error_signature result/error))
+        (set consecutive_errors (+ consecutive_errors 1))
+        (set repeated_errors (if (== signature last_signature) (+ repeated_errors 1) else 1))
+        (set last_signature signature))
+      else
+        (set consecutive_errors 0)
+        (set repeated_errors 0)
+        (set last_signature nil))
+    (if (&& (|| (>= repeated_errors repeated_error_limit) (>= consecutive_errors consecutive_error_limit))
+            ($absent? pause))
       (flush_event_store runtime/events)
       (return
         {
           ^state "failed"
           ^reason "consecutive_errors"
           ^message ($to_str
-                     "Stopped after 3 consecutive failed turns. Last error: "
+                     "Stopped after "
+                     consecutive_errors
+                     " consecutive failed turns. Last error: "
                      (?? result/error "unknown response error")
                      " Send a continuation message to retry with different instructions.")
           ^request last_request

@@ -78,6 +78,53 @@
           (close_round_controller controller)
           (close_runtime runtime)))))
 
+  (it "keeps repairing while each failure differs, and stops after six" []
+    (isolated this_mod/.path "keeps repairing while each failure differs, and stops after six"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (let calls ($cell 0))
+        (let names ["alpha_x" "beta_x" "gamma_x" "delta_x" "epsilon_x" "zeta_x" "eta_x"])
+        (let controller
+          (test_controller runtime
+            (fn [request]
+              (calls .set (+ calls/.get 1))
+              ($to_str "(" (names .get (- calls/.get 1)) ")"))))
+        (try
+          (create_session runtime/sessions ^id "varied")
+          (let admitted (submit_round controller "varied" "varied" 1 "go"))
+          ((/watcher (controller/rounds/.get .get "varied")) .join)
+          (let receipt (round_receipt controller "varied" admitted/id))
+          ($assert (== receipt/state "failed") ($to_str receipt))
+          ($assert (== calls/.get 6) $"expected 6 attempts, saw ${calls/.get}")
+          ($assert ($str/contains? receipt/message "6 consecutive failed turns") ($to_str receipt))
+        ensure
+          (close_round_controller controller)
+          (close_runtime runtime)))))
+
+  (it "finishes when a model recovers after several different failures" []
+    (isolated this_mod/.path "finishes when a model recovers after several different failures"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (let calls ($cell 0))
+        (let names ["alpha_x" "beta_x" "gamma_x" "delta_x" "epsilon_x"])
+        (let controller
+          (test_controller runtime
+            (fn [request]
+              (calls .set (+ calls/.get 1))
+              (if (<= calls/.get 5)
+                ($to_str "(" (names .get (- calls/.get 1)) ")")
+                else "(Outcome ^^done ^reply \"recovered\")"))))
+        (try
+          (create_session runtime/sessions ^id "recover")
+          (let admitted (submit_round controller "recover" "recover" 1 "go"))
+          ((/watcher (controller/rounds/.get .get "recover")) .join)
+          (let receipt (round_receipt controller "recover" admitted/id))
+          ($assert (== receipt/state "done") ($to_str receipt))
+          ($assert (== calls/.get 6) $"expected 6 attempts, saw ${calls/.get}")
+        ensure
+          (close_round_controller controller)
+          (close_runtime runtime)))))
+
   (it "refuses busy sessions while allowing independent rounds and cancellation" []
     (isolated this_mod/.path "refuses busy sessions while allowing independent rounds and cancellation"
       (fn [workspace]

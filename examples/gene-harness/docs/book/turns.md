@@ -123,7 +123,7 @@ A **round** is one admitted request through completion, suspension or interrupti
 | `waiting` | A question batch or a delegation wait is open. |
 | `paused` | The turn budget or a check-in stopped the loop. The unsent request is kept. |
 | `done` | The model finished. |
-| `failed` | A pipeline failure, three consecutive errors, or a limit on a round that cannot pause. |
+| `failed` | A pipeline failure, a repeated or long run of error turns, or a limit on a round that cannot pause. |
 | `cancelled` | An operator or the host cancelled it. |
 | `interrupted` | The host stopped while it ran; recovery marks it. |
 
@@ -151,11 +151,13 @@ Settings: `turn_limit`, `trigger_turn_limit`, `check_ins`, `check_in_turns`. See
 
 ## Consecutive errors
 
-A round stops as `failed` after three consecutive error turns:
+A round stops as `failed` when error turns repeat or run long. It stops after **three consecutive turns that fail with the same error** (the first line of the message, ignoring numbers, so the same mistake on another line counts as the same), or after **six consecutive error turns of any kind**. Errors that differ are progress: each tells the model something new, so a round gets the longer window while it keeps finding new problems.
 
 ```text
 Stopped after 3 consecutive failed turns. Last error: <message> Send a continuation message to retry with different instructions.
 ```
+
+The number is the count of consecutive error turns when the round stopped.
 
 An error turn is one whose response could not be read or evaluated, whose patch failed, or whose outcome was rejected. The next request carries `[N.error]`, so the model usually fixes the problem on the first retry. Any other kind resets the count.
 
