@@ -282,15 +282,21 @@ This ends the round with that sentence as the reply. A single non-symbol value s
 
 When a turn fails, the next request carries `[N.error]` with the message, then a `[repair]` block when the Harness has a hint for that message. Each hint ends with `Read (doc "<id>").`, naming the section of this book that explains the rule. The first rule that matches wins:
 
-| Message contains | `[repair]` says |
+| Message | `[repair]` says |
 | --- | --- |
-| `attachment header`, `unterminated attachment`, `expected an attachment or patch` | Put every form above the first block; the header is exactly `<<<name END`; never put code after a block. |
-| `character literal`, `read_all:`, `ParseError`, `unexpected token`, `expected a` | The response was not readable Gene; return only forms and `#` comments. |
-| `undefined symbol: println` | Console output is `($println value)`. |
-| `undefined symbol: str` | Use `($to_str value)`. |
-| `undefined symbol:` | The response was not executable Gene; keep prose in `#` comments and finish direct answers with `(Outcome ^^done ^reply "...")`. |
-| `not callable` with `session/` or `workspace/` | Property paths are values, not calls. |
-| `expected Str` with `got Nil` | A required value was nil; use `(?? map/key default)` or check `($present? value)`. |
+| contains `attachment header`, `unterminated attachment` or `expected an attachment or patch` | Put every form above the first block; the header is exactly `<<<name END`; never put code after a block. |
+| contains `a path cannot follow` | `(f)/tasks` does not read; bind the call first, `(let result (f))`, then write `result/tasks`. |
+| contains `unclosed` or `unexpected closing delimiter` | A form is not balanced; the message says where it opened. Write long source as an attachment, read it with `(attachment "plugin")` and check it with `($parse/read_all text)` before registering. |
+| contains `append_prompt requires a literal label` | The label is a string literal written in the call, matching `[a-z0-9_]+`. |
+| starts with `unknown attachment` | `(attachment "name")` reads a `<<<name END` block that follows all of the code. |
+| starts with `read_all:`, or contains `character literal`, `ParseError` or `unexpected token` | The response was not readable Gene; return only forms and `#` comments. |
+| `undefined symbol: NAME` or `cannot call NAME:`, raised in the response | The whole name is matched, so `stream` is not `str`. Known spellings: `println` is `($println value)`; `str` is `($to_str value)`; `count`, `len`, `length` and `$len` are `($size items)`; `$fs/exists` is `($fs/exists? path)`; `concat` and `append` are `[a... b...]` or `(items .push item)`; `push` is the message `(items .push item)`; `path` is the `$path` namespace; `_` is not a placeholder, so name the parameter. `^wait all` and `^wait any` are `^wait "all"` and `^wait "any"` when the response wrote them as bare symbols. Any other name: `NAME is not bound in a response`, with a `($docs/search "NAME")` to run. |
+| `FUNCTION expects …`, raised in the response | `FUNCTION` was given a value of the wrong type; look up its signature with `($docs/search "FUNCTION")` and print the argument's type with `($head value)`. `+` adds numbers only. |
+| either of the two rows above, raised inside code the response called | The response's own forms are not the problem; no spelling is taught. |
+| contains `not callable` with `session/` or `workspace/` | Property paths are values, not calls. |
+| contains `expected Str` with `got Nil` | A required value was nil; use `(?? map/key default)` or check `($present? value)`. |
+
+> **Watch out:** `(try expr catch Error ...)` does not catch a wrong type, an unbound name or division by zero. These are faults, so a probe written with `catch Error` still ends the turn with `into expects a List or Map target`, `undefined symbol: ...` or `division by zero`. Probe with `(try expr catch Fault "failed")`. When the response contains `catch Error` and fails with one of these messages, the hint adds this note.
 
 Block errors name the response line, for example `response:5: expected an attachment or patch after response code`, `response:2: unterminated attachment a`, `response:5: duplicate attachment a`, `response:6: a response may contain at most one patch`, `response:3: unterminated patch`, and `invalid attachment name or terminator`. A prose first line adds the sentence about stopping at the symbol shown earlier.
 

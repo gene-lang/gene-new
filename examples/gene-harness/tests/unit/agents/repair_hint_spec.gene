@@ -32,6 +32,13 @@
     (for message in ["response:5: expected an attachment or patch after response code"
                      "read_all: character literal must contain one Unicode scalar value"
                      "undefined symbol: println"
+                     "undefined symbol: $concat"
+                     "cannot call $push: gene/push is not defined here"
+                     "into expects a List or Map target"
+                     "+ expects numbers, got vkList"
+                     "append_prompt requires a literal label and a value"
+                     "unknown attachment todo_plugin"
+                     "read_all: unexpected EOF: unclosed '('"
                      "undefined symbol: str"
                      "undefined symbol: Here"
                      "session/id is not callable"
@@ -92,6 +99,59 @@
     (let hint (response_repair_hint "undefined symbol: str" ^in_response false))
     ($assert ($str/contains? hint "inside code the response called") hint)
     ($assert (! ($str/contains? hint "string conversion")) hint)))
+
+(describe "Response repair hints for runtime failures"
+  (it "tell a probe written with catch Error to use catch Fault" []
+    (let probe "(append_prompt \"into\" (try ($into [] 1) catch Error \"failed\"))")
+    (for message in ["into expects a List or Map target" "undefined symbol: nope" "division by zero"
+                     "cannot call $push: gene/push is not defined here" "+ expects numbers, got vkList"]
+      (let hint (response_repair_hint message ^code probe))
+      ($assert ($str/contains? hint "catch Fault") $"${message}: ${hint}")
+      ($assert ($str/contains? hint "does not catch") $"${message}: ${hint}"))
+    # Only when the response has a catch Error, and only for an error of the response's own.
+    ($assert (! ($str/contains? (response_repair_hint "into expects a List or Map target" ^code "($into [] 1)") "catch Fault")))
+    ($assert (! ($str/contains? (response_repair_hint "division by zero" ^code "($into [] 1)") "catch Fault")))
+    ($assert (! ($str/contains? (response_repair_hint "into expects a List or Map target" ^code probe ^in_response false) "catch Fault")))
+    # A general error that has no hint of its own still gets the note, with a page to read.
+    (let alone (response_repair_hint "division by zero" ^code probe))
+    ($assert (== ($size (page_ids alone)) 1) alone))
+
+  (it "name the function that got the wrong type and how to look it up" []
+    (let into (response_repair_hint "into expects a List or Map target"))
+    ($assert ($str/contains? into "into was given a value of the wrong type") into)
+    ($assert ($str/contains? into "($docs/search \"into\")") into)
+    ($assert ($str/contains? into "($head value)") into)
+    (let sized (response_repair_hint "str/byte_size expects a Str"))
+    ($assert ($str/contains? sized "($docs/search \"byte_size\")") sized)
+    (let plus (response_repair_hint "+ expects numbers, got vkList"))
+    ($assert ($str/contains? plus "[a... b...]") plus)
+    ($assert (! ($str/contains? plus "($docs/search")) plus)
+    (let inside (response_repair_hint "into expects a List or Map target" ^in_response false))
+    ($assert ($str/contains? inside "inside code the response called") inside)
+    ($assert (! ($str/contains? inside "wrong type")) inside))
+
+  (it "give the Gene spelling of the list, text and path helpers models invent" []
+    (for name in ["$concat" "concat" "$append" "append"]
+      ($assert ($str/contains? (response_repair_hint $"undefined symbol: ${name}") "[a... b...]") name))
+    (for name in ["$push" "push"]
+      ($assert ($str/contains? (response_repair_hint $"undefined symbol: ${name}") "(items .push item)") name))
+    ($assert ($str/contains? (response_repair_hint "cannot call $len: gene/len is not defined here") "$size"))
+    ($assert ($str/contains? (response_repair_hint "undefined symbol: path") "($path/join dir name)"))
+    ($assert ($str/contains? (response_repair_hint "undefined symbol: path/join") "($path/join dir name)"))
+    ($assert ($str/contains? (response_repair_hint "undefined symbol: _") "(fn [x] (* x 2))")))
+
+  (it "explain unbalanced forms, append_prompt labels and missing attachments" []
+    (let open (response_repair_hint "read_all: unexpected EOF: unclosed '('\n  while reading '(' opened at response:2:1; expected ')'"))
+    ($assert ($str/contains? open "write it as an attachment") open)
+    ($assert ($str/contains? open "($parse/read_all text)") open)
+    ($assert (! ($str/contains? open "Markdown")) open)
+    ($assert ($str/contains? (response_repair_hint "read_all: unexpected closing delimiter '}'") "not balanced"))
+    (let label (response_repair_hint "append_prompt requires a literal label and a value"))
+    ($assert ($str/contains? label "string literal written in the call") label)
+    (let missing (response_repair_hint "unknown attachment todo_plugin"))
+    ($assert ($str/contains? missing "<<<name END") missing)
+    # A plain reader error still gets the general reader hint.
+    ($assert ($str/contains? (response_repair_hint "read_all: unexpected token") "not readable Gene"))))
 
 (fn main [args] : Int
   (run args))

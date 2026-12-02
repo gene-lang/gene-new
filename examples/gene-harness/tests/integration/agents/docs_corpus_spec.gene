@@ -27,6 +27,12 @@
           ($assert ($str/contains? missing "(doc \"index\")"))
           (let unknown (try (doc runtime/h "no/such") catch Error $err/.message))
           ($assert ($str/contains? unknown "valid chapters"))
+          # A guessed id that is near a registered chapter names it first.
+          (let near (try (doc runtime/h "harness/ui/objects") catch Error $err/.message))
+          ($assert ($str/contains? near "did you mean harness/objects") near)
+          ($assert ($str/contains? near "valid chapters") near)
+          # An id that is near nothing gets no suggestion.
+          ($assert (! ($str/contains? unknown "did you mean")) unknown)
           ($assert ($str/contains? unknown "(doc \"book/<chapter>/<section>\")"))
         ensure
           (close_runtime runtime))))))
@@ -60,9 +66,22 @@
           (let missed (try (doc runtime/h "book/stylin") catch Error $err/.message))
           ($assert ($str/contains? missed "Nearest ids:") $"no suggestions: ${missed}")
           ($assert ($str/contains? missed "book/styling") $"book/styling was not suggested: ${missed}")
-          (let gene_page (try (doc runtime/h "lib/gene/fs") catch Error $err/.message))
-          ($assert ($str/contains? gene_page "Gene standard-library page") $"no pointer to $docs/show: ${gene_page}")
-          ($assert ($str/contains? gene_page "($docs/show \"lib/gene/fs\")"))
+          # An id the Harness corpus lacks but the Gene docs have is pointed at $docs/show,
+          # whatever its prefix. The test environment's Gene docs hold `book/overview`.
+          (let narrow ($path/join workspace "narrow"))
+          ($fs/make_dir narrow)
+          ($fs/make_dir ($path/join narrow "md"))
+          ($fs/make_dir ($path/join narrow "md/book"))
+          ($fs/write_text ($path/join narrow "llms.txt") "# Narrow corpus")
+          ($fs/write_text ($path/join narrow "md/book/styling.md") "Narrow styling")
+          (withdraw_seam runtime/h "core" "docs/corpus")
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir narrow))
+          (let gene_page (try (doc runtime/h "book/overview") catch Error $err/.message))
+          ($assert ($str/contains? gene_page "That page is in the Gene docs") $"no pointer to $docs/show: ${gene_page}")
+          ($assert ($str/contains? gene_page "($docs/show \"book/overview\")") gene_page)
+          # An id that exists nowhere gets no such pointer.
+          (let nowhere (try (doc runtime/h "book/no_such_chapter_anywhere") catch Error $err/.message))
+          ($assert (! ($str/contains? nowhere "Gene docs")) nowhere)
         ensure
           (close_runtime runtime))))))
 

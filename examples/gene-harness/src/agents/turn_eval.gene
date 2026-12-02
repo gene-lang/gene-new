@@ -38,15 +38,34 @@
   $" Read (doc \"${id}\")."
 )
 
+(const list_join_fix
+  "There is no concat or append function. Join lists with spread, [a... b...]; add one item with (items .push item); join text with ($to_str a b) or ($str/join items sep).")
+(const push_fix "push is a message, not a function: write (items .push item).")
+(const path_fix "Path helpers live in the $path namespace: ($path/join dir name).")
+
+# Type errors that need more than the general hint.
+(let expects_fixes
+  [["+" "+ adds numbers only. Join lists with spread, [a... b...], and text with ($to_str a b) or ($str/join items sep)."]])
+
 # Names a model reaches for from other languages, with the Gene spelling. The
 # whole name must match: `stream` is not `str`.
-(const name_fixes
+(let name_fixes
   [["println" "Console output is ($println value). Do not call bare println."]
    ["str" "Use ($to_str value) for string conversion, not (str value)."]
    ["count" "There is no bare count. Use ($size collection) or collection/.size for the size of a collection."]
    ["len" "There is no bare len. Use ($size collection) or collection/.size for the size of a collection."]
    ["length" "There is no bare length. Use ($size collection) or collection/.size for the size of a collection."]
-   ["$fs/exists" "Predicates end in ?: write ($fs/exists? path)."]])
+   ["$fs/exists" "Predicates end in ?: write ($fs/exists? path)."]
+   ["$len" "There is no $len. Use ($size collection) or collection/.size for the size of a collection."]
+   ["concat" list_join_fix]
+   ["$concat" list_join_fix]
+   ["append" list_join_fix]
+   ["$append" list_join_fix]
+   ["push" push_fix]
+   ["$push" push_fix]
+   ["path" path_fix]
+   ["path/join" path_fix]
+   ["_" "Gene has no _ placeholder. A step in a => or -> pipeline takes a function: (items => (fn [x] (* x 2))). Name every parameter."]])
 
 (fn missing_name [message : Str]
   # The name an `undefined symbol` or `cannot call` error is about, or nil.
@@ -73,7 +92,28 @@
       (&& ($present? value) (== ($head value) Sym) (== ($to_str value) name))
     else false))
 
-(fn response_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true] : Str
+(fn expects_subject [message : Str]
+  # `into expects a List or Map target`: the function whose argument had the wrong
+  # type, or nil. A type error names the function, not the call that passed the value.
+  (let first_line (?? (($str/split message "\n") .get 0) ""))
+  (let parts ($str/split first_line " expects "))
+  (if (== parts/.size 2)
+    (do
+      (let subject ($str/trim (?? (parts .get 0) "")))
+      (if (&& (!= subject "") (! ($str/contains? subject " "))) (return subject))))
+  nil)
+
+(fn fault_note [message : Str, code : Str] : Str
+  # `catch Error` does not catch a runtime fault (wrong type, unbound name, division by
+  # zero), so a probe written with it still ends the turn. Say so when the response has one.
+  (if (! ($str/contains? code "catch Error")) (return ""))
+  (if (|| ($str/starts_with? message "undefined symbol:") ($str/starts_with? message "cannot call ")
+          ($str/contains? message " expects ") ($str/starts_with? message "division by zero")
+          ($str/contains? message "is not callable"))
+    (return " If the failing call sits inside (try … catch Error …), note that catch Error does not catch this kind of failure (a wrong type, an unbound name, division by zero): probe with catch Fault instead.")
+    else ""))
+
+(fn base_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true] : Str
   (if (contains_any? message ["attachment header" "unterminated attachment" "expected an attachment or patch"])
     (return
       ($to_str
@@ -85,21 +125,51 @@
       ($to_str
         "A path such as /tasks cannot directly follow a closing parenthesis, so (f)/tasks does not read. Bind the call first, (let result (f)), then write result/tasks."
         (repair_page "book/responses/forms_and_comments_only"))))
+  (if (contains_any? message ["unclosed" "unexpected closing delimiter"])
+    (return
+      ($to_str
+        "A form is not balanced: the message says where it opened. Long source is easy to unbalance inside a quoted form, so write it as an attachment (<<<plugin END, the raw text, END on its own line, after all code), read it with (attachment \"plugin\"), and check it with ($parse/read_all text) before registering. Keep each fn short."
+        (repair_page "book/responses/attachments"))))
+  (if ($str/contains? message "append_prompt requires a literal label")
+    (return
+      ($to_str
+        "append_prompt takes a string literal written in the call as its label, matching [a-z0-9_]+; a variable or computed label is rejected. Write (append_prompt \"files\" ($fs/list_dir workspace/root))."
+        (repair_page "book/responses/names_bound_in_a_response"))))
+  (if ($str/starts_with? message "unknown attachment")
+    (return
+      ($to_str
+        "(attachment \"name\") reads a block written after all of the code: <<<name END on its own line, the raw text, then END on its own line. This response had no block with that name."
+        (repair_page "book/responses/attachments"))))
   (if (|| ($str/starts_with? message "read_all:") (contains_any? message ["character literal" "ParseError" "unexpected token"]))
     (return
       ($to_str
         "The previous response was not readable Gene. Return only Gene forms and # comments. Do not use Markdown or uncommented prose; apostrophes in uncommented prose start character literals."
         (repair_page "book/responses/forms_and_comments_only"))))
   (let name (missing_name message))
+  (let subject (if ($present? name) nil else (expects_subject message)))
+  # A failure inside code the response called is not a mistake in what the response
+  # wrote, so do not teach a spelling or a type for it.
+  (if (&& (|| ($present? name) ($present? subject)) (! in_response))
+    (return
+      ($to_str
+        "This was raised inside code the response called, not in the response's own forms; what the response wrote is not the problem. Fix or avoid the called code."
+        (repair_page "book/responses/names_bound_in_a_response"))))
+  (if ($present? subject)
+    (do
+      (for fix in expects_fixes
+        (if (== subject fix/0)
+          (return ($to_str fix/1 (repair_page "book/responses/repair_hints")))))
+      (let term ($last ($str/split subject "/")))
+      (let lookup
+        (if (!= (#"^[A-Za-z_][A-Za-z0-9_?]*$" .match term) nil)
+          ($to_str " Look up its signature with ($docs/search \"" term "\").")
+          else ""))
+      (return
+        ($to_str subject " was given a value of the wrong type." lookup
+          " Bind the argument with let and print its type, ($head value), before using it again."
+          (repair_page "book/responses/repair_hints")))))
   (if ($present? name)
     (do
-      # A name that is missing inside code the response called is not a mistake
-      # in what the response wrote, so do not teach a spelling for it.
-      (if (! in_response)
-        (return
-          ($to_str
-            "This was raised inside code the response called, not in the response's own forms; the names the response wrote are not the problem. Fix or avoid the called code."
-            (repair_page "book/responses/names_bound_in_a_response"))))
       (if (&& (|| (== name "all") (== name "any")) (wait_mode_symbol? forms name))
         (return
           ($to_str
@@ -119,6 +189,14 @@
   (if (&& ($str/contains? message "expected Str") ($str/contains? message "got Nil"))
     (return ($to_str "A required value was nil. Use (?? map/key default) or check ($present? value) before passing it to a Str parameter." (repair_page "book/responses/repair_hints"))))
   "")
+
+(fn response_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true, ^code code : Str = ""] : Str
+  (let base (base_repair_hint message ^forms forms ^in_response in_response))
+  (let note (if in_response (fault_note message code) else ""))
+  (if (== note "") (return base))
+  (if (== base "")
+    ($to_str ($str/trim note) (repair_page "book/responses/repair_hints"))
+    else ($to_str base note)))
 
 (fn prose_preamble? [forms] : Bool
   # A response that opens with prose reads as bare symbols: two in a row, or one
@@ -294,7 +372,7 @@ Return executable Gene code only. Put any prose preamble in # comments; evaluati
             "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
             (repair_page "book/responses/forms_and_comments_only"))
           else
-          (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response)))
+          (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response ^code (if ($present? response) response/code else ""))))
       (if (!= hint "")
         (set error ($to_str error "\n\n[repair]\n" hint)))))
   (let patch_text (if ($absent? patch_result) nil else patch_result/text))

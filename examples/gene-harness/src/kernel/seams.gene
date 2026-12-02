@@ -86,6 +86,29 @@
   # chapters that plugins register.
   (|| (== name "index") ($str/starts_with? name "book/") ($str/starts_with? name "lib/")))
 
+(fn ^^private name_score [wanted : (List Str), candidate : Str] : Int
+  # Segments they share count, and the same last segment counts most: a guessed
+  # `harness/ui/web_components` is near `harness/web_components`.
+  (let parts ($str/split candidate "/"))
+  (var score 0)
+  (for part in wanted
+    (if (parts .contains? part) (set score (+ score 2))))
+  (if (== ($last wanted) ($last parts)) (set score (+ score 5)))
+  score)
+
+(fn ^^private nearest_names [names, name : Str] : (List Str)
+  # Up to three registered names worth suggesting. One shared first segment alone
+  # (`harness/…`) is not enough to suggest anything.
+  (let wanted ($str/split name "/"))
+  (let scored [])
+  (for candidate in names
+    (let score (name_score wanted candidate))
+    (if (> score 2) (scored .push {^name candidate ^score score})))
+  (let out [])
+  (for item in ($order/sort_by scored (fn [entry] (- entry/score)))
+    (if (< out/.size 3) (out .push item/name)))
+  out)
+
 (fn doc [h : Harness, name : Str, ^snapshot snapshot = nil] : Str
   (let chapters
     (if ($absent? snapshot)
@@ -104,5 +127,7 @@
       (let corpus (resolve h "docs/corpus"))
       (return (corpus/page name))))
   (let listed ($str/join names ", "))
+  (let near (nearest_names names name))
+  (let suggestion (if near/.empty? "" else ($to_str "; did you mean " ($str/join near ", "))))
   (fail
-    (HarnessError ^_msg $"unknown documentation ${name}; valid chapters: ${listed}. Pages of the Harness book and reference are (doc \"index\"), (doc \"book/<chapter>/<section>\") and (doc \"lib/<module>/<name>\"). Use (discover \"topic\" ^kind \"docs\") to find the relevant chapter.")))
+    (HarnessError ^_msg $"unknown documentation ${name}${suggestion}; valid chapters: ${listed}. Pages of the Harness book and reference are (doc \"index\"), (doc \"book/<chapter>/<section>\") and (doc \"lib/<module>/<name>\"). Use (discover \"topic\" ^kind \"docs\") to find the relevant chapter.")))

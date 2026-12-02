@@ -106,6 +106,26 @@
         ($assert ($str/contains? helper/request "inside code the response called") helper/request)
         ($assert (! ($str/contains? helper/request "string conversion")) helper/request))))
 
+  (it "lets a probe written with catch Fault report a failure and explains one written with catch Error" []
+    (isolated this_mod/.path "lets a probe written with catch Fault report a failure and explains one written with catch Error"
+      (fn [workspace]
+        ($fs/make_dir workspace)
+        (let root ($fs/real_path workspace))
+        # The probe a model writes to find out whether a call works.
+        (let wrong (evaluate_turn 1 root "(append_prompt \"probe\" (try ($into [] 1) catch Error \"failed\"))\n(Outcome ^prompt \"Read the probe.\")"))
+        ($assert (== wrong/kind "error") "catch Error does not catch a type fault, so the turn fails")
+        ($assert ($str/contains? wrong/request "catch Fault") wrong/request)
+        ($assert ($str/contains? wrong/request "($docs/search \"into\")") wrong/request)
+        (let right (evaluate_turn 2 root "(append_prompt \"probe\" (try ($into [] 1) catch Fault \"failed\"))\n(Outcome ^prompt \"Read the probe.\")"))
+        ($assert (== right/kind "continue") $"the catch Fault probe did not run: ${right/error}")
+        ($assert ($str/contains? right/request "failed") right/request)
+        # An unbound name inside a catch Error probe gets the same note.
+        (let unbound (evaluate_turn 3 root "(append_prompt \"probe\" (try (nope_not_bound 1) catch Error \"failed\"))\n(Outcome ^prompt \"Read the probe.\")"))
+        ($assert ($str/contains? unbound/request "catch Fault") unbound/request)
+        # Without a catch Error there is no note.
+        (let plain (evaluate_turn 4 root "(Outcome ^prompt ($into [] 1))"))
+        ($assert (! ($str/contains? plain/request "catch Fault")) plain/request))))
+
   (it "rejects copied history attachment placeholders before file writes" []
     (isolated this_mod/.path "rejects copied history attachment placeholders before file writes"
       (fn [workspace]

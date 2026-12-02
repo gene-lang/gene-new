@@ -150,12 +150,22 @@
     (if (< out/.size 5) (out .push item/id)))
   out)
 
+(fn gene_page? [id : Str] : Bool
+  # The Gene book and library reference are a separate corpus, read with $docs. A
+  # model that guesses a Harness id often means one of those pages.
+  # `$docs/show` answers a missing page with text that starts "no page for" instead of
+  # raising, so the answer has to be read.
+  (try
+    (! ($str/starts_with? ($to_str ($docs/show id)) "no page for"))
+  catch Throwable
+    false))
+
 (fn unknown_page [dir : Str, id : Str]
   (let nearest (if (page_id_safe? id) (nearest_page_ids dir id) else []))
   (let near (if nearest/.empty? "" else ($to_str " Nearest ids: " ($str/join nearest ", ") ".")))
   (let gene_page
-    (if ($str/starts_with? id "lib/gene/")
-      ($to_str " That is a Gene standard-library page, not a Harness page; load it with ($docs/show \"" id "\").")
+    (if (&& (page_id_safe? id) (gene_page? id))
+      ($to_str " That page is in the Gene docs, not the Harness docs; load it with ($docs/show \"" id "\").")
       else ""))
   (fail (HarnessError ^code "unknown_documentation"
     ^_msg ($to_str "unknown documentation " id "." near gene_page
