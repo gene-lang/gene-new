@@ -24,8 +24,28 @@
   catch Error
     $"unreadable:${size}"))
 
-(fn corpus_key [package_root : Str] : Str
-  (let parts [$"format:${corpus_format}" package_root])
+(fn builder_program [] : Str
+  # The program that builds the corpus: the host's chosen Gene binary, else this one.
+  (?? ($os/env? "GENE_BINARY") ($os/executable_path)))
+
+(fn file_identity [path : Str] : Str
+  # What a file is, not only how big it is. An absent or unreadable file has an identity
+  # too, so gaining or losing it changes a key.
+  (if (! ($fs/exists? path)) (return "absent"))
+  (try
+    ($str/slice_bytes ($crypto/sha256 ($fs/read_bytes path)) 0 16)
+  catch Error
+    "unreadable"))
+
+(fn corpus_key [package_root : Str, ^program program = nil] : Str
+  # The manifest chooses which directories the builder reads, and the builder decides
+  # how they become pages, so both are inputs alongside the files themselves.
+  (let builder (?? program (builder_program)))
+  (let manifest (file_identity ($path/join package_root "package.gene")))
+  (let lock (file_identity ($path/join package_root "package.gene.lock")))
+  (let builder_id (file_identity builder))
+  (let parts [$"format:${corpus_format}" package_root $"manifest:${manifest}" $"lock:${lock}"
+              $"builder:${builder}:${builder_id}"])
   (for part in ["docs" "src"]
     (let top ($path/join package_root part))
     (if ($fs/exists? top)
@@ -56,7 +76,7 @@
   # corpus and two hosts building the same version do not collide.
   (let staging $"${target}.building-${($crypto/random_hex 6)}")
   ($fs/make_dir ($path/parent target))
-  (let program (?? ($os/env? "GENE_BINARY") ($os/executable_path)))
+  (let program (builder_program))
   (let result (await ($os/exec_async program "doc" "build" package_root "--out" staging
     ^timeout_ms 600000 ^max_bytes 1048576)))
   (if (!= result/status 0)
@@ -109,10 +129,15 @@
     (if (|| (== segment "") (== segment ".") (== segment "..")) (return false)))
   true)
 
+(fn resolved_inside? [root : Str, path : Str] : Bool
+  # Resolve links first, so a link cannot lead out of `root`.
+  ($str/starts_with? ($fs/real_path path) ($to_str ($fs/real_path root) "/")))
+
 (fn page_inside? [dir : Str, path : Str] : Bool
-  # Resolve links first, so a link inside `md/` cannot lead out of it.
-  (let root ($fs/real_path ($path/join dir "md")))
-  ($str/starts_with? ($fs/real_path path) ($to_str root "/")))
+  # `md/` itself may be a link, so it must stay inside the corpus as well as the page
+  # inside `md/`.
+  (let md ($path/join dir "md"))
+  (&& (resolved_inside? dir md) (resolved_inside? md path)))
 
 (fn page_ids [dir : Str] : (List Str)
   (let md ($path/join dir "md"))
@@ -173,7 +198,11 @@
 
 (fn corpus_page [state, id : Str] : Str
   (let dir (ensure_corpus state))
-  (if (== id "index") (return ($fs/read_text (page_path dir id))))
+  (if (== id "index")
+    (do
+      (let index (page_path dir id))
+      (if (! (resolved_inside? dir index)) (unknown_page dir id))
+      (return ($fs/read_text index))))
   (if (! (page_id_safe? id)) (unknown_page dir id))
   (let path (page_path dir id))
   (if (|| (! ($fs/exists? path)) (! (page_inside? dir path))) (unknown_page dir id))

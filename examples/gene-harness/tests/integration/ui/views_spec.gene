@@ -49,6 +49,21 @@
           ($assert ($str/contains? note "(ui_configure {^^enabled ^default_view \"todo_app\"})") note)
           ($assert ($absent? (ui_publication_preview service/runtime "" [{^id "plain_plugin" ^state "active"}])))
           ($assert ($absent? (ui_publication_preview service/runtime "" [{^id "todo_plugin" ^state "quarantined"}])))
+          # A row the host lists even while views are off is not hidden: it is previewed, and
+          # only the other row gets the note.
+          (put_cordis_plugin h (Plugin ^id "always_plugin" ^activate (fn [host]
+            (host .PluginHost:contribute "web_components"
+              {^name "always_app" ^slot "view" ^title "Always" ^always_available true ^view_state {}
+               ^render (fn [ctx] (quote (p "always")))}))) {})
+          (let mixed (ui_publication_preview service/runtime ""
+            [{^id "todo_plugin" ^state "active"} {^id "always_plugin" ^state "active"}]))
+          (let mixed_lines ($str/split mixed "\n"))
+          ($assert ($str/contains? (mixed_lines .get 0) "always_app") mixed)
+          ($assert ($str/contains? (mixed_lines .get 1) "Published view todo_app,") mixed)
+          ($assert (! ($str/contains? (mixed_lines .get 1) "always_app")) mixed)
+          (let always_only (ui_publication_preview service/runtime "" [{^id "always_plugin" ^state "active"}]))
+          ($assert (! ($str/contains? always_only "not enabled")) always_only)
+          ($assert ($str/contains? always_only "always_app") always_only)
           # Once views are enabled the note is replaced by the rendered outline.
           ((/fn (row h "functions" "ui_configure")) {^^enabled})
           (let outline ($json/parse (ui_publication_preview service/runtime "" [{^id "todo_plugin" ^state "active"}])))
@@ -160,6 +175,21 @@
             (let warned (configure {^default_view "not_yet_registered"}))
             ($assert (== warned/default_view "not_yet_registered"))
             ($assert ($str/contains? (?? (warned/warnings .get 0) "") "not registered yet") ($to_str warned))
+          ensure
+            (service/runtime/h/snapshots/pending .swap []))
+          # The saved name is now unregistered and nothing is queued. Settings that do not
+          # name a view must still save, or a stale default would trap the workspace.
+          (let off (configure {^!enabled}))
+          ($assert (== off/enabled false) ($to_str off))
+          (configure {^^enabled})
+          # `harness` is the classic conversation, not a registered view.
+          (let classic (configure {^default_view "harness"}))
+          ($assert (== classic/default_view "harness") ($to_str classic))
+          # A registration queued by some other turn does not excuse this call's typo.
+          (service/runtime/h/snapshots/pending/.get .push {^id "other" ^origin_turn {^queue_token "another-turn"}})
+          (try
+            (let refused (try (configure {^default_view "typo_view"}) catch Error $err/.message))
+            ($assert ($str/contains? refused "View not found: typo_view") refused)
           ensure
             (service/runtime/h/snapshots/pending .swap []))
         ensure (close_session_service service)))))

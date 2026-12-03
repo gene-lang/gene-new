@@ -1,0 +1,27 @@
+# A round stops early only when it fails the same way again, so two failures must have
+# the same signature exactly when they are the same mistake.
+(import $test/[describe it run])
+(import error_signature ^from "../../../src/agents/turn_loop")
+
+(describe "Retry error signature"
+  (it "ignores the source position of the same mistake" []
+    ($assert (== (error_signature "response:15: expected an attachment or patch after response code")
+                 (error_signature "response:140:7: expected an attachment or patch after response code")))
+    ($assert (== (error_signature "read_all: a path cannot follow ')'\n  while reading '(' opened at response:7:36")
+                 (error_signature "read_all: a path cannot follow ')'\n  while reading '(' opened at response:91:2")))
+    ($assert (== (error_signature "oops at line 12") (error_signature "oops at line 340")))
+    ($assert (== (error_signature "read_all: opened at 15:5; expected ')'")
+                 (error_signature "read_all: opened at 88:3; expected ')'"))))
+
+  (it "keeps identifiers and numbers that tell failures apart" []
+    ($assert (!= (error_signature "undefined symbol: read1") (error_signature "undefined symbol: read2")))
+    ($assert (!= (error_signature "undefined symbol: read2") (error_signature "undefined symbol: read3")))
+    ($assert (!= (error_signature "composition revision 1 refused") (error_signature "composition revision 2 refused")))
+    ($assert (!= (error_signature "undefined symbol: a") (error_signature "undefined symbol: b"))))
+
+  (it "uses only the first line and tolerates a missing error" []
+    ($assert (== (error_signature "failed\nmore detail 1") (error_signature "failed\nmore detail 2")))
+    ($assert (== (error_signature nil) ""))))
+
+(fn main [args] : Int
+  (run args))

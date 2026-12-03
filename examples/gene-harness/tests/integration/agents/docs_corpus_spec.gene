@@ -63,6 +63,23 @@
             ($assert (! ($str/contains? failure "OUTSIDE SECRET")) $"${escape} leaked a page outside the corpus"))
           (let linked (try (doc runtime/h "book/linked") catch Error $err/.message))
           ($assert ($str/contains? linked "unknown documentation") $"a link out of md/ was followed: ${linked}")
+          # `md/` itself linked out of the corpus, and the index linked out of it.
+          ($fs/write_text ($path/join workspace "elsewhere_index.txt") "OUTSIDE INDEX")
+          ($fs/make_dir ($path/join workspace "elsewhere"))
+          ($fs/make_dir ($path/join workspace "elsewhere/book"))
+          ($fs/write_text ($path/join workspace "elsewhere/book/overview.md") "OUTSIDE MD")
+          (let linked_root ($path/join workspace "linked_corpus"))
+          ($fs/make_dir linked_root)
+          ($fs/create_symlink ($path/join workspace "elsewhere") ($path/join linked_root "md"))
+          ($fs/create_symlink ($path/join workspace "elsewhere_index.txt") ($path/join linked_root "llms.txt"))
+          (withdraw_seam runtime/h "core" "docs/corpus")
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir linked_root))
+          (for id in ["book/overview" "index"]
+            (let escaped (try (doc runtime/h id) catch Error $err/.message))
+            ($assert ($str/contains? escaped "unknown documentation") $"${id} followed a link out of the corpus: ${escaped}")
+            ($assert (! ($str/contains? escaped "OUTSIDE")) $"${id} leaked ${escaped}"))
+          (withdraw_seam runtime/h "core" "docs/corpus")
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir corpus))
           (let missed (try (doc runtime/h "book/stylin") catch Error $err/.message))
           ($assert ($str/contains? missed "Nearest ids:") $"no suggestions: ${missed}")
           ($assert ($str/contains? missed "book/styling") $"book/styling was not suggested: ${missed}")
@@ -101,7 +118,34 @@
         (let second (corpus_key package))
         ($assert (!= first second) "a same-size edit kept the corpus key")
         ($fs/write_text ($path/join package "docs/page.md") "abc")
-        ($assert (== first (corpus_key package)) "restoring the content did not restore the key")))))
+        ($assert (== first (corpus_key package)) "restoring the content did not restore the key"))))
+
+  (it "changes with the manifest alone and with the builder alone" []
+    (isolated this_mod/.path "changes with the manifest alone and with the builder alone"
+      (fn [workspace]
+        (let package ($path/join workspace "package"))
+        ($fs/make_dir package)
+        ($fs/make_dir ($path/join package "docs"))
+        ($fs/make_dir ($path/join package "src"))
+        ($fs/write_text ($path/join package "docs/page.md") "abc")
+        ($fs/write_text ($path/join package "src/mod.gene") "(mod m)")
+        ($fs/write_text ($path/join package "package.gene") "{^name \"a\" ^library {^root \"src\"}}")
+        (let builder_a ($path/join workspace "builder_a"))
+        (let builder_b ($path/join workspace "builder_b"))
+        ($fs/write_text builder_a "build one")
+        ($fs/write_text builder_b "build two")
+        (let base (corpus_key package ^program builder_a))
+        ($assert (== base (corpus_key package ^program builder_a)) "the key is not stable")
+        # Only the manifest changes: the same pages might now come from other source roots.
+        ($fs/write_text ($path/join package "package.gene") "{^name \"a\" ^library {^root \"docs\"}}")
+        ($assert (!= base (corpus_key package ^program builder_a)) "a manifest-only change kept the corpus key")
+        ($fs/write_text ($path/join package "package.gene") "{^name \"a\" ^library {^root \"src\"}}")
+        ($assert (== base (corpus_key package ^program builder_a)) "restoring the manifest did not restore the key")
+        # Only the builder changes: another builder can emit other page ids and signatures.
+        ($assert (!= base (corpus_key package ^program builder_b)) "a builder-only change kept the corpus key")
+        # A lock file appearing is an input change too.
+        ($fs/write_text ($path/join package "package.gene.lock") "{}")
+        ($assert (!= base (corpus_key package ^program builder_a)) "a new lock file kept the corpus key")))))
 
 (describe "The Harness documentation corpus build"
   (it "builds the corpus from the package on the first request and keeps it by package version" []

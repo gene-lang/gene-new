@@ -1,24 +1,6 @@
 # Find where Gene source stops reading, without running it.
 (mod source_check)
 
-(fn closer_error? [text : Str] : Bool
-  # True when the text has a closing delimiter that closes nothing.
-  (try
-    (do
-      (($parse/read_all text) -> $into [])
-      false)
-  catch Throwable
-    ($str/contains? ($to_str $err/.message) "unexpected closing delimiter")))
-
-(fn extra_closer_line [lines : List] : Int
-  # The first line at which the text read so far has a stray closing delimiter. The
-  # reader names the delimiter but not where it is, so read growing prefixes.
-  (var count 1)
-  (while (<= count lines/.size)
-    (if (closer_error? ($str/join (lines .take count) "\n")) (return count))
-    (set count (+ count 1)))
-  0)
-
 (fn opener_line [message : Str] : Int
   # The line of the innermost form the reader reports as still open, or 0.
   (let rest (?? (($str/split message "opened at ") .get 1) ""))
@@ -28,8 +10,10 @@
   catch Throwable
     0))
 
-(fn problem_line [message : Str, lines : List] : Int
-  (if ($str/contains? message "unexpected closing delimiter") (return (extra_closer_line lines)))
+(fn problem_line [failure, message : Str] : Int
+  # The reader names the position of a stray closing delimiter itself. An unclosed form
+  # is reported by where it opened, which the message carries.
+  (if ($str/contains? message "unexpected closing delimiter") (return (?? failure/line 0)))
   (opener_line message))
 
 (fn context_lines [lines : List, line : Int] : Str
@@ -52,6 +36,6 @@
   catch Throwable
     (do
       (let message ($to_str $err/.message))
-      (let line (problem_line message lines))
+      (let line (problem_line $err message))
       {^ok false ^message message ^line line
        ^context (if (> line 0) (context_lines lines line) else "")})))

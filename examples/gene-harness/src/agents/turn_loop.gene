@@ -59,10 +59,14 @@
 (const consecutive_error_limit 6)
 
 (fn error_signature [error] : Str
-  # The first line of an error with its numbers removed, so the same mistake on a
-  # different line or turn counts as the same error.
-  (let first ($str/trim (?? (($str/split ($to_str (?? error "")) "\n") .get 0) "")))
-  ($regex/replace_all #"[0-9]+" first "#"))
+  # The first line of an error with its source position removed, so the same mistake on
+  # another line counts as the same error. Names and numbers that distinguish one
+  # failure from another stay: `undefined symbol: read1` is not `read2`.
+  (var first ($str/trim (?? (($str/split ($to_str (?? error "")) "\n") .get 0) "")))
+  (set first ($regex/replace_all #"^response:[0-9]+(:[0-9]+)?:\s*" first ""))
+  (set first ($regex/replace_all #"opened at [^ ]*[0-9]+:[0-9]+" first "opened at LOC"))
+  (set first ($regex/replace_all #"\bline [0-9]+" first "line N"))
+  first)
 
 (fn recall_model_context [runtime, session : Str, id : Str]
   (var source nil)

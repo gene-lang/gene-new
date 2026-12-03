@@ -65,6 +65,16 @@
       ($str/starts_with? trimmed "*** Begin Patch")
       ($str/starts_with? trimmed "<<")))
 
+(fn ignorable_trailing_line? [line : Str] : Bool
+  # What may follow the last block without changing the response: blank lines, comments,
+  # and a tag-like markup line such as a model's leaked tool-call closer. Anything else,
+  # even a bare number or name, is a valid Gene form, and dropping it unseen could drop
+  # the form that was meant to be the result.
+  (let trimmed ($str/trim (structural_line line)))
+  (|| (== trimmed "")
+      ($str/starts_with? trimmed "#")
+      ($present? (#"^</?[^\s<>]+[^<>]*>$" .match trimmed))))
+
 (fn plain_text_response? [text : Str] : Bool
   (if (|| ($str/contains? text "(Outcome")
           ($str/contains? text "(append_prompt")
@@ -162,14 +172,13 @@
         (blocks .push {^kind "patch" ^line opening ^body patch})
         (set index (+ index 1))
       else
-        # After the last block a model sometimes keeps generating text that is not
-        # code: its own tool-call markup, or the next prompt heading echoed back.
-        # Ignore that, but keep refusing code-like lines, which would otherwise be
-        # dropped without anyone noticing.
+        # After the last block a model sometimes keeps generating markup of its own,
+        # such as the closing tags of a tool call it started. Ignore blank lines,
+        # comments and tag-like lines, and refuse everything else as before.
         (let rest [])
         (var tail index)
         (while (< tail lines/.size)
-          (if (gene_code_line? lines/%tail)
+          (if (! (ignorable_trailing_line? lines/%tail))
             (read_error (+ tail 1) "expected an attachment or patch after response code"))
           (rest .push (line_text lines tail))
           (set tail (+ tail 1)))

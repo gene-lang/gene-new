@@ -127,29 +127,23 @@
 
 (fn ui_publication_preview [runtime, session : Str, changes]
   (let h runtime/h)
+  (let settings (ui_settings runtime))
   (let owners [])
   (for change in changes
     (if (== change/state "active") (owners .push change/id)))
-  (if_not (/enabled (ui_settings runtime))
-    # A published view stays invisible until views are enabled, and nothing else in the
-    # publication result says so. Say it, with the call that fixes it.
-    (let names [])
-    (let current h/snapshots/current/.get)
-    (for record in (?? (current/registries .get "web_components") [])
-      (if (&& (owners .contains? record/owner) ($present? record/payload/view_state)
-              (== (?? record/payload/slot "view") "view"))
-        (names .push record/key)))
-    (if names/.empty? (return nil))
-    (return
-      ($to_str
-        "Published view " ($str/join names ", ") ", but workspace views are not enabled, so it is not visible yet. "
-        "Enable views and select it with (ui_configure {^^enabled ^default_view \"" (names .get 0) "\"}).")))
   (let results [])
+  (let hidden [])
   (let summary {^views results ^truncated false})
   (var bytes 64)
   (let snapshot h/snapshots/current/.get)
   (for record in (?? (snapshot/registries .get "web_components") [])
     (if (|| (! (owners .contains? record/owner)) ($absent? record/payload/view_state)) (continue))
+    # Visibility is the host's own rule: with views disabled only an always-available
+    # row is listed. A published view that is not listed stays invisible until views are
+    # enabled, and nothing else in the publication result says so.
+    (if (! (view_listed? settings record))
+      (if (== (?? record/payload/slot "view") "view") (hidden .push record/key))
+      (continue))
     (if (>= results/.size 8)
       (summary .put "truncated" true)
       (break))
@@ -167,4 +161,14 @@
       (break))
     (set bytes (+ bytes size))
     (results .push item))
-  (if results/.empty? nil else ($json/stringify summary)))
+  (let note
+    (if hidden/.empty?
+      nil
+      else
+      ($to_str
+        "Published view " ($str/join hidden ", ") ", but workspace views are not enabled, so it is not visible yet. "
+        "Enable views and select it with (ui_configure {^^enabled ^default_view \"" (hidden .get 0) "\"}).")))
+  (if results/.empty?
+    note
+    elif ($present? note) ($to_str ($json/stringify summary) "\n" note)
+    else ($json/stringify summary)))

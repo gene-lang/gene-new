@@ -16,6 +16,18 @@
     ^model {^provider config/provider ^model config/model} ^sessions (list_sessions runtime/sessions)
     ^view_state state}))
 
+(fn registration_queued_by_caller? [state] : Bool
+  # A queued registration belongs to the turn that queued it. One queued by another turn,
+  # or by nobody, says nothing about whether this call's view name is a typo. Outside any
+  # turn (a direct host call), the caller owns the changes that were queued outside one.
+  (let context ($runtime/context))
+  (let caller (if ($absent? context) nil else (?? context/turn nil)))
+  (for change in state/pending/.get
+    (let owner (?? (change .get "origin_turn") nil))
+    (if (&& ($absent? owner) ($absent? caller)) (return true))
+    (if (&& ($present? owner) ($present? caller) (== owner/queue_token caller/queue_token)) (return true)))
+  false)
+
 (fn configure_ui [handle, settings]
   (let service (require_service handle))
   (if (!= service/host/owner "ui_experiment")
@@ -24,18 +36,29 @@
   (let merged {})
   (map_for [key value] in (ui_settings service/runtime) (merged .put key value))
   (map_for [key value] in settings (merged .put key value))
+  # The view the merged settings select still supplies the declared tokens below.
   (let view_name (if (!= (?? merged/default_view "") "") merged/default_view else (?? merged/panel "")))
   (let record (ui_record service/runtime/h/snapshots/current/.get "web_components" view_name))
-  # A view name that nothing registers is a typo, unless a registration is queued
-  # in this turn: its view names are not known until it activates, so accept the
-  # name and say so.
+  # Only names this call sets are checked: a saved name that no longer resolves must not
+  # block an unrelated change such as turning views off. `harness` is the classic
+  # conversation, which has no component row.
+  (let requested [])
+  (map_for [key value] in settings
+    (let name ($to_str key))
+    (if (&& (== ($head value) Str) (!= value ""))
+      (if (&& (== name "default_view") (!= value "harness")) (requested .push value)
+        elif (== name "panel") (requested .push value))))
+  # A name that nothing registers is a typo, unless a registration queued by this same
+  # turn will provide it: that view's names are not known until it activates, so accept
+  # the name and say so.
   (let warnings [])
-  (if (&& (!= view_name "") ($absent? record))
-    (if service/runtime/h/snapshots/pending/.get/.empty?
-      (fail (ServiceError ^code "not_found"
-        ^_msg (view_miss_message view_name (view_names service/runtime service/runtime/h/snapshots/current/.get))))
-      else
-      (warnings .push $"View ${view_name} is not registered yet; it takes effect when a plugin queued in this turn provides it.")))
+  (for name in requested
+    (if ($absent? (ui_record service/runtime/h/snapshots/current/.get "web_components" name))
+      (if (registration_queued_by_caller? service/runtime/h/snapshots)
+        (warnings .push $"View ${name} is not registered yet; it takes effect when a plugin queued in this turn provides it.")
+        else
+        (fail (ServiceError ^code "not_found"
+          ^_msg (view_miss_message name (view_names service/runtime service/runtime/h/snapshots/current/.get)))))))
   (let declared [])
   (for contribution in (?? service/runtime/h/snapshots/current/.get/registries/web_components [])
     (if (== contribution/owner record/owner)

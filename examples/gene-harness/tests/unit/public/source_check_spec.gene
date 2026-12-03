@@ -35,6 +35,20 @@
     (let result (check_source ($str/join lines "\n")))
     ($assert (== result/line 81) ($to_str result)))
 
+  (it "finds a stray delimiter after thousands of forms in one linear pass" []
+    # Reading growing prefixes took 0.9 s for 2,048 forms and doubled with every doubling.
+    (let lines [])
+    (var n 1)
+    (while (<= n 8192)
+      (lines .push $"(fn f${n} [] ${n})")
+      (set n (+ n 1)))
+    (lines .push ")")
+    (let started ($os/monotonic_ms))
+    (let result (check_source ($str/join lines "\n")))
+    (let elapsed (- ($os/monotonic_ms) started))
+    ($assert (== result/line 8193) ($to_str result/line))
+    ($assert (< elapsed 2000) $"check_source took ${elapsed} ms for 8,192 forms"))
+
   (it "gives no line when the reader names none, and never raises" []
     (let result (check_source "(let s \"never closed)"))
     ($assert (== result/ok false))
