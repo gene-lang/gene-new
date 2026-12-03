@@ -286,7 +286,7 @@ Gene is not Lisp, Python or JavaScript, and the names a model reaches for from t
 | To | Write | Gives |
 | --- | --- | --- |
 | Choose between two values | `(if (> 2 1) "big" else "small")` | `"big"` |
-| See why `else` matters: without it a false condition is nil | `(if false "big")` | `nil` |
+| See why `else` matters: without it a false condition is nil | `(if false "big" "small")` | `nil` |
 | Change a name's value | `(do (var n 1) (set n 2) n)` | `2` |
 | Add up numbers | `(do (var total 0) (for x in [1 2 3] (set total (+ total x))) total)` | `6` |
 | Count a list or a map | `(let xs [1 2 3]) ($size xs)` | `3` |
