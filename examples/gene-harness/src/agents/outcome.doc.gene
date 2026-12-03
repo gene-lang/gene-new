@@ -1,6 +1,6 @@
 (mod outcome @doc "The `Outcome` a response returns, with the validation and request rendering that follow it.\n\nThe module also holds the per-turn item list behind `append_prompt`. Responses do not import it: the Harness binds `Outcome`, `append_prompt` and `attachment` in every response (`src/agents/turn_eval.gene`). A workspace plugin cannot import it, because the plugin SDK modules are exactly the list in `src/runtime/plugin_sdk.gene`; plugins use `src/public/response.gene` instead.")
 
-{^for "src/agents/outcome/Outcome" ^doc "The value a response returns to say what happens next, built as `(Outcome ^prompt ...)`. Its fields are `done`, `prompt`, `reply`, `questions`, `attention` and `extensions`; `validate_outcome` decides which combinations are accepted, and a value that is not an `Outcome` is treated as `(Outcome ^prompt value)`."}
+{^for "src/agents/outcome/Outcome" ^doc "The value a response returns to say what happens next, built as `(Outcome ^prompt ...)`. Its fields are `done`, `prompt`, `reply`, `questions`, `attention`, `extensions` and `memory`; `validate_outcome` decides which combinations are accepted, and a value that is not an `Outcome` is treated as `(Outcome ^prompt value)`."}
 
 {^for "src/agents/outcome/OutcomeError" ^doc "The error raised for a rejected `Outcome`, a bad `append_prompt` label, or an unknown attachment or recall id. `^response_line` holds the line of the response source when the problem is tied to one."}
 
@@ -18,6 +18,10 @@
 
 {^for "src/agents/outcome/append_plugin_prompt" ^doc "Adds a prompt item from plugin code running inside a turn, using the turn in the runtime context and labelling the item with the calling function. Raises `TurnClosed` outside an open turn and `OutcomeError` for a label outside `[a-z0-9_]+`."}
 
+{^for "src/agents/outcome/memory_capture_at" ^doc "The call an `Outcome`'s literal `^memory` value is rewritten into. It wraps the quoted data with the turn's private token, so only data written inside the response's own `Outcome` call counts as a memory proposal."}
+
+{^for "src/agents/outcome/captured_memory" ^doc "Returns `{^data}` for the literal memory of an accepted `Outcome` that came through this turn's capture path, `{^error}` for any other spelling, and `{}` when the response proposed nothing."}
+
 {^for "src/agents/outcome/attachment" ^doc "Returns the text of the attachment `name` of the turn. An unknown name raises `OutcomeError`."}
 
 {^for "src/agents/outcome/recall" ^doc "Looks up the earlier value `id` through the turn's recall function and returns it. A turn without recall support raises `OutcomeError` (`unknown or expired recall id`)."}
@@ -34,7 +38,7 @@
 
 {^for "src/agents/outcome/rewrite_prompt_calls" ^doc "Rewrites every `append_prompt` and `card` form in a list of response forms so the turn can record each call with its source line. Returns the rewritten forms."}
 
-{^for "src/agents/outcome/rewrite_prompt_form" ^doc "Rewrites one form and its children: `append_prompt label value` becomes `append_prompt_at` carrying the line and quoted form, and `card` becomes `card_at`; quoted forms are left alone. A call without a literal string label and one value, or with a bad label, raises `OutcomeError` with `^response_line`."}
+{^for "src/agents/outcome/rewrite_prompt_form" ^doc "Rewrites one form and its children: `append_prompt label value` becomes `append_prompt_at` carrying the line and quoted form, `card` becomes `card_at`, and the `^memory` of an `Outcome` is quoted and wrapped by `memory_capture_at` so it never runs; quoted forms are left alone. A call without a literal string label and one value, or with a bad label, raises `OutcomeError` with `^response_line`."}
 
 {^for "src/agents/outcome/fn_form?" ^doc "Returns true when the form is a literal `(fn ...)` node."}
 

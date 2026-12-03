@@ -20,6 +20,8 @@
   (bindings .put "Outcome" (outcome_constructor snapshot))
   (bindings .put "append_prompt_at" (fn [label line form value]
     (append_prompt_at turn label line form value)))
+  # Operator code never saves memory; the literal still must not run.
+  (bindings .put "memory_capture_at" (fn [line data] nil))
   (bindings .put "attachment" (fn [name] (attachment turn name)))
   (bindings .put "recall" (fn [id] (recall turn id)))
   bindings)

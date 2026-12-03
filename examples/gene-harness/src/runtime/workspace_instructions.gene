@@ -1,0 +1,39 @@
+# The operator's project rules for a workspace: one text file kept beside the
+# event store. A round captures it once, at admission, so every turn of that
+# round sees the same system prompt and a later edit changes a session's cached
+# prefix at its next round only. The file is rules for the model, not memory:
+# no admission path writes it.
+(mod workspace_instructions)
+(import write_body read_body ^from "../agents/history")
+
+(const instructions_file "AGENTS.md")
+(const instructions_label ".gene-harness/AGENTS.md")
+(const max_instruction_bytes 16384)
+
+(fn instructions_path [runtime] : Str
+  $"${runtime/state_root}/${instructions_file}")
+
+# A small receipt field: {^status ^bytes ^digest ^ref ^reason}. A missing file
+# is normal and returns nil. Unreadable and oversized files are reported, never
+# truncated, because half of a set of rules is worse than none.
+(fn capture_instructions [runtime]
+  (let path (instructions_path runtime))
+  (if (! ($fs/exists? path)) (return nil))
+  (let info (try ($fs/info path) catch Error nil))
+  (if (|| ($absent? info) (!= info/kind "file"))
+    (return {^status "unreadable" ^reason "it is not a regular file"}))
+  (if (> info/size max_instruction_bytes)
+    (return {^status "oversized" ^bytes info/size
+      ^reason $"it is ${info/size} bytes; the limit is ${max_instruction_bytes}"}))
+  (let text (try ($fs/read_text path) catch Error nil))
+  (if ($absent? text) (return {^status "unreadable" ^reason "it is not readable UTF-8 text"}))
+  {^status "loaded" ^bytes ($str/byte_size text) ^digest ($crypto/sha256 text)
+   ^ref (write_body runtime text)})
+
+# What the prompt row renders for a round: the captured text, or a diagnostic.
+(fn instructions_for_prompt [runtime, captured]
+  (if ($absent? captured) (return nil))
+  (if (== captured/status "loaded")
+    (return {^status "loaded" ^path instructions_label ^digest captured/digest
+      ^text (try (read_body runtime captured/ref) catch Error nil)}))
+  {^status captured/status ^path instructions_label ^reason captured/reason})

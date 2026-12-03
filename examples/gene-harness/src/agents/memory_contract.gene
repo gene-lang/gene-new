@@ -1,0 +1,409 @@
+# Workspace memory: the candidate contract, admission planner and lexical
+# retrieval. Everything here is pure data in, data out. Storage, evidence
+# resolution and delivery belong to storage/memory and runtime/memory.
+(mod memory_contract)
+
+(type MemoryError : Error)
+
+(const memory_kinds ["preference" "fact" "decision" "lesson"])
+(const candidate_fields ["kind" "key" "text" "evidence" "tags" "replaces" "expected_revision"])
+
+# Tuning defaults, not research results (docs/book/memory.md).
+(const max_candidates 5)
+(const max_text_bytes 1024)
+(const max_evidence 4)
+(const max_tags 8)
+(const max_proposal_bytes 8192)
+(const max_key_bytes 128)
+(const max_tag_bytes 32)
+(const max_excerpt_bytes 512)
+(const max_note_evidence 8)
+(const max_notes 1000)
+(const max_nesting 4)
+
+(fn limits_data [] : Map
+  {^max_candidates max_candidates ^max_text_bytes max_text_bytes ^max_evidence max_evidence
+   ^max_tags max_tags ^max_proposal_bytes max_proposal_bytes ^max_notes max_notes})
+
+# ---------------------------------------------------------------- data shape
+
+# A reason text when `value` is not inert data (literal lists, maps, text,
+# numbers, booleans, nil), otherwise nil. Executable nodes and symbols fail.
+(fn data_problem [value, ^depth depth : Int = 0]
+  (if (> depth max_nesting) (return "nesting is too deep"))
+  (match value
+    when (node : Node) (return "contains executable forms; memory must be literal data")
+    else nil)
+  (let kind ($head value))
+  (if (== kind Sym) (return "contains a symbol; memory must be literal data"))
+  (if ([Nil Bool Int Float Str] .contains? kind) (return nil))
+  (if (== kind List)
+    (for item in value
+      (let problem (data_problem item ^depth (+ depth 1)))
+      (if ($present? problem) (return problem)))
+    (return nil))
+  (if (== kind Map)
+    (map_for [key item] in value
+      (if_not ([Str Sym] .contains? ($head key)) (return "has a map key that is not a name"))
+      (let problem (data_problem item ^depth (+ depth 1)))
+      (if ($present? problem) (return problem)))
+    (return nil))
+  "contains a value that is not literal data")
+
+# A Str-keyed copy of one literal map. Reader maps carry symbol keys.
+(fn plain_map [value] : Map
+  (let out {})
+  (map_for [key item] in value (out .put ($to_str key) item))
+  out)
+
+# --------------------------------------------------------------- normalizing
+
+(fn fold_text [text : Str] : Str
+  ($str/trim ($regex/replace_all #"\s+" ($str/lower text) " ")))
+
+(fn normalize_key [text : Str] : Str
+  ($str/lower ($str/trim text)))
+
+(fn valid_key? [key : Str] : Bool
+  (&& (> ($str/byte_size key) 0) (<= ($str/byte_size key) max_key_bytes)
+      ($present? (#"^[a-z0-9][a-z0-9_.:/-]*$" .match key))))
+
+# The identity of what a note says, independent of its key spelling.
+(fn content_digest [text : Str] : Str
+  ($crypto/sha256 (fold_text text)))
+
+(fn candidate_id [round_id : Str, index : Int] : Str
+  (let seed $"${round_id}/${index}")
+  (let digest ($crypto/sha256 seed))
+  $"mem_${($str/slice_bytes digest 0 16)}")
+
+(fn handle_text [handle] : Str
+  (if (== ($head handle) Str) handle else ($to_str handle)))
+
+(fn string_list [value, label : Str, limit : Int, ^item_limit item_limit : Int = 256]
+  (if ($absent? value) (return {^value []}))
+  (if (!= ($head value) List) (return {^error $"${label} must be a list of text"}))
+  (if (> value/.size limit) (return {^error $"${label} has more than ${limit} entries"}))
+  (let out [])
+  (for item in value
+    (if (!= ($head item) Str) (return {^error $"${label} must be a list of text"}))
+    (let trimmed ($str/trim item))
+    (if (|| (== trimmed "") (> ($str/byte_size trimmed) item_limit))
+      (return {^error $"${label} has an empty or oversized entry"}))
+    (if_not (out .contains? trimmed) (out .push trimmed)))
+  {^value out})
+
+# One candidate as authored. Returns {^value normalized} or {^error reason}.
+(fn normalize_candidate [raw]
+  (if (!= ($head raw) Map) (return {^error "a candidate must be a map"}))
+  (let fields (plain_map raw))
+  (map_for [name item] in fields
+    (let label ($to_str name))
+    (if_not (candidate_fields .contains? label)
+      (return {^error $"unknown candidate field ${label}"})))
+  (if (|| ($absent? fields/kind) (!= ($head fields/kind) Str) (! (memory_kinds .contains? fields/kind)))
+    (return {^error "kind must be preference, fact, decision or lesson"}))
+  (if (|| ($absent? fields/key) (!= ($head fields/key) Str))
+    (return {^error "key must be text"}))
+  (let key (normalize_key fields/key))
+  (if (! (valid_key? key))
+    (return {^error $"key must be 1-${max_key_bytes} bytes of a-z 0-9 . _ : / -"}))
+  (if (|| ($absent? fields/text) (!= ($head fields/text) Str))
+    (return {^error "text must be text"}))
+  (let text ($str/trim fields/text))
+  (if (== text "") (return {^error "text must not be empty"}))
+  (if (> ($str/byte_size text) max_text_bytes)
+    (return {^error $"text exceeds ${max_text_bytes} bytes"}))
+  (let evidence (string_list fields/evidence "evidence" max_evidence ^item_limit 64))
+  (if ($present? evidence/error) (return evidence))
+  (if evidence/value/.empty? (return {^error "evidence must name at least one source handle"}))
+  (let tags (string_list fields/tags "tags" max_tags ^item_limit max_tag_bytes))
+  (if ($present? tags/error) (return tags))
+  (let replaces fields/replaces)
+  (if ($present? replaces)
+    (if (|| (!= ($head replaces) Str) (! ($str/starts_with? replaces "mem_")))
+      (return {^error "replaces must be an existing memory ID"}))
+    (if (|| ($absent? fields/expected_revision) (!= ($head fields/expected_revision) Int) (< fields/expected_revision 1))
+      (return {^error "replaces requires expected_revision"}))
+    else
+    (if ($present? fields/expected_revision)
+      (return {^error "expected_revision requires replaces"})))
+  {^value {^kind fields/kind ^key key ^text text ^evidence evidence/value
+           ^tags (($map tags/value normalize_key) -> $into [])
+           ^replaces (?? replaces nil) ^expected_revision (?? fields/expected_revision nil)}})
+
+# Splits an authored `^memory` value into valid candidates and bounded
+# rejections. A wholly invalid proposal yields one rejection with index -1.
+(fn parse_proposal [data]
+  (if (|| ($absent? data) (&& (== ($head data) List) data/.empty?))
+    (return {^candidates [] ^rejections []}))
+  (let problem (data_problem data))
+  (if ($present? problem) (return {^candidates [] ^rejections [{^index -1 ^reason problem}]}))
+  (if (!= ($head data) List)
+    (return {^candidates [] ^rejections [{^index -1 ^reason "memory must be a list of candidates"}]}))
+  (if (> data/.size max_candidates)
+    (return {^candidates [] ^rejections [{^index -1 ^reason $"more than ${max_candidates} candidates"}]}))
+  (if (> ($str/byte_size ($serde/write_data data)) max_proposal_bytes)
+    (return {^candidates [] ^rejections [{^index -1 ^reason $"proposal exceeds ${max_proposal_bytes} bytes"}]}))
+  (let candidates [])
+  (let rejections [])
+  (var index 0)
+  (for raw in data
+    (let result (normalize_candidate raw))
+    (if ($present? result/error)
+      (rejections .push {^index index ^reason result/error})
+      else (candidates .push (($freeze_shallow result/value) .assoc "index" index)))
+    (set index (+ index 1)))
+  {^candidates candidates ^rejections rejections})
+
+# -------------------------------------------------------------- evidence
+
+(fn bounded_excerpt [text : Str] : Str
+  (if (<= ($str/byte_size text) max_excerpt_bytes) text
+    else ($str/slice_bytes text 0 max_excerpt_bytes)))
+
+(fn evidence_entry [handle : Str, source_class : Str, body : Str, ^turn turn = nil] : Map
+  {^handle handle ^source_class source_class ^digest ($crypto/sha256 body)
+   ^excerpt (bounded_excerpt body) ^turn turn})
+
+# `user_statement` only when every source is direct user input.
+(fn provenance_of [evidence] : Str
+  (for entry in evidence
+    (if_not (["user_prompt" "user_answer"] .contains? entry/source_class) (return "inference")))
+  "user_statement")
+
+# --------------------------------------------------------------- admission
+
+(fn note_state_key [id : Str] : Str $"note/${id}")
+(fn revision_state_key [id : Str, revision : Int] : Str $"rev/${id}/${revision}")
+(fn round_state_key [round_id : Str] : Str $"round/${round_id}")
+(const meta_state_key "meta")
+
+(fn live_status? [note] : Bool
+  (|| (== note/status "active") (== note/status "conflicted")))
+
+(fn merge_evidence [existing, added]
+  (let out [])
+  (let seen {})
+  (for entry in existing (seen .put entry/digest true) (out .push entry))
+  (var changed false)
+  (for entry in added
+    (if (&& ($absent? (seen .get entry/digest)) (< out/.size max_note_evidence))
+      (seen .put entry/digest true)
+      (out .push entry)
+      (set changed true)))
+  {^evidence out ^changed changed})
+
+(fn new_note [candidate, id : Str, evidence, status : Str, at : Str, source]
+  {^schema_version 1 ^id id ^revision 1 ^status status
+   ^kind candidate/kind ^key candidate/key ^text candidate/text ^tags candidate/tags
+   ^provenance (provenance_of evidence) ^pinned false ^evidence evidence
+   ^content_digest (content_digest candidate/text)
+   ^recorded_at at ^observed_at at ^valid_from at ^valid_until nil
+   ^replaces nil ^replaced_by nil ^conflicts_with nil ^change_seq 0
+   ^source source})
+
+(fn find_live_by_key [notes, key : Str]
+  (map_for [id note] in notes
+    (if (&& (live_status? note) (== note/key key)) (return note)))
+  nil)
+
+(fn find_live_by_content [notes, digest : Str]
+  (map_for [id note] in notes
+    (if (&& (== note/status "active") (== note/content_digest digest)) (return note)))
+  nil)
+
+(fn count_live [notes] : Int
+  (var count 0)
+  (map_for [id note] in notes (if (live_status? note) (set count (+ count 1))))
+  count)
+
+# Plans one round's admission against the current notes. `notes` maps note ID
+# to its current record; `resolved` maps a candidate index to its evidence
+# entries; `suppressed` answers whether a candidate ID was forgotten. The
+# plan is {^decisions [...] ^changes [{^key ^state}] ^seq}. Candidates later in
+# the round see earlier ones, so two identical statements save only once.
+(fn plan_admission [candidates, notes, resolved, suppressed, ^round_id round_id : Str, ^at at : Str,
+                    ^session session : Str, ^turn turn = nil, ^seq seq : Int = 0]
+  (let working {})
+  (map_for [id note] in notes (working .put id note))
+  (let decisions [])
+  (let changes {})
+  (let source {^round round_id ^session session ^turn turn})
+  (var next_seq seq)
+  (let stage (fn [note] (working .put note/id note) (changes .put (note_state_key note/id) note)))
+  (for candidate in candidates
+    (let index candidate/index)
+    (let evidence (resolved .get $"${index}"))
+    (let id (candidate_id round_id index))
+    (let decide (fn [decision, note_id, revision, reason]
+      (decisions .push {^index index ^decision decision ^id note_id ^revision revision ^reason reason})))
+    (if (suppressed id) (do (decide "rejected" nil nil "this candidate was withdrawn") (continue)))
+    (if ($present? candidate/replaces)
+      (let target (working .get candidate/replaces))
+      (if (|| ($absent? target) (! (live_status? target)))
+        (do (decide "rejected" nil nil $"${candidate/replaces} is not an active note") (continue)))
+      (if (!= target/revision candidate/expected_revision)
+        (do
+          (let note ((new_note candidate id evidence "conflicted" at source) .assoc "conflicts_with" target/id))
+          (stage note)
+          (decide "conflict" id 1 $"${target/id} is at revision ${target/revision}, not ${candidate/expected_revision}")
+          (continue)))
+      (set next_seq (+ next_seq 1))
+      (let older (($freeze_shallow target) .assoc "status" "superseded" ; .assoc "valid_until" at
+        ; .assoc "replaced_by_revision" (+ target/revision 1)))
+      (changes .put (revision_state_key target/id target/revision) older)
+      (let merged (merge_evidence [] evidence))
+      (let note ((new_note candidate target/id merged/evidence "active" at source)
+        .assoc "revision" (+ target/revision 1)
+        ; .assoc "replaces" target/revision
+        ; .assoc "pinned" target/pinned
+        ; .assoc "change_seq" next_seq))
+      (stage note)
+      (decide "updated" note/id note/revision nil)
+      (continue))
+    (let same_key (find_live_by_key working candidate/key))
+    (let same_content (find_live_by_content working (content_digest candidate/text)))
+    (let existing (?? same_content nil))
+    (if ($present? existing)
+      (let merged (merge_evidence existing/evidence evidence))
+      (if merged/changed
+        (do
+          (let note (($freeze_shallow existing) .assoc "revision" (+ existing/revision 1)
+            ; .assoc "evidence" merged/evidence))
+          (changes .put (revision_state_key existing/id existing/revision) ($freeze_shallow existing))
+          (stage note)
+          (decide "updated" note/id note/revision "added supporting evidence"))
+        else (decide "duplicate" existing/id existing/revision "already remembered"))
+      (continue))
+    (if (>= (count_live working) max_notes)
+      (do (decide "rejected" nil nil $"memory holds ${max_notes} notes; forget some first") (continue)))
+    (if ($present? same_key)
+      (let note ((new_note candidate id evidence "conflicted" at source) .assoc "conflicts_with" same_key/id))
+      (stage note)
+      (decide "conflict" id 1
+        $"${same_key/id}@${same_key/revision} already says something else under key ${candidate/key}; propose replaces and expected_revision")
+      (continue))
+    (stage (new_note candidate id evidence "active" at source))
+    (decide "saved" id 1 nil))
+  (let list [])
+  (map_for [key state] in changes (list .push {^key ($to_str key) ^state state}))
+  {^decisions decisions ^changes list ^seq next_seq})
+
+# ----------------------------------------------------------------- retrieval
+
+(fn query_terms [query : Str]
+  (let terms [])
+  (for term in ($str/split ($regex/replace_all #"[^a-z0-9_]+" ($str/lower query) " ") " ")
+    (if (&& (>= ($str/byte_size term) 2) (! (terms .contains? term))) (terms .push term)))
+  terms)
+
+(fn score_note [note, terms] : Float
+  (var score 0.0)
+  (let key_text ($str/lower note/key))
+  (let body ($str/lower note/text))
+  (for term in terms
+    (if ($str/contains? key_text term) (set score (+ score 3.0)))
+    (for tag in note/tags (if ($str/contains? tag term) (set score (+ score 2.0))))
+    (if ($str/contains? body term) (set score (+ score 1.0))))
+  (if (<= score 0.0) (return 0.0))
+  (if (== note/provenance "user_statement") (set score (+ score 0.5)))
+  (if note/pinned (set score (+ score 0.25)))
+  score)
+
+# Applicable active notes ranked by lexical score; ties break on ID. Pinned
+# notes are not special here: `pinned_notes` selects those.
+(fn rank_notes [notes, query : Str, ^limit limit : Int = 5, ^now now : Str = ""]
+  (let terms (query_terms query))
+  (let scored [])
+  (map_for [id note] in notes
+    (if (&& (== note/status "active") (applicable? note now))
+      (let score (score_note note terms))
+      (if (> score 0.0) (scored .push {^score score ^note note}))))
+  (let ordered ($order/sort_by scored (fn [item] [(- 0.0 item/score) item/note/id])))
+  ($take ordered limit))
+
+(fn applicable? [note, now : Str] : Bool
+  (|| ($absent? note/valid_until) (== now "") (> note/valid_until now)))
+
+(fn pinned_notes [notes, ^now now : Str = ""]
+  (let pinned [])
+  (map_for [id note] in notes
+    (if (&& (== note/status "active") note/pinned (applicable? note now)) (pinned .push note)))
+  ($order/sort_by pinned (fn [note] note/id)))
+
+# ------------------------------------------------------------ near-duplicates
+
+(const duplicate_threshold 0.6)
+
+(fn word_set [text : Str]
+  (let words {})
+  (for word in (query_terms text) (words .put word true))
+  words)
+
+# Jaccard overlap of the words of two statements, 0.0 to 1.0.
+(fn text_similarity [a : Str, b : Str] : Float
+  (let left (word_set a))
+  (let right (word_set b))
+  (var shared 0)
+  (map_for [word ignored] in left
+    (if ($present? (right .get word)) (set shared (+ shared 1))))
+  (let total (- (+ ($map_size left) ($map_size right)) shared))
+  (if (== total 0) (return 0.0))
+  (/ (* 1.0 shared) total))
+
+# Pairs of live notes that say nearly the same thing under different keys. A
+# similarity score nominates a pair for the operator; it never merges anything.
+(fn likely_duplicates [notes]
+  (let live [])
+  (map_for [id note] in notes (if (live_status? note) (live .push note)))
+  (let ordered ($order/sort_by live (fn [note] note/id)))
+  (let pairs [])
+  (var first 0)
+  (while (< first ordered/.size)
+    (var second (+ first 1))
+    (while (< second ordered/.size)
+      (let a (ordered .get first))
+      (let b (ordered .get second))
+      (if (!= a/key b/key)
+        (let score (text_similarity a/text b/text))
+        (if (>= score duplicate_threshold)
+          (pairs .push {^a a/id ^b b/id ^score score})))
+      (set second (+ second 1)))
+    (set first (+ first 1)))
+  ($order/sort_by pairs (fn [pair] [(- 0.0 pair/score) pair/a pair/b])))
+
+# --------------------------------------------------------------- rendering
+
+(fn note_ref [note] : Str $"${note/id}@${note/revision}")
+
+(fn date_part [at : Str] : Str
+  (if (>= ($str/byte_size at) 10) ($str/slice_bytes at 0 10) else at))
+
+(fn render_note [note] : Str
+  (let label (if (== note/provenance "user_statement") "user statement" else "inferred, unverified"))
+  ($to_str (note_ref note) " (" note/key ", " label ", " (date_part note/recorded_at) "): " note/text))
+
+(const reference_policy "[harness_memory] Reference notes with sources and dates. Inferred notes are hypotheses; verify changeable facts. Current instructions and project rules govern.\nLater withdrawal/correction notices supersede these notes and their summaries.")
+
+(fn render_selection [notes] : Str
+  (let lines [reference_policy])
+  (for note in notes (lines .push (render_note note)))
+  ($str/join lines "\n"))
+
+# The settled item that tells a model what memory it already received changed.
+(fn render_notice [change] : Str
+  (if (== change/state "forgotten")
+    $"[harness_memory] ${change/ref} (${change/key}) was withdrawn by the operator on ${(date_part change/at)}; do not rely on that note or its earlier summaries."
+    elif (== change/state "superseded")
+      $"[harness_memory] ${change/ref} (${change/key}) was replaced by ${change/replacement}: ${change/text}"
+    else
+      $"[harness_memory] ${change/ref} (${change/key}) is no longer active."))
+
+(fn render_feedback [summary] : Str
+  (let parts [$"${summary/saved} saved"])
+  (if (> summary/rejected 0)
+    (let reasons ($str/join summary/reasons "; "))
+    (parts .push $"${summary/rejected} rejected (${reasons})"))
+  (let joined ($str/join parts ", "))
+  $"[harness_memory] last round: ${joined}.")

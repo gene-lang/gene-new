@@ -47,6 +47,7 @@
 (import contribute_native_handler install_round_lifecycle ^from "./round_lifecycle")
 (import delegation_lifecycle_handler ^from "./delegation_participant")
 (import install_outcome_extensions ^from "./outcome_extensions")
+(import memory_host_binding open_memory_service ^from "./memory")
 (import install_initiators ^from "./initiators")
 (import new_plugin_services ^from "./plugin_services")
 (import close_models_host models_host_binding new_models_host ^from "./models_host")
@@ -208,6 +209,14 @@
      ^open (fn [ctx] (open_card_service ctx/runtime)) ^recover nil}
     {^name "media" ^layer "feature_host" ^requires ["sessions" "repair"]
      ^open (fn [ctx] (provide ctx/h "core" "media/host" (media_host_binding ctx/runtime)) nil) ^recover nil}
+    # Workspace memory: canonical notes, admission and delivery. The plugin that
+    # presents it resolves memory/host; a profile without one never reads notes.
+    {^name "memory" ^layer "feature_host" ^requires ["sessions" "repair"]
+     ^open (fn [ctx]
+       (let memory (open_memory_service ctx/runtime))
+       (provide ctx/h "core" "memory/host" (memory_host_binding ctx/runtime))
+       memory)
+     ^recover nil}
     {^name "controller" ^layer "loop" ^requires ["commands" "channel_queues"]
      ^open (fn [ctx]
        (install_round_lifecycle ctx/runtime)
@@ -297,7 +306,7 @@
     {^name "host_objects" ^layer "feature_host" ^requires ["actions" "manager" "sessions"]
      ^open (fn [ctx] (if ($present? ctx/objects) (ctx/objects ctx/runtime)) nil)
      ^recover nil ^close (fn [ctx, state] (withdraw_host_objects ctx/h/snapshots))}
-    {^name "plugins" ^layer "loop" ^requires {^normal ["host_objects" "actions" "voice" "channel_queues" "manager" "media" "computer" "operator" "plugin_api" "participants" "core_prompt" "notification_host" "readiness" "models_host" "decisions"] ^recovery ["runtime"] ^doctor []}
+    {^name "plugins" ^layer "loop" ^requires {^normal ["host_objects" "actions" "voice" "channel_queues" "manager" "media" "computer" "operator" "plugin_api" "participants" "memory" "core_prompt" "notification_host" "readiness" "models_host" "decisions"] ^recovery ["runtime"] ^doctor []}
      ^open activate_services ^recover activate_services ^close close_kernel}
     {^name "initial_session" ^layer "loop" ^requires ["plugins" "sessions"]
      ^open (fn [ctx]

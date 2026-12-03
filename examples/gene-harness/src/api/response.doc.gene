@@ -1,9 +1,9 @@
 (mod response @doc "The names the Harness binds in every response, in `/run` and in cards, besides the functions that plugins contribute: `Outcome`, `append_prompt`, `attachment`, `recall`, `doc`, `discover`, `card`, `card_update` and `card_state`. They are ordinary bindings; a response calls them without importing anything. The objects `workspace`, `manager` and `session` are documented in `src/api/objects`, and the plugin-contributed functions have one page per owning plugin under `src/api`.")
 
-(fn Outcome [^done = nil ^prompt = nil ^reply = nil ^questions = nil ^attention = nil ^extensions = nil] : Any
+(fn Outcome [^done = nil ^prompt = nil ^reply = nil ^questions = nil ^attention = nil ^extensions = nil ^memory = nil] : Any
   ^errors [OutcomeError]
   @for "src/api/response/Outcome"
-  @doc "Builds the value a response returns to say what happens next, for example `(Outcome ^prompt \"checked\")` or `(Outcome ^done true ^reply \"Finished.\")`. A response that returns something other than an `Outcome` is treated as `(Outcome ^prompt value)`; an invalid combination of fields raises `OutcomeError` when the Harness validates the result. The type itself is documented at `src/agents/outcome/Outcome`."
+  @doc "Builds the value a response returns to say what happens next, for example `(Outcome ^prompt \"checked\")` or `(Outcome ^done true ^reply \"Finished.\")`. A response that returns something other than an `Outcome` is treated as `(Outcome ^prompt value)`; an invalid combination of fields raises `OutcomeError` when the Harness validates the result. On a final `done`, `^memory` may hold a short literal list of sourced notes to remember; read `(doc \"harness/memory\")`. The type itself is documented at `src/agents/outcome/Outcome`."
   nil)
 
 (fn append_prompt [label : Str, value] : Any

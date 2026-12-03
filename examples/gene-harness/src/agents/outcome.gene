@@ -2,7 +2,12 @@
 (import validate_questions ^from "../runtime/questions")
 (import TurnClosed ^from "../plugin_api")
 
-(type Outcome ^props {^done Bool? ^prompt Any? ^reply Str? ^questions Any? ^attention Bool? ^extensions Any?})
+(type Outcome ^props {^done Bool? ^prompt Any? ^reply Str? ^questions Any? ^attention Bool? ^extensions Any? ^memory Any?})
+
+# A literal ^memory subtree of an Outcome, quoted as data when the response is
+# rewritten. Only memory_capture_at makes one, and it signs it with the turn's
+# secret queue token, so response code cannot build or forward a forgery.
+(type MemoryCapture ^^private ^props {^token Str ^line Int ^data Any})
 (type CheckedOutcome ^^private ^props {^value Outcome ^suspension Str?})
 (type OutcomeError : Error ^props {^response_line Int?})
 
@@ -19,7 +24,8 @@
     ^state ($cell "open")
     ^items ($cell [])
     ^media ($cell [])
-    ^labels ($cell {})
+    # The host issues [N.user] for a user's request; no response may take the label.
+    ^labels ($cell {^user 1})
     ^attachments attachments
     ^recall recall
     ^console console})
@@ -65,6 +71,18 @@
   (if ($absent? (#"^[a-z0-9_]+$" .match label))
     (fail (OutcomeError ^_msg "append_prompt label must match [a-z0-9_]+")))
   (add_item ^function (?? context/function "plugin") turn label value))
+
+(fn memory_capture_at [turn, line : Int, data] : Any
+  (MemoryCapture ^token turn/queue_token ^line line ^data data))
+
+# The authored memory data of an accepted Outcome: {^data} when it came through
+# the literal capture path of this turn, {^error} for any other spelling, and
+# {} when the response proposed nothing.
+(fn captured_memory [turn, value]
+  (if ($absent? value) (return {}))
+  (if (&& (== ($head value) MemoryCapture) ($present? turn) (== value/token turn/queue_token))
+    (return {^data value/data}))
+  {^error "memory must be written as a literal list inside the Outcome call"})
 
 (fn attachment [turn, name : Str] : Str
   (let text (turn/attachments .get name))
@@ -118,14 +136,14 @@
       (return
         {
           ^kind "continue"
-          ^outcome (Outcome ^reply outcome/reply ^extensions outcome/extensions)
+          ^outcome (Outcome ^reply outcome/reply ^extensions outcome/extensions ^memory outcome/memory)
           ^questions nil
           ^^rejected_done}))
     (if_not turn/media/.get/.empty?
       (return
         {
           ^kind "continue"
-          ^outcome (Outcome ^reply outcome/reply ^extensions outcome/extensions)
+          ^outcome (Outcome ^reply outcome/reply ^extensions outcome/extensions ^memory outcome/memory)
           ^questions nil
           ^^rejected_done}))
     # The coordinator decides completion after its participants. Preserve
@@ -177,6 +195,7 @@
       (if ([`quote `quasiquote] .contains? head) (return form))
       (let body ($node/body form))
       (if (== head (quote card)) (return (rewrite_card_form form)))
+      (if (== head (quote Outcome)) (return (rewrite_outcome_form form)))
       (if (== head (quote append_prompt))
         (let meta ($node/meta form))
         (let line (?? meta/line 1))
@@ -219,6 +238,18 @@
   (let body [line])
   (for item in ($node/body form) (body .push (rewrite_prompt_form item)))
   ($node/rebuild ^head (quote card_at) ^body body ^props props form))
+
+# An Outcome's ^memory is data, not code: it is quoted so that nothing inside it
+# runs, then wrapped so the turn can tell it came from this literal call.
+(fn rewrite_outcome_form [form]
+  (let meta ($node/meta form))
+  (let line (?? meta/line 1))
+  (let props {})
+  (map_for [key value] in ($node/props form)
+    (if (== ($to_str key) "memory")
+      (props .put key `(memory_capture_at %line (quote %value)))
+      else (props .put key (rewrite_prompt_form value))))
+  ($node/rebuild ^body ($map ($node/body form) rewrite_prompt_form) ^props props form))
 
 (fn abbreviated_form [form] : Str
   (let printed ($to_str (plain_form form)))

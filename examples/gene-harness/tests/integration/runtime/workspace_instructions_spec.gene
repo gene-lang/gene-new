@@ -1,0 +1,84 @@
+# Tests the operator's .gene-harness/AGENTS.md rules and their per-round capture.
+(import $test/[describe it])
+(import isolated run_spec test_service ^from "../../support")
+(import close_session_service create_session receipt submit ^from "../../../src/web/session_service")
+
+(fn wait_task [service, session]
+  (loop
+    (let watcher (/watcher (service/runtime/services/values/controller/rounds/.get .get session)))
+    (if ($absent? watcher) (return nil))
+    watcher/.join
+    (let next (/watcher (service/runtime/services/values/controller/rounds/.get .get session)))
+    (if (same? watcher next) (return nil))))
+
+(fn run_one [service, session : Str, id : Str, sequence : Int, prompt : Str]
+  (let admitted (submit service session id sequence prompt))
+  (wait_task service session)
+  (receipt service session admitted/id))
+
+(fn rules_path [service] $"${service/runtime/state_root}/AGENTS.md")
+
+(describe "Workspace instructions file"
+  (it "adds nothing when the file is missing" []
+    (isolated this_mod/.path "adds nothing when the file is missing"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          "(Outcome ^^done ^reply \"Ok.\")")))
+        (try
+          (let session (create_session service))
+          (let done (run_one service session/id "m1" 1 "Hello."))
+          ($assert (== done/state "done"))
+          ($assert ($absent? done/instructions))
+          ($assert (! ($str/contains? (requests/.get .get 0) "Workspace instructions")))
+          ensure (close_session_service service)))))
+
+  (it "captures the text once per round and picks up an edit at the next round" []
+    (isolated this_mod/.path "captures the text once per round and picks up an edit at the next round"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (let n requests/.get/.size)
+          (if (== n 1)
+            # Edits the rules mid-round, then continues for a second turn.
+            $"($fs/write_text \"${(rules_path service)}\" \"Rule B: never edit docs.\")
+(Outcome ^prompt \"Go on.\" ^reply \"Edited.\")"
+            else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          ($fs/write_text (rules_path service) "Rule A: always run the tests.")
+          (let session (create_session service))
+          (let first (run_one service session/id "m1" 1 "Start."))
+          ($assert (== first/state "done") ($to_str first))
+          ($assert (== first/instructions/status "loaded"))
+          ($assert (== first/instructions/bytes 29))
+          ($assert ($absent? first/instructions/text) "the receipt must not carry the rules text")
+          (let tag_a $"sha256 ${($str/slice_bytes ($crypto/sha256 \"Rule A: always run the tests.\") 0 12)}")
+          (let tag_b $"sha256 ${($str/slice_bytes ($crypto/sha256 \"Rule B: never edit docs.\") 0 12)}")
+          ($assert ($str/contains? (requests/.get .get 0) tag_a))
+          (let second_turn (requests/.get .get 1))
+          ($assert ($str/contains? second_turn tag_a) "the second turn changed rules")
+          ($assert (! ($str/contains? second_turn tag_b)) "an edit leaked into a running round")
+          (run_one service session/id "m2" 2 "Next.")
+          ($assert ($str/contains? (requests/.get .get 2) tag_b) "the edit was not picked up")
+          ($assert (! ($str/contains? (requests/.get .get 2) tag_a)) "the old rules stayed in the system prompt")
+          ensure (close_session_service service)))))
+
+  (it "reports an oversized or unreadable file instead of truncating it" []
+    (isolated this_mod/.path "reports an oversized or unreadable file instead of truncating it"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          "(Outcome ^^done ^reply \"Ok.\")")))
+        (try
+          ($fs/write_text (rules_path service) ($str/join ($map ($into ($range 0 16385) []) (fn [i] "x")) ""))
+          (let session (create_session service))
+          (let done (run_one service session/id "m1" 1 "Start."))
+          ($assert (== done/instructions/status "oversized"))
+          ($assert ($str/contains? (requests/.get .get 0) "was not loaded: it is 16385 bytes"))
+          ($assert (! ($str/contains? (requests/.get .get 0) "xxxxxxxxxx")) "the rules were truncated into the prompt")
+          ensure (close_session_service service))))))
+
+(fn main [args] : Int (run_spec args))

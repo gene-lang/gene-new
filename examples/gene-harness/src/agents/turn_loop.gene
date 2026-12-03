@@ -5,6 +5,9 @@
 (import evaluate_harness_turn ^from "./harness_turn")
 (import ui_publication_preview ^from "../ui/views")
 (import assemble_instructions ^from "./instructions")
+(import capture_round_memory issue_user_handle label_user_request receipt_summary ^from "./memory_evidence")
+(import compaction_reminder ^from "../runtime/memory")
+(import instructions_for_prompt ^from "../runtime/workspace_instructions")
 (import
   append_message
   bounded_request
@@ -353,7 +356,11 @@
             incoming))
         (set last_request packet/request))
       (if (&& (! resume) (== count 1) (! continuing))
-        (let source_request last_request)
+        # A user's request is the one source a note may quote as a user
+        # statement, so the host labels it and records the exact text.
+        (let user_round (== round/initiator "user"))
+        (if user_round (issue_user_handle runtime session number round/prompt))
+        (let source_request (if user_round (label_user_request last_request round/prompt number) else last_request))
         (let prepared
           ($runtime/with_context
             {^composition runtime/h/snapshots ^snapshot lease/snapshot}
@@ -364,6 +371,8 @@
                 {
                   ^session session
                   ^round round/id
+                  ^prompt round/prompt
+                  ^initiator round/initiator
                   ^turn number
                   ^round_turn count
                   ^limit limit
@@ -435,6 +444,10 @@
             # this turn. Session records need not persist model_settings.
             (if ($present? selected/selection)
               (record .put "model_settings" selected/selection))
+            # Prompt rows decide from the round that is running, not the session kind.
+            (record .put "round_initiator" round/initiator)
+            (let file (instructions_for_prompt runtime round/instructions))
+            (if ($present? file) (record .put "workspace_instructions" file))
             (assemble_instructions runtime record))))
       (set stage "history/compact")
       (let window_tokens selection/context_window)
@@ -448,6 +461,7 @@
                ^messages ((history_state runtime session) .get "messages")}))))
       (if ($present? policy)
         (compact_history ^policy policy
+          ^memory_notice (fn [] (compaction_reminder runtime/services/values/memory session))
           runtime
           session
           instructions
@@ -587,6 +601,7 @@
             (fn []
               (request_prepare runtime lease/snapshot
                 {^session session ^round round/id ^turn (+ number 1)
+                 ^prompt round/prompt ^initiator round/initiator
                  ^round_turn (+ count 1) ^limit limit
                  ^continuation_mode (?? round/continuation_mode "manual") ^task_root (?? round/task_root round/id)
                  ^items result/request_items}))))
@@ -649,13 +664,19 @@
     (let outcome (?? result/validated/outcome nil))
     (if (== result/kind "done")
       (flush_event_store runtime/events)
-      (return
-        {
+      # Optional memory never decides whether a finished round succeeded.
+      (let memory_fields
+        (try (capture_round_memory runtime session round number result/turn outcome ^kind metadata/kind)
+          catch Throwable
+            {^memory_summary (receipt_summary 0 0 [{^index -1 ^reason "memory proposal could not be captured"}])}))
+      (let done {
           ^state "done"
           ^reply outcome/reply
           ^result (?? result/result nil)
           ^turn_count count
-          ^last_turn number}))
+          ^last_turn number})
+      (map_for [name value] in memory_fields (done .put name value))
+      (return done))
     (if (== result/kind "cancelled")
       (flush_event_store runtime/events)
       (return {^state "cancelled" ^turn_count count ^last_turn number}))

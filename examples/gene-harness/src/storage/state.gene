@@ -220,6 +220,11 @@
                 "command" "history/summary"
                 "card/state" "card/action" "delegation/state" "feature/record"] .contains? event/type))
     (update_core_projection events key event/key event/state))
+  # One memory batch changes every note it touches, or none: the whole event
+  # is validated before it reaches this reducer.
+  (if (&& (== origin "core") (== event/type "memory/batch"))
+    (for change in event/changes
+      (update_core_projection events key ($to_str change/key) change/state)))
   envelope)
 
 (fn append_core_event

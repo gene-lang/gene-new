@@ -9,6 +9,11 @@
   (fail (ChannelError ^code code ^_msg message)))
 
 (fn copy [value] ($thaw ($freeze value)))
+
+# The host label above a user's request is a cue for the model; a person
+# reading the conversation elsewhere should not see it.
+(fn without_user_label [text : Str] : Str
+  ($regex/replace #"\[\d+\.user\]\n" text ""))
 (fn key [parts] ($crypto/sha256 ($serde/write_data parts)))
 
 (fn required_text [value, label : Str, ^max_bytes maximum : Int = 256] : Str

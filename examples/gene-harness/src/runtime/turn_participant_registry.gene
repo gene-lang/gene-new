@@ -61,7 +61,7 @@
       (let parsed (try ($into ($parse/read_all owner) []) catch Error []))
       (if (|| (!= parsed/.size 1) (!= ($head parsed/0) Sym) (!= ($to_str parsed/0) owner)
               (["Outcome" "workspace" "manager" "session" "doc" "discover" "append_prompt_at"
-                "attachment" "recall"] .contains? owner)
+                "memory_capture_at" "attachment" "recall"] .contains? owner)
               ($present? (row runtime/h "functions" owner)))
         (invalid_definition candidate/name "The public data binding namespace conflicts with an existing or reserved binding."))))
   (let prepared {})

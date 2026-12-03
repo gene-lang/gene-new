@@ -1,0 +1,94 @@
+# Durable workspace memory. Notes live in the core projection of one dedicated
+# stream, `workspace:memory`, changed only by `memory/batch` events so that a
+# round's admission is applied as one unit. A small deletion floor file sits
+# beside the event store and is published before any tombstone is checkpointed.
+(mod memory_store)
+(import append_core_event core_state core_states_with_prefix flush_event_store core_event_size
+  ^from "./state")
+(import note_state_key revision_state_key round_state_key meta_state_key
+  ^from "../agents/memory_contract")
+
+(type MemoryStoreError : Error)
+
+(const memory_scope "workspace")
+(const memory_stream "memory")
+(const floor_file "memory_floor")
+
+# A deterministic projection read. Every record is a detached copy.
+(fn memory_notes [events] : Map
+  (let rows (core_states_with_prefix events memory_scope memory_stream "note/"))
+  (let notes {})
+  (map_for [key note] in rows (notes .put note/id note))
+  notes)
+
+(fn memory_note [events, id : Str]
+  (core_state events memory_scope memory_stream (note_state_key id)))
+
+(fn memory_revision [events, id : Str, revision : Int]
+  (let current (memory_note events id))
+  (if (&& ($present? current) (== current/revision revision)) (return current))
+  (core_state events memory_scope memory_stream (revision_state_key id revision)))
+
+(fn memory_meta [events] : Map
+  (?? (core_state events memory_scope memory_stream meta_state_key)
+      {^withdrawal_seq 0 ^batches 0}))
+
+(fn round_marker [events, round_id : Str]
+  (core_state events memory_scope memory_stream (round_state_key round_id)))
+
+# Reducer input is validated by the event catalog; this guards the size before
+# anything is appended so an oversized batch is never partially applied.
+(fn append_memory_batch [events, batch]
+  (let event {^type "memory/batch" ^kind batch/kind ^round (?? batch/round nil)
+              ^decisions batch/decisions ^changes batch/changes})
+  (if (> (core_event_size memory_scope memory_stream event) 200000)
+    (fail (MemoryStoreError ^_msg "memory batch is too large")))
+  (append_core_event events memory_scope memory_stream event))
+
+# Admission and operator changes both end here: one batch, then publication.
+(fn publish_memory_batch [events, batch]
+  (let envelope (append_memory_batch events batch))
+  (flush_event_store events)
+  envelope)
+
+(fn batch_with_meta [batch, meta]
+  (let changes [])
+  (for change in batch/changes (changes .push change))
+  (changes .push {^key meta_state_key ^state meta})
+  (batch .assoc "changes" changes))
+
+# ------------------------------------------------------------ deletion floor
+
+(fn floor_path [state_root : Str] : Str
+  $"${state_root}/${floor_file}")
+
+# The floor holds comparison data only: note IDs, candidate IDs, digests and
+# the monotonic withdrawal sequence. It never carries note text or evidence.
+(fn read_floor [state_root : Str]
+  (let path (floor_path state_root))
+  (if_not ($fs/exists? path) (return {^seq 0 ^entries []}))
+  (try ($serde/read_data ($fs/read_text path))
+    catch Error (fail (MemoryStoreError ^_msg "memory deletion floor is unreadable; memory is disabled until it is repaired"))))
+
+(fn write_floor [state_root : Str, floor]
+  ($fs/write_text_atomic (floor_path state_root) ($serde/write_data floor))
+  floor)
+
+(fn floor_entry_for [floor, id : Str]
+  (for entry in floor/entries
+    (if (== entry/id id) (return entry)))
+  nil)
+
+(fn add_floor_entry [floor, entry]
+  (let entries [])
+  (for old in floor/entries (entries .push old))
+  (entries .push entry)
+  {^seq (?? entry/seq floor/seq) ^entries entries})
+
+# Candidate IDs a forgotten note was admitted from, so replaying the same
+# receipt cannot resurrect it.
+(fn floor_suppresses? [floor, id : Str] : Bool
+  (for entry in floor/entries
+    (if (|| (== entry/id id) (&& ($present? entry/candidates) (entry/candidates .contains? id)))
+      (return true)))
+  false)

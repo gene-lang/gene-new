@@ -11,7 +11,7 @@
 
 # Host views are always listed; these specs exercise optional plugin views.
 (fn plugin_views [status]
-  ($filter status/components (fn [view] (! (["settings" "theme"] .contains? view/name)))))
+  ($filter status/components (fn [view] (! (["settings" "theme" "memory"] .contains? view/name)))))
 
 (fn assert_board_outline [runtime, omitted : Int]
   (let result ($json/parse (ui_publication_preview runtime "" [{^id "project_board" ^state "active"}])))

@@ -179,6 +179,22 @@
   (message continue [id : Str, text : Str] : Any)
   (message answer [id : Str, answers] : Any))
 
+# Workspace memory (docs/book/memory.md). Notes are canonical host state: a
+# plugin reads and delivers them through this handle and cannot write them.
+(protocol MemoryHost
+  (message search [query : Str, ^limit limit : Int = 5] : Any)
+  (message get [id : Str, ^revision revision = nil] : Any)
+  (message sources [id : Str] : Any)
+  (message prepare_request [context] : Any)
+  (message command [raw : Str] : Any)
+  # Operator controls behind the memory view. They are not model functions.
+  (message notes [^all all : Bool = false] : Any)
+  (message duplicates [] : Any)
+  (message pin [id : Str, pinned : Bool] : Any)
+  (message correct [id : Str, text : Str, expected_revision : Int] : Any)
+  (message forget [id : Str] : Any)
+  (message merge [keep : Str, drop : Str] : Any))
+
 # The workflow owns prompts and loop policy; these host operations own durable
 # admission, individual model calls and media. Image bytes are exposed only to
 # a selected generator while its send callback is active.

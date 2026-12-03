@@ -3,7 +3,7 @@
  ^book ["overview" "getting_started" "turns" "responses" "objects" "discovery"
         "plugins" "registries" "participants" "web_components" "ui" "cards" "theming"
         "web_client" "notifications" "media" "voice" "computer" "channels"
-        "providers" "settings" "manager" "triggers" "delegation" "operator_input"
+        "providers" "settings" "manager" "triggers" "delegation" "memory" "operator_input"
         "decisions" "logging" "architecture" "protocol"]
  ^reference [
   {^title "Functions and objects in a response"

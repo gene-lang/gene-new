@@ -1,0 +1,159 @@
+(mod memory)
+(import CommandResult MemoryHost Plugin PluginHost ^from "../plugin_api")
+(import contribute_doc ^from "../public/documentation")
+
+# Shown only to a round the user started: other initiators cannot save notes,
+# so soliciting proposals from them would only produce rejections.
+(const submission_prompt "On a final literal (Outcome ^^done ...), optional ^memory holds a short literal list of durable notes supported by earlier observed evidence. Omit it otherwise; keep ^reply complete. See (doc \"harness/memory\") for fields and examples.")
+
+# ------------------------------------------------------------------ the view
+
+(const view_limit 40)
+
+(fn status_label [note] : Str
+  (if (== note/status "conflicted") "conflict"
+    elif (== note/provenance "user_statement") "user statement"
+    elif (== note/provenance "operator") "operator"
+    else "inferred, unverified"))
+
+(fn evidence_line [entry] : Str
+  $"${entry/handle} (${entry/source_class}): “${entry/excerpt}”")
+
+(fn note_tree [note]
+  (let id note/id)
+  (let pinned_label (if note/pinned " · pinned" else ""))
+  (let label (status_label note))
+  (let heading $"${note/key} · ${label}${pinned_label}")
+  (let pin_label (if note/pinned "Unpin" else "Pin"))
+  (let flipped (! note/pinned))
+  (let facts $"${note/id}@${note/revision} · ${note/kind} · ${note/status} · recorded ${note/recorded_at}")
+  (let quotes ($map note/evidence (fn [entry]
+    (let line (evidence_line entry))
+    `(li %line))))
+  (let warning $"Conflicts with ${note/conflicts_with}. Correct one note to resolve it.")
+  (let conflict (if ($present? note/conflicts_with)
+    [`(p ^class_name "warning" %warning)]
+    else []))
+  `(section ^key %$"note-${id}" ^class_name "web_card"
+     (h3 %heading)
+     (p %note/text)
+     (small %facts)
+     %conflict...
+     (details (summary "Quoted evidence") (ul %quotes...))
+     (div
+       (button ^key %$"pin-${id}" ^action "memory_ui_pin" ^args %{^id id ^pinned flipped}
+         %pin_label)
+       (button ^key %$"forget-${id}" ^action "memory_ui_forget" ^args %{^id id} ^class_name "danger" "Forget"))
+     (form ^key %$"correct-${id}" ^action "memory_ui_correct" ^args %{^id id ^revision note/revision}
+       (label "Correct this note"
+         (textarea ^key %$"text-${id}" ^field "text" ^rows "3" %note/text))
+       (button ^type "submit" "Save correction"))))
+
+(fn duplicate_tree [pair, by_id]
+  (let a (by_id .get pair/a))
+  (let b (by_id .get pair/b))
+  (let score ($to_str pair/score))
+  (let alike $"${a/key} and ${b/key} read alike (${score}).")
+  (let keep_a $"Keep ${a/key}, fold in ${b/key}")
+  (let keep_b $"Keep ${b/key}, fold in ${a/key}")
+  `(div ^key %$"dup-${pair/a}-${pair/b}"
+     (p %alike)
+     (small %a/text)
+     (br)
+     (small %b/text)
+     (div
+       (button ^key %$"merge-${pair/a}-${pair/b}" ^action "memory_ui_merge" ^args %{^keep pair/a ^drop pair/b}
+         %keep_a)
+       (button ^key %$"merge-${pair/b}-${pair/a}" ^action "memory_ui_merge" ^args %{^keep pair/b ^drop pair/a}
+         %keep_b))))
+
+(fn memory_tree [notes, pairs, show : Str]
+  (let by_id {})
+  (for note in notes (by_id .put note/id note))
+  (let shown ($take notes view_limit))
+  (let cards ($map shown note_tree))
+  (let hidden (- notes/.size view_limit))
+  (let hidden_text $"${hidden} more notes are not shown; use /memory list.")
+  (let more (if (> hidden 0) [`(p %hidden_text)] else []))
+  (let empty (if notes/.empty? [`(p "No notes are remembered yet.")] else []))
+  (let duplicates ($map pairs (fn [pair] (duplicate_tree pair by_id))))
+  (let duplicate_section (if duplicates/.empty? []
+    else [`(section ^key "duplicates" (h3 "Likely duplicates") %duplicates...)]))
+  `(section ^key "memory" ^class_name "web_card"
+     (h2 "Workspace memory")
+     (p "Notes the agent saved from finished requests, each with the quote it came from. Forget stops a note being used as guidance; it does not erase the conversation it came from.")
+     (div
+       (button ^key "show-live" ^state "show" ^value "live" "Live notes")
+       (button ^key "show-all" ^state "show" ^value "all" "All, with history"))
+     %empty...
+     %cards...
+     %more...
+     %duplicate_section...))
+
+(fn memory [] : Plugin
+  (Plugin ^id "memory" ^requires ["memory/host"]
+    ^provides [["functions" "memory_search"] ["functions" "memory_get"] ["functions" "memory_sources"]
+               ["prompt" "memory"] ["hooks" "request/prepare/memory"] ["commands" "memory"]
+               ["web_components" "memory"] ["ui_actions" "memory_ui_pin"] ["ui_actions" "memory_ui_forget"]
+               ["ui_actions" "memory_ui_correct"] ["ui_actions" "memory_ui_merge"]
+               ["docs" "harness/memory"]]
+    ^activate (fn [host]
+      (let notes (host .PluginHost:resolve "memory/host"))
+      (for definition in
+        [{^name "memory_search"
+          ^doc "Rank this workspace's remembered notes against a short query. Returns bounded views with id, revision, key, text, provenance and score; an empty list means nothing relevant is remembered."
+          ^fn (fn [query : Str, ^limit limit = nil] (notes .MemoryHost:search query ^limit (?? limit 5)))}
+         {^name "memory_get"
+          ^doc "Read one note by its id, optionally at an older revision. Returns nil for an unknown or forgotten note."
+          ^fn (fn [id : Str, ^revision revision = nil] (notes .MemoryHost:get id ^revision revision))}
+         {^name "memory_sources"
+          ^doc "The quoted evidence behind a note: handles, source class, digest and excerpt."
+          ^fn (fn [id : Str] (notes .MemoryHost:sources id))}]
+        (definition .put "tags" ["memory" "notes" "recall"])
+        (definition .put "docs" ["harness/memory"])
+        (host .PluginHost:contribute "functions" definition))
+      (host .PluginHost:contribute "prompt"
+        {^name "memory"
+         ^render (fn [runtime metadata]
+           (if (== metadata/round_initiator "user") submission_prompt else ""))})
+      (host .PluginHost:contribute "hooks"
+        {^point "request/prepare" ^name "memory"
+         ^summary "Deliver relevant workspace memory and withdrawal notices with each request."
+         ^tags ["memory" "notes" "hooks"] ^docs ["harness/memory"]
+         ^run (fn [context, next]
+           (let additions (notes .MemoryHost:prepare_request context))
+           (if additions/.empty? (return (next context)))
+           (let items [])
+           (for item in context/items (items .push item))
+           (for item in additions (items .push item))
+           (next (context .assoc "items" items)))})
+      (host .PluginHost:contribute "commands"
+        {^name "memory"
+         ^usage "/memory [list|all|export|forget ID|pin ID|unpin ID|correct ID REVISION TEXT]"
+         ^doc "List, export, pin, correct or forget the notes this workspace remembers."
+         ^docs ["harness/memory"] ^tags ["memory" "operator"]
+         ^run (fn [ctx] (CommandResult ^display (notes .MemoryHost:command ctx/raw))) ^^raw_input})
+      # Operator controls: view actions, not functions, so response code
+      # cannot call them.
+      (for definition in
+        [{^name "memory_ui_pin" ^doc "Pin or unpin a note from the memory view."
+          ^fn (fn [^id id : Str ^pinned pinned : Bool] (notes .MemoryHost:pin id pinned))}
+         {^name "memory_ui_forget" ^doc "Forget a note from the memory view."
+          ^fn (fn [^id id : Str] (notes .MemoryHost:forget id))}
+         {^name "memory_ui_correct" ^doc "Correct a note's text from the memory view."
+          ^fn (fn [^id id : Str ^revision revision : Int ^text text : Str] (notes .MemoryHost:correct id text revision))}
+         {^name "memory_ui_merge" ^doc "Fold one note's evidence into another and forget it."
+          ^fn (fn [^keep keep : Str ^drop drop : Str] (notes .MemoryHost:merge keep drop))}]
+        (host .PluginHost:contribute "ui_actions" definition))
+      (host .PluginHost:contribute "web_components"
+        {^name "memory" ^slot "view" ^title "Memory"
+         ^summary "Review, correct, pin, merge and forget what the workspace remembers."
+         ^tags ["memory" "notes" "view"] ^docs ["harness/memory"]
+         ^view_state {^show "live"} ^state_version "1"
+         ^actions ["memory_ui_pin" "memory_ui_forget" "memory_ui_correct" "memory_ui_merge"]
+         ^render (fn [context]
+           (let all (== context/view_state/show "all"))
+           (memory_tree (notes .MemoryHost:notes ^all all) (notes .MemoryHost:duplicates) context/view_state/show))})
+      (contribute_doc host "harness/memory"
+        "Workspace memory: save sourced notes on a final done, recall them later, and correct or forget them."
+        "examples/gene-harness/docs/book/memory.md" ^tags ["memory" "notes" "recall" "evidence" "forget"]))))

@@ -356,7 +356,7 @@
     (if (&& (>= parts/.size 5) (== parts/1 "api") (== parts/2 (api_version)) (== parts/3 "sessions"))
       (var id parts/4)
       (if (&& (== parts/.size 5) (== request/method "DELETE"))
-        (return (response 200 (remove_session host id (number (request_data request) "revision")))))
+        (return (response 200 (remove_session ^memory (?? (/memory (request_data request)) "keep") host id (number (request_data request) "revision")))))
       (if (&& (== parts/.size 5) (== request/method "PATCH"))
         (var data (request_data request))
         (return (response 200 (edit_session host id data (number data "revision")))))

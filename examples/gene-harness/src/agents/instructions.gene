@@ -81,10 +81,12 @@ Session kind: """
   (let parts [])
   (for section in (rows runtime/h "prompt")
     (if_not (== section/pull_only true)
-      (parts .push
+      (let part
         (if ($absent? section/render)
           section/text
-          else (section/render runtime session_record)))))
+          else (section/render runtime session_record)))
+      # A row may render nothing for this session or round.
+      (if (&& ($present? part) (!= part "")) (parts .push part))))
   ($str/join
     parts
     """

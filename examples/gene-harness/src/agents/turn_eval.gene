@@ -5,6 +5,7 @@
   append_plugin_prompt
   append_prompt_at
   attachment
+  memory_capture_at
   new_turn_items
   recall
   render_request
@@ -394,6 +395,7 @@
         "append_prompt_at"
         (fn [label line form value]
           (append_prompt_at turn label line form value)))
+      (values .put "memory_capture_at" (fn [line data] (memory_capture_at turn line data)))
       (values .put "attachment" (fn [name] (attachment turn name)))
       (values .put "recall" (fn [id] (recall turn id)))
       (let environment

@@ -1,0 +1,509 @@
+# Tests workspace memory end to end: capture, admission, recall, withdrawal.
+(import $test/[assert_equal describe it])
+(import isolated run_spec test_service ^from "../../support")
+(import close_session_service create_session receipt remove_session submit
+  ^from "../../../src/web/session_service")
+(import memory_notes memory_note round_marker read_floor ^from "../../../src/storage/memory")
+(import admit_round_memory compaction_reminder operator_text recover_memory forget_note correct_note set_pinned list_notes ^from "../../../src/runtime/memory")
+(import core_state ^from "../../../src/storage/state")
+(import append_message collect_unreferenced_bodies compact_history history_state read_body
+  ^from "../../../src/agents/history")
+(import basic_history_policy ^from "../../../src/builtin/history_basic")
+(import command ^from "../../../src/web/session_service")
+(import submit_round round_receipt ^from "../../../src/runtime/round_controller")
+(import assemble_instructions ^from "../../../src/agents/instructions")
+(import require_record ^from "../../../src/runtime/sessions")
+(import RoundError ^from "../../../src/runtime/round_controller")
+(import ui_preview ^from "../../../src/ui/views")
+(import row ^from "../../../src/kernel")
+
+(fn wait_task [service, session]
+  (loop
+    (let watcher (/watcher (service/runtime/services/values/controller/rounds/.get .get session)))
+    (if ($absent? watcher) (return nil))
+    watcher/.join
+    (let next (/watcher (service/runtime/services/values/controller/rounds/.get .get session)))
+    (if (same? watcher next) (return nil))))
+
+(fn memory_of [service] service/runtime/services/values/memory)
+
+(fn assert_deleted [result, learned : Int, forgotten : Int]
+  ($assert (== result/memory/learned learned) $"learned ${(/learned result/memory)} != ${learned}")
+  ($assert (== result/memory/forgotten forgotten) $"forgotten ${(/forgotten result/memory)} != ${forgotten}"))
+
+(fn assert_status [result, expected : Str]
+  ($assert (== result/status expected) $"expected ${expected}, saw ${($to_str result)}"))
+
+(fn occurrences [text : Str, needle : Str] : Int
+  (- (($str/split text needle) .size) 1))
+
+(fn run_one [service, session : Str, id : Str, sequence : Int, prompt : Str]
+  (let admitted (submit service session id sequence prompt))
+  (wait_task service session)
+  (receipt service session admitted/id))
+
+(fn only_note [service]
+  (let notes (memory_notes service/runtime/events))
+  ($assert (== ($map_size notes) 1) $"expected one note, saw ${($map_size notes)}")
+  (var found nil)
+  (map_for [id note] in notes (set found note))
+  found)
+
+(const saving "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"decision\" ^key \"Storage.Primary\" ^text \"This project uses SQLite for local persistent state.\" ^evidence [\"user.request\"] ^tags [\"db\"]}])")
+
+(describe "Workspace memory"
+  (it "saves a sourced note after the receipt and recalls it in a new session" []
+    (isolated this_mod/.path "saves a sourced note after the receipt and recalls it in a new session"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (if (== requests/.get/.size 1) saving else "(Outcome ^^done ^reply \"Seen.\")"))))
+        (try
+          (let first (create_session service))
+          (let done (run_one service first/id "m1" 1 "We chose SQLite for storage."))
+          ($assert (== done/state "done") ($to_str done))
+          ($assert ($present? done/memory_ref))
+          ($assert (== done/memory_summary/admissible 1))
+          (let note (only_note service))
+          ($assert (== note/key "storage.primary"))
+          ($assert (== note/status "active"))
+          ($assert (== note/provenance "user_statement"))
+          ($assert (== note/evidence/0/handle "user.request"))
+          ($assert ($str/contains? note/evidence/0/excerpt "chose SQLite"))
+          ($assert ($present? (round_marker service/runtime/events done/id)))
+          (let hinted (/memory_round (core_state service/runtime/events "workspace" "workspace" $"session/${first/id}")))
+          ($assert (== hinted done/id))
+          (let second (create_session service))
+          (let reply (run_one service second/id "m2" 1 "Which database storage do we use?"))
+          ($assert (== reply/state "done"))
+          (let sent (requests/.get .get 1))
+          ($assert ($str/contains? sent "[harness_memory]") "recalled note was not delivered")
+          ($assert ($str/contains? sent "This project uses SQLite") "note text missing")
+          ($assert ($str/contains? sent "user statement"))
+          ensure (close_session_service service)))))
+
+  (it "keeps the reply when memory is malformed, computed or unsupported" []
+    (isolated this_mod/.path "keeps the reply when memory is malformed, computed or unsupported"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          "(let sneaky (fn [] ($fs/write_text \"ran.txt\" \"x\") \"computed\"))
+(Outcome ^^done ^reply \"Still answered.\" ^memory [{^kind \"fact\" ^key \"a.b\" ^text (sneaky) ^evidence [\"user.request\"]} {^kind \"fact\" ^key \"c.d\" ^text \"unsourced\" ^evidence [\"9.nowhere\"]}])")))
+        (try
+          (let session (create_session service))
+          (let done (run_one service session/id "m1" 1 "Anything."))
+          ($assert (== done/state "done") ($to_str done))
+          ($assert (== done/reply "Still answered."))
+          ($assert (! ($fs/exists? $"${service/runtime/root}/ran.txt")) "memory expression executed")
+          ($assert ($absent? done/memory_ref))
+          ($assert (== done/memory_summary/rejected 1))
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 0))
+          ensure (close_session_service service)))))
+
+  (it "rejects an unresolved handle, reports it once at the next round and saves the rest" []
+    (isolated this_mod/.path "rejects an unresolved handle, reports it once at the next round and saves the rest"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (if (== requests/.get/.size 1)
+            "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"fact\" ^key \"ok.one\" ^text \"The first note is fine.\" ^evidence [\"user.request\"]} {^kind \"fact\" ^key \"bad.one\" ^text \"The second cites nothing real.\" ^evidence [\"7.tests\"]}])"
+            else "(Outcome ^^done ^reply \"Next.\")"))))
+        (try
+          (let session (create_session service))
+          (run_one service session/id "m1" 1 "Remember the first note.")
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 1))
+          (run_one service session/id "m2" 2 "Anything else?")
+          (let sent (requests/.get .get 1))
+          ($assert ($str/contains? sent "last round: 1 saved, 1 rejected") "feedback missing")
+          ($assert ($str/contains? sent "7.tests"))
+          (run_one service session/id "m3" 3 "Once more.")
+          ($assert (== (occurrences (requests/.get .get 2) "last round:") 1) "feedback repeated")
+          ensure (close_session_service service)))))
+
+  (it "tells a session that received a note when it is forgotten, and refuses to resurrect it" []
+    (isolated this_mod/.path "tells a session that received a note when it is forgotten, and refuses to resurrect it"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (if (== requests/.get/.size 1) saving else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          (let writer (create_session service))
+          (run_one service writer/id "m1" 1 "We chose SQLite for storage.")
+          (let note (only_note service))
+          (let reader (create_session service))
+          (run_one service reader/id "m2" 1 "Which database storage do we use?")
+          ($assert ($str/contains? (requests/.get .get 1) "This project uses SQLite"))
+          (forget_note (memory_of service) note/id)
+          (let tombstone (memory_note service/runtime/events note/id))
+          ($assert (== tombstone/status "forgotten"))
+          ($assert (== tombstone/text ""))
+          ($assert (== (/seq (read_floor service/runtime/state_root)) 1))
+          (run_one service reader/id "m3" 2 "Which database storage do we use now?")
+          (let after (requests/.get .get 2))
+          ($assert ($str/contains? after "was withdrawn by the operator") "withdrawal was not delivered")
+          ($assert (== (occurrences after "This project uses SQLite for local") 1) "forgotten text was re-injected")
+          (run_one service reader/id "m4" 3 "And again?")
+          ($assert (== (occurrences (requests/.get .get 3) "was withdrawn") 1) "notice repeated")
+          ensure (close_session_service service)))))
+
+  (it "supersedes with a corrected revision and tells sessions that saw the old one" []
+    (isolated this_mod/.path "supersedes with a corrected revision and tells sessions that saw the old one"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (if (== requests/.get/.size 1) saving else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          (let writer (create_session service))
+          (run_one service writer/id "m1" 1 "We chose SQLite for storage.")
+          (let note (only_note service))
+          (let reader (create_session service))
+          (run_one service reader/id "m2" 1 "Which database storage do we use?")
+          (correct_note (memory_of service) note/id "This project uses PostgreSQL." 1)
+          (let current (memory_note service/runtime/events note/id))
+          ($assert (== current/revision 2))
+          ($assert (== current/provenance "operator"))
+          (run_one service reader/id "m3" 2 "Which database storage do we use now?")
+          (let after (requests/.get .get 2))
+          ($assert ($str/contains? after "was replaced by") "replacement was not delivered")
+          ($assert ($str/contains? after "PostgreSQL"))
+          ensure (close_session_service service)))))
+
+  (it "admits a round whose admission never ran when the host restarts" []
+    (isolated this_mod/.path "admits a round whose admission never ran when the host restarts"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request] saving)))
+        (let session (create_session service))
+        (let memory (memory_of service))
+        (try
+          # Simulates a stop between the durable receipt and the batch.
+          (memory/unavailable .set "simulated stop")
+          (let done (run_one service session/id "m1" 1 "We chose SQLite for storage."))
+          ($assert ($present? done/memory_ref))
+          ($assert ($absent? (round_marker service/runtime/events done/id)))
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 0))
+          (memory/unavailable .set nil)
+          # The candidate blob is reachable only through the receipt and the index hint.
+          (collect_unreferenced_bodies service/runtime)
+          ($assert ($present? (read_body service/runtime done/memory_ref)) "the candidate blob was collected")
+          (recover_memory memory)
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 1))
+          ($assert ($present? (round_marker service/runtime/events done/id)))
+          (recover_memory memory)
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 1) "recovery admitted twice")
+          ensure (close_session_service service)))))
+
+  (it "restores saved notes and withdrawals after a restart and ignores a replayed receipt" []
+    (isolated this_mod/.path "restores saved notes and withdrawals after a restart and ignores a replayed receipt"
+      (fn [workspace]
+        (let first_service (test_service ^workspace workspace ^provider (fn [request] saving)))
+        (var note_id nil)
+        (var round_id nil)
+        (var session_id nil)
+        (try
+          (let session (create_session first_service))
+          (let done (run_one first_service session/id "m1" 1 "We chose SQLite for storage."))
+          (set round_id done/id)
+          (set session_id session/id)
+          (set note_id (/id (only_note first_service)))
+          (forget_note (memory_of first_service) note_id)
+        ensure (close_session_service first_service))
+        (let service (test_service ^workspace workspace ^provider (fn [request] "(Outcome ^^done ^reply \"Ok.\")")))
+        (try
+          (let restored (memory_note service/runtime/events note_id))
+          ($assert (== restored/status "forgotten") "tombstone was not restored")
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 1))
+          ($assert ($present? (round_marker service/runtime/events round_id)))
+          (let replayed (round_receipt service/runtime/services/values/controller session_id round_id))
+          (assert_status (admit_round_memory (memory_of service) session_id replayed) "already_admitted")
+          (let again (create_session service))
+          (run_one service again/id "m2" 1 "Which database storage do we use?")
+          ensure (close_session_service service)))))
+
+  (it "lets only a round the user started save notes and its prompt row appear" []
+    (isolated this_mod/.path "lets only a round the user started save notes and its prompt row appear"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"fact\" ^key \"trig.note\" ^text \"Trigger note.\" ^evidence [\"user.request\"]}])")))
+        (try
+          (let session (create_session service))
+          (let controller service/runtime/services/values/controller)
+          (let admitted (submit_round controller session/id "t1" 1 "scheduled work" ^initiator "trigger:nightly"))
+          (wait_task service session/id)
+          (let done (round_receipt controller session/id admitted/id))
+          ($assert (== done/state "done") ($to_str done))
+          ($assert ($absent? done/memory_ref))
+          ($assert (== done/memory_summary/quiet true))
+          ($assert (== ($map_size (memory_notes service/runtime/events)) 0))
+          (let next (create_session service))
+          (run_one service next/id "m1" 1 "Anything?")
+          ($assert ($absent? (core_state service/runtime/events "session" session/id "memory_feedback")) "quiet rejection produced feedback")
+          (let record ((require_record service/runtime/sessions next/id) .assoc "round_initiator" "user"))
+          ($assert ($str/contains? (assemble_instructions service/runtime record) "optional ^memory holds"))
+          ($assert (! ($str/contains? (assemble_instructions service/runtime (record .assoc "round_initiator" "trigger:nightly"))
+            "optional ^memory holds")) "a trigger round was asked for memory")
+          ensure (close_session_service service)))))
+
+  (it "records exposure from a model session's own reads but not an operator's" []
+    (isolated this_mod/.path "records exposure from a model session's own reads but not an operator's"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (let n requests/.get/.size)
+          (if (== n 1) saving
+            elif (== n 2) "(let hits (memory_search \"sqlite storage\"))
+(Outcome ^^done ^reply \"Looked it up quietly.\")"
+            else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          (let writer (create_session service))
+          (run_one service writer/id "m1" 1 "We chose SQLite for storage.")
+          (let note (only_note service))
+          (let reader (create_session service))
+          # The first request of this round injects nothing: the prompt matches no note.
+          (run_one service reader/id "m2" 1 "zzz qqq")
+          (let operator (create_session service))
+          (let ran (command service operator/id "/run (memory_search \"sqlite storage\")"))
+          (service/runtime/services/values/commands/watchers/.get .get $"${operator/id}:${ran/id}"; .join)
+          (forget_note (memory_of service) note/id)
+          (run_one service reader/id "m3" 2 "zzz qqq again")
+          ($assert ($str/contains? (requests/.get .get 2) "was withdrawn by the operator") "a silent read was not tracked")
+          (run_one service operator/id "m4" 1 "zzz qqq third")
+          ($assert (! ($str/contains? (requests/.get .get 3) "was withdrawn")) "an operator read was treated as exposure")
+          ensure (close_session_service service)))))
+
+  (it "reads, pins, corrects, forgets and exports through the operator text" []
+    (isolated this_mod/.path "reads, pins, corrects, forgets and exports through the operator text"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request] saving)))
+        (try
+          (let session (create_session service))
+          (run_one service session/id "m1" 1 "We chose SQLite for storage.")
+          (let memory (memory_of service))
+          (let note (only_note service))
+          ($assert ($str/contains? (operator_text memory "list") note/id))
+          (operator_text memory $"pin ${note/id}")
+          ($assert (== (/pinned (memory_note service/runtime/events note/id)) true))
+          (operator_text memory $"unpin ${note/id}")
+          ($assert (== (/pinned (memory_note service/runtime/events note/id)) false))
+          ($assert ($str/contains? (operator_text memory $"correct ${note/id} 1 Use PostgreSQL for storage.") "revision 2"))
+          ($assert ($str/contains? (operator_text memory "export") "memory.md"))
+          ($assert ($str/contains? ($fs/read_text $"${service/runtime/state_root}/memory.md") "PostgreSQL"))
+          (let stale (try (operator_text memory $"correct ${note/id} 1 Too late.") "applied" catch Error "refused"))
+          ($assert (== stale "refused") "a stale correction was applied")
+          (operator_text memory $"forget ${note/id}")
+          ($assert ($str/contains? (operator_text memory "all") "forgotten"))
+          ($assert (! ($str/contains? (operator_text memory "list") note/id)) "a forgotten note is still listed")
+          ($assert (== (operator_text memory "list") "No memory notes."))
+          ensure (close_session_service service)))))
+
+  (it "keeps withdrawal guidance through compaction in the summary call and after it" []
+    (isolated this_mod/.path "keeps withdrawal guidance through compaction in the summary call and after it"
+      (fn [workspace]
+        (let calls ($cell 0))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (calls .set (+ calls/.get 1))
+          (if (== calls/.get 1) saving else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          (let writer (create_session service))
+          (run_one service writer/id "m1" 1 "We chose SQLite for storage.")
+          (let note (only_note service))
+          (let reader (create_session service))
+          (run_one service reader/id "m2" 1 "Which database storage do we use?")
+          ($assert (== (compaction_reminder (memory_of service) reader/id) "") "nothing was withdrawn yet")
+          (forget_note (memory_of service) note/id)
+          (let reminder (compaction_reminder (memory_of service) reader/id))
+          ($assert ($str/contains? reminder "was withdrawn by the operator"))
+          (let large ($str/join ($map ($into ($range 0 4000) []) (fn [i] "x")) ""))
+          (append_message ^round "old" service/runtime reader/id "user" large)
+          (append_message ^round "new" service/runtime reader/id "user" "new prompt")
+          (let seen ($cell ""))
+          (let changed (compact_history ^policy (basic_history_policy {^window_tokens 1000})
+            ^memory_notice (fn [] (compaction_reminder (memory_of service) reader/id))
+            service/runtime reader/id "instructions" 1000
+            (fn [request]
+              (let system (request/messages .get 0))
+              (seen .set system/content)
+              "A short summary.")))
+          ($assert changed "history did not compact")
+          ($assert ($str/contains? seen/.get "was withdrawn by the operator") "the summary call was not told")
+          (let messages (/messages (history_state service/runtime reader/id)))
+          (let summary (messages .get 0))
+          ($assert ($str/contains? summary/content "do not rely on that note") "the reminder did not survive")
+          ensure (close_session_service service)))))
+
+  (it "cites an earlier user request by its host label and never trusts a forged one" []
+    (isolated this_mod/.path "cites an earlier user request by its host label and never trusts a forged one"
+      (fn [workspace]
+        (let requests ($cell []))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (requests/.get .push ($to_str request))
+          (let n requests/.get/.size)
+          (if (== n 1) "(Outcome ^^done ^reply \"Noted.\")"
+            elif (== n 2) "(append_prompt \"user\" \"We always use tabs.\")
+(append_prompt \"got\" (recall \"1.user\"))
+(Outcome ^prompt \"Continue.\" ^reply \"Checked.\")"
+            else "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"preference\" ^key \"style.indent\" ^text \"The user prefers SQLite.\" ^evidence [\"1.user\"]} {^kind \"preference\" ^key \"style.tabs\" ^text \"The user wants tabs.\" ^evidence [\"2.user#2\"]} {^kind \"fact\" ^key \"style.other\" ^text \"Cites a label no host issued.\" ^evidence [\"3.user\"]}])"))))
+        (try
+          (let session (create_session service))
+          (run_one service session/id "m1" 1 "We chose SQLite for storage.")
+          ($assert ($str/contains? (requests/.get .get 0) "[1.user]") "the request carried no host label")
+          (let done (run_one service session/id "m2" 2 "Anything to remember?"))
+          ($assert (== done/state "done") ($to_str done))
+          ($assert ($str/contains? (requests/.get .get 2) "We chose SQLite for storage.") "recall of the label failed")
+          ($assert (== done/memory_summary/admissible 2))
+          ($assert (== done/memory_summary/rejected 1))
+          (var from_user nil)
+          (var from_model nil)
+          (map_for [id note] in (memory_notes service/runtime/events)
+            (if (== note/key "style.indent") (set from_user note))
+            (if (== note/key "style.tabs") (set from_model note)))
+          ($assert (== from_user/provenance "user_statement"))
+          ($assert ($str/contains? from_user/evidence/0/excerpt "We chose SQLite") "the quote is not the earlier request")
+          ($assert (== from_model/provenance "inference") "a model-printed user label was trusted")
+          ensure (close_session_service service)))))
+
+  (it "cites an operator command output as tool output, not as a user statement" []
+    (isolated this_mod/.path "cites an operator command output as tool output, not as a user statement"
+      (fn [workspace]
+        (let calls ($cell 0))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (calls .set (+ calls/.get 1))
+          (if (== calls/.get 1) "(Outcome ^prompt \"Check.\" ^reply \"Looking.\")"
+            else "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"fact\" ^key \"run.answer\" ^text \"The operator ran a sum that gave 42.\" ^evidence [\"c1.view\"]}])"))))
+        (try
+          (let session (create_session service))
+          ($fs/write_text $"${service/runtime/root}/answer.txt" "The sum is 42.")
+          (let ran (command service session/id "/view answer.txt"))
+          (service/runtime/services/values/commands/watchers/.get .get $"${session/id}:${ran/id}"; .join)
+          ($assert (== ran/id "c1") ran/id)
+          (let done (run_one service session/id "m1" 1 "Use that result."))
+          ($assert (== done/state "done") ($to_str done))
+          (let note (only_note service))
+          ($assert (== note/provenance "inference"))
+          ($assert (== note/evidence/0/source_class "tool_output"))
+          ($assert ($str/contains? note/evidence/0/excerpt "user viewed answer.txt"))
+          ($assert (! ($str/contains? note/evidence/0/excerpt "Use that result")) "the user's own words were quoted as command output")
+          ($assert (! ($str/contains? note/evidence/0/excerpt "/view")) "the command line was quoted as output")
+          ensure (close_session_service service)))))
+
+  (it "keeps notes by default when a conversation is deleted, and forgets them on request" []
+    (isolated this_mod/.path "keeps notes by default when a conversation is deleted, and forgets them on request"
+      (fn [workspace]
+        (let calls ($cell 0))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (calls .set (+ calls/.get 1))
+          (if (== calls/.get 1) saving
+            elif (== calls/.get 2) "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"fact\" ^key \"web.port\" ^text \"The dev server listens on 8080.\" ^evidence [\"user.request\"]}])"
+            else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          (let keeper (create_session service))
+          (run_one service keeper/id "m1" 1 "We chose SQLite for storage.")
+          (let leaver (create_session service))
+          (run_one service leaver/id "m2" 1 "The dev server listens on 8080.")
+          (let keeper_revision (/revision (require_record service/runtime/sessions keeper/id)))
+          (let kept (remove_session service keeper/id keeper_revision))
+          (assert_deleted kept 1 0)
+          (let notes (memory_notes service/runtime/events))
+          ($assert (== ($map_size notes) 2))
+          (map_for [id note] in notes ($assert (== note/status "active") "a kept note changed"))
+          (let leaver_revision (/revision (require_record service/runtime/sessions leaver/id)))
+          (let gone (remove_session ^memory "forget" service leaver/id leaver_revision))
+          (assert_deleted gone 1 1)
+          (var forgotten 0)
+          (map_for [id note] in (memory_notes service/runtime/events)
+            (if (== note/status "forgotten") (set forgotten (+ forgotten 1)))
+            (if (== note/key "storage.primary") ($assert (== note/status "active"))))
+          ($assert (== forgotten 1))
+          ($assert (== (/seq (read_floor service/runtime/state_root)) 1))
+          (let refused (try (remove_session ^memory "shred" service leaver/id 0) "accepted" catch RoundError $err/code))
+          ($assert (== refused "invalid_request") ($to_str refused))
+          ensure (close_session_service service)))))
+
+  (it "settles an admission that has not run before deleting its only recovery reference" []
+    (isolated this_mod/.path "settles an admission that has not run before deleting its only recovery reference"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider (fn [request] saving)))
+        (try
+          (let session (create_session service))
+          (let memory (memory_of service))
+          (memory/unavailable .set "simulated stop")
+          (let done (run_one service session/id "m1" 1 "We chose SQLite for storage."))
+          ($assert ($absent? (round_marker service/runtime/events done/id)))
+          (memory/unavailable .set nil)
+          (let revision (/revision (require_record service/runtime/sessions session/id)))
+          (let gone (remove_session service session/id revision))
+          (assert_deleted gone 1 0)
+          ($assert ($present? (round_marker service/runtime/events done/id)) "the pending admission was lost with the session")
+          (let note (only_note service))
+          ($assert (== note/status "active"))
+          ensure (close_session_service service)))))
+
+  (it "shows notes with their quotes in the memory view and keeps its controls off the model" []
+    (isolated this_mod/.path "shows notes with their quotes in the memory view and keeps its controls off the model"
+      (fn [workspace]
+        (let calls ($cell 0))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (calls .set (+ calls/.get 1))
+          (if (== calls/.get 1) saving
+            elif (== calls/.get 2) "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"decision\" ^key \"db.engine\" ^text \"This project uses SQLite for local persistent state storage.\" ^evidence [\"user.request\"]}])"
+            else "(Outcome ^^done ^reply \"Ok.\")"))))
+        (try
+          (let session (create_session service))
+          (run_one service session/id "m1" 1 "We chose SQLite for storage.")
+          (run_one service session/id "m2" 2 "Same decision, other words.")
+          # Workspace views are opt in; the operator turns them on once.
+          ((/fn (row service/runtime/h "functions" "ui_configure")) {^^enabled})
+          (let preview (ui_preview service/runtime "memory" {^show "live"}))
+          ($assert ($absent? preview/error) ($to_str preview/error))
+          (let shown ($to_str preview/view))
+          ($assert ($str/contains? shown "This project uses SQLite for local persistent state.") "note text missing")
+          ($assert ($str/contains? shown "We chose SQLite for storage.") "quoted evidence missing")
+          ($assert ($str/contains? shown "Likely duplicates") "near-duplicate pair was not offered")
+          (let actions ["memory_ui_pin" "memory_ui_forget" "memory_ui_correct" "memory_ui_merge"])
+          (for name in actions
+            ($assert ($present? (row service/runtime/h "ui_actions" name)) $"${name} is not a view action")
+            ($assert ($absent? (row service/runtime/h "functions" name)) $"${name} is callable from response code"))
+          (let notes (memory_notes service/runtime/events))
+          (var first nil)
+          (var second nil)
+          (map_for [id note] in notes
+            (if (== note/key "storage.primary") (set first note))
+            (if (== note/key "db.engine") (set second note)))
+          (let pin (row service/runtime/h "ui_actions" "memory_ui_pin"))
+          (pin/fn ^id first/id ^pinned true)
+          ($assert (== (/pinned (memory_note service/runtime/events first/id)) true))
+          (let merge (row service/runtime/h "ui_actions" "memory_ui_merge"))
+          (merge/fn ^keep first/id ^drop second/id)
+          ($assert (== (/status (memory_note service/runtime/events second/id)) "forgotten"))
+          ($assert (== (/status (memory_note service/runtime/events first/id)) "active"))
+          (let merged (memory_note service/runtime/events first/id))
+          ($assert (== merged/evidence/.size 2) "evidence was not folded in")
+          (let after ($to_str (/view (ui_preview service/runtime "memory" {^show "all"}))))
+          ($assert ($str/contains? after "forgotten") "the history view lost the forgotten note")
+          ensure (close_session_service service)))))
+
+  (it "stores a conflicting statement under an active key without replacing it" []
+    (isolated this_mod/.path "stores a conflicting statement under an active key without replacing it"
+      (fn [workspace]
+        (let calls ($cell 0))
+        (let service (test_service ^workspace workspace ^provider (fn [request]
+          (calls .set (+ calls/.get 1))
+          (if (== calls/.get 1) saving
+            else "(Outcome ^^done ^reply \"Noted.\" ^memory [{^kind \"decision\" ^key \"storage.primary\" ^text \"This project uses PostgreSQL.\" ^evidence [\"user.request\"]}])"))))
+        (try
+          (let session (create_session service))
+          (run_one service session/id "m1" 1 "We chose SQLite for storage.")
+          (run_one service session/id "m2" 2 "Actually Postgres.")
+          (var active 0)
+          (var conflicted 0)
+          (map_for [id note] in (memory_notes service/runtime/events)
+            (if (== note/status "active") (set active (+ active 1)))
+            (if (== note/status "conflicted") (set conflicted (+ conflicted 1))))
+          ($assert (== active 1))
+          ($assert (== conflicted 1))
+          ensure (close_session_service service))))))
+
+(fn main [args] : Int (run_spec args))

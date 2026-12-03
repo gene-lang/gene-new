@@ -3,7 +3,7 @@
 (import authorize authorize_parts open_authority public_authority ^from "./authority")
 (import close_channel_store has_queue? mutate read snapshot take_changes ^from "./store")
 (import account_id binding_key channel_error identifier key message_id required_text
-  ^from "./model")
+  without_user_label ^from "./model")
 (import render_text transport_call transport_row ^from "./transports")
 (import ensure_channel_initiator ^from "./initiators")
 (import last_thread_message ^from "./thread_links")
@@ -316,7 +316,7 @@
             ($to_str
               """User (Harness browser):
 """
-              (?? payload/text payload/settled)))))
+              (without_user_label (?? payload/text payload/settled))))))
       (if (&& (== event/type "question/answered") (== payload/state/answer_source/kind "harness"))
         (let lines ["User (Harness) answered questions:"])
         (for question in payload/state/questions

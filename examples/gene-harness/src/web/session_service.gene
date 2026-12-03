@@ -37,6 +37,7 @@
   update_session
   ^from "../runtime/sessions")
 (import delete_session with_session_gate ^from "../runtime/sessions")
+(import settle_for_deletion ^from "../runtime/memory")
 (import
   catalog_snapshot
   provider_choice
@@ -268,7 +269,8 @@
       elif (&& (== event/type "turn/end") ($present? payload/text)) "turn/error"
       else event/type)
     ^order (?? payload/at_ms event/seq)
-    ^text (if (== payload/initial true) (?? payload/settled text) else text)
+    # The host label above a user's request is for the model, not the bubble.
+    ^text (if (== payload/initial true) ($regex/replace #"\[\d+\.user\]\n" (?? payload/settled text) "") else text)
     ^audio_reply (?? payload/audio_reply nil)
     ^speech (if (== event/type "reply") (?? payload/audio_reply (speech_text text)) else "")
     ^media (?? payload/media [])
@@ -619,14 +621,23 @@
   (if record/attention (update_session service/runtime/sessions id {^!attention}))
   {^^ok})
 
-(fn remove_session [service, id : Str, revision : Int]
+(fn remove_session [service, id : Str, revision : Int, ^memory memory : Str = "keep"]
+  (if_not (["keep" "forget"] .contains? memory)
+    (fail (RoundError ^code "invalid_request" ^_msg "memory must be keep or forget")))
   (require_record service/runtime/sessions id)
   (let ids [id])
   (map_for [key record] in service/runtime/sessions/index/.get
     (if (== record/parent/session id) (ids .push ($to_str key))))
-  (if_not (delete_session ^^explicit ^revision revision service/runtime/sessions id)
-    (fail (RoundError ^code "busy" ^_msg "Stop running work and answer or dismiss pending questions before deleting this conversation.")))
-  {^deleted ids})
+  (let busy (fn []
+    (fail (RoundError ^code "busy" ^_msg "Stop running work and answer or dismiss pending questions before deleting this conversation."))))
+  # Refuse before anything is forgotten on behalf of a deletion that cannot happen.
+  (for candidate in ids
+    (let record (require_record service/runtime/sessions candidate))
+    (if (["running" "waiting"] .contains? record/status) (busy)))
+  (let memory_service service/runtime/services/values/memory)
+  (let learned (if ($present? memory_service) (settle_for_deletion memory_service ids memory) else nil))
+  (if_not (delete_session ^^explicit ^revision revision service/runtime/sessions id) (busy))
+  (if ($present? learned) {^deleted ids ^memory learned} else {^deleted ids}))
 
 (fn submit [service, session : Str, request_id : Str, sequence : Int, text : Str, ^media media = [], ^card card = nil, ^model_settings model_settings = nil]
   (if_not (== ($head media) List)
@@ -1044,9 +1055,9 @@
     @doc "Change title or pinned immediately. Uses the current revision unless one is given."
     (edit_session self self/id changes
       (?? revision (?? (/revision (require_record self/runtime/sessions self/id)) 0))))
-  (message delete [^revision revision = nil] : Any
-    @doc "Delete this session and its children immediately. Fails with busy while work is running."
-    (remove_session self self/id
+  (message delete [^revision revision = nil, ^memory memory = "keep"] : Any
+    @doc "Delete this session and its children immediately. Fails with busy while work is running. `^memory` is \"keep\" (default: notes learned here stay, with their quoted evidence) or \"forget\" (withdraw them first); the result reports the choice."
+    (remove_session ^memory memory self self/id
       (?? revision (?? (/revision (require_record self/runtime/sessions self/id)) 0))))
   (message submit [text : Str, ^request_id request_id = nil, ^sequence sequence = nil, ^media media = [],
                    ^model_settings model_settings = nil] : Any

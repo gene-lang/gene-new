@@ -92,6 +92,16 @@
       (bad_phase_result transaction packet/name "commit" "This participant returned an invalid commit result."))
     packet/value)))
 
+# A deferred or rejected done drops its memory proposal. Tell a user round so it
+# can say it again on the final done; other initiators cannot save memory.
+(fn memory_deferral_item [transaction, result]
+  (let outcome (?? result/validated/outcome nil))
+  (if (|| ($absent? outcome) ($absent? outcome/memory)) (return nil))
+  (if (!= transaction/context/round/initiator "user") (return nil))
+  (let id $"${result/turn/turn}.memory_notice")
+  {^id id ^header $"[${id}]"
+   ^value "Memory proposals were not saved; include them again in the final done."})
+
 (fn validate_participants [transaction, result]
   (let errors [])
   (let additions [])
@@ -111,6 +121,11 @@
     (let items (request_items result/turn nil
       ^patch result/patch/text ^error message))
     (result .put "request_items" items))
+  (let was_done (|| (== result/kind "done") (== result/validated/rejected_done true)))
+  (let deferring (&& was_done (|| deferred (! additions/.empty?) (== result/validated/rejected_done true))))
+  (if deferring
+    (let notice (memory_deferral_item transaction result))
+    (if ($present? notice) (additions .push notice)))
   (for item in additions (result/request_items .push item))
   (if (&& (|| deferred (! additions/.empty?)) (== result/kind "done")) (result .put "kind" "continue"))
   result)

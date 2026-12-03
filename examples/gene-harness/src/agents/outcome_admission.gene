@@ -38,7 +38,7 @@
 (fn normalize_harness_outcome [h, snapshot, session : Str, round, turn, turn_context, value]
   (if (!= ($head value) Outcome) (return value))
   (let fields {^done value/done ^prompt value/prompt ^reply value/reply
-    ^questions value/questions ^attention value/attention})
+    ^questions value/questions ^attention value/attention ^memory value/memory})
   (let context {^session session ^round round ^turn turn/turn
     ^workspace_root h/workspace/workspace_root ^composition_revision snapshot/id
     ^count turn_context/count ^limit turn_context/limit

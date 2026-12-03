@@ -165,7 +165,7 @@ All paths are under `/api/v9`. `ID` is a session id.
 | `GET /sessions` | Index query: `kind`, `status`, `attention`, `q`, `trigger`, `since`, `until`, `after` |
 | `POST /sessions` | Create (`201`); `{title}` |
 | `PATCH /sessions/ID` | Rename or pin, with `revision` |
-| `DELETE /sessions/ID` | Delete with its children, with `revision`; refused while work or questions are pending |
+| `DELETE /sessions/ID` | Delete with its children, with `revision` and optional `memory` (`"keep"`, the default, or `"forget"`); refused while work or questions are pending. The response adds `memory: {choice, learned, forgotten}` ([Memory](memory.md)) |
 | `POST /sessions/ID/open` | Acknowledge attention |
 | `GET /sessions/ID/snapshot` | Transcript state; `after`, `before`, `console` parameters |
 | `POST /sessions/ID/rounds` | Admit input (`202`): `request_id`, `submission_seq`, `text`, optional `model_settings`, `media`, `card`, `literal` |

@@ -1,0 +1,150 @@
+# Turns the literal ^memory of a finished user round into one inert, content
+# addressed candidate blob. Nothing here is saved as a note: the receipt only
+# carries the blob's digest, and admission happens after the receipt is durable.
+(mod memory_evidence)
+(import history_state read_body store_body write_body ^from "./history")
+(import core_state record_core_state ^from "../storage/state")
+(import captured_memory ^from "./outcome")
+(import parse_proposal evidence_entry ^from "./memory_contract")
+
+(const max_reasons 5)
+
+(const max_user_handles 512)
+
+# Labels the user's original request [N.user], stores its exact text for
+# (recall "N.user") and records the handle as host-issued. A request a model
+# or plugin merely printed under that label has no such record and is never
+# a user source.
+(fn issue_user_handle [runtime, session : Str, number : Int, prompt : Str]
+  (let digest (store_body runtime session $"${number}.user" prompt))
+  (let registry (?? (core_state runtime/events "session" session "user_requests") {}))
+  (registry .put $"${number}" digest)
+  (if (> ($map_size registry) max_user_handles)
+    (var oldest nil)
+    (map_for [turn ignored] in registry
+      (if (|| ($absent? oldest) (< ($parse/parse_int ($to_str turn)) oldest)) (set oldest ($parse/parse_int ($to_str turn)))))
+    (registry .delete $"${oldest}"))
+  (record_core_state runtime/events "session" session "session/state" "user_requests" registry)
+  digest)
+
+# Puts the host label directly above the user's own words. Command attachments
+# the operator staged before sending keep their own labels above it.
+(fn label_user_request [request : Str, prompt : Str, number : Int] : Str
+  (let header $"[${number}.user]")
+  (if (== prompt "") (return $"${header}\n${request}"))
+  (let parts ($str/split request prompt))
+  (if (< parts/.size 2) (return $"${header}\n${request}"))
+  (let prefix (parts .get 0))
+  (let rest ($str/slice_bytes request ($str/byte_size prefix) (- ($str/byte_size request) ($str/byte_size prefix))))
+  $"${prefix}${header}\n${rest}")
+
+(fn host_user_request [runtime, session : Str, turn : Int]
+  (let registry (core_state runtime/events "session" session "user_requests"))
+  (let digest (if ($absent? registry) nil else (registry .get $"${turn}")))
+  (if ($absent? digest) (return nil))
+  (let outputs ((history_state runtime session) .get "outputs"))
+  (if (!= (outputs .get $"${turn}.user") digest) (return nil))
+  (read_body runtime digest))
+
+(fn bounded_reason [text : Str] : Str
+  (if (<= ($str/byte_size text) 200) text else ($str/slice_bytes text 0 200)))
+
+# The body of a rendered request item `[N.label]` in this session's history.
+# An elided item is recovered exactly through its recall digest.
+(fn item_body [runtime, session : Str, id : Str]
+  (let state (history_state runtime session))
+  (let digest (state/outputs .get id))
+  (if ($present? digest) (return (read_body runtime digest)))
+  (let header $"[${id}]")
+  (let command_item ($str/starts_with? id "c"))
+  (let next_header #"^\[c?\d+\.[a-z0-9_#]+\]")
+  (for message in state/messages
+    (if (!= message/role "user") (continue))
+    (var inside false)
+    (let body [])
+    (for line in ($str/split message/content "\n")
+      (if inside
+        (if ($present? (next_header .match line)) (break))
+        (body .push line)
+        else
+          (if (|| (== line header) ($str/starts_with? line $"${header} "))
+            (set inside true)
+            # A command header carries its own text (/run ...); that is not output.
+            (if (! command_item)
+              (let rest ($str/slice_bytes line ($str/byte_size header) (- ($str/byte_size line) ($str/byte_size header))))
+              (if (!= ($str/trim rest) "") (body .push ($str/trim rest)))))))
+    (if inside (return ($str/join body "\n"))))
+  nil)
+
+# {^class ^body ^turn} for a handle the model may cite, or {^error reason}.
+(fn resolve_handle [runtime, session : Str, round, number : Int, kind : Str, handle : Str]
+  (if (== handle "user.request")
+    (return {^class "user_prompt" ^body round/prompt ^turn nil}))
+  (let found (#"^(c?)(\d+)\.([a-z0-9_]+(?:#\d+)?)$" .match handle))
+  (if ($absent? found) (return {^error $"unknown evidence handle ${handle}"}))
+  (let command (== found/groups/0 "c"))
+  (let turn ($parse/parse_int found/groups/1))
+  (let label found/groups/2)
+  # A user's request is the host's record, found by its registry entry.
+  (if (&& (! command) (== label "user"))
+    (let request (try (host_user_request runtime session turn) catch Error nil))
+    (if ($absent? request) (return {^error $"${handle} is not a request the host recorded"}))
+    (return {^class "user_prompt" ^body request ^turn turn}))
+  # Command outputs are numbered by command, not by turn.
+  (if command
+    (let output (try (item_body runtime session handle) catch Error nil))
+    (if ($absent? output) (return {^error $"unknown or expired evidence handle ${handle}"}))
+    (return {^class "tool_output" ^body output ^turn nil}))
+  (if (>= turn number)
+    (return {^error $"evidence ${handle} is not from an earlier turn"}))
+  (let body (try (item_body runtime session handle) catch Error nil))
+  (if ($absent? body) (return {^error $"unknown or expired evidence handle ${handle}"}))
+  (if (&& (|| (== label "answers") ($str/starts_with? label "answers#")) (!= kind "child"))
+    (return {^class "user_answer" ^body body ^turn turn}))
+  {^class "response_output" ^body body ^turn turn})
+
+(fn resolve_evidence [runtime, session : Str, round, number : Int, kind : Str, handles]
+  (let entries [])
+  (for handle in handles
+    (let found (resolve_handle runtime session round number kind handle))
+    (if ($present? found/error) (return found))
+    (entries .push (evidence_entry handle found/class found/body ^turn found/turn)))
+  {^entries entries})
+
+(fn receipt_summary [proposed : Int, admissible : Int, rejections]
+  (let reasons [])
+  (for item in rejections
+    (if (< reasons/.size max_reasons) (reasons .push (bounded_reason item/reason))))
+  {^proposed proposed ^admissible admissible ^rejected rejections/.size ^reasons reasons})
+
+# The receipt fields for a finished `done` round: {} when nothing was
+# proposed, otherwise `memory_ref` (when anything can be admitted) and a small
+# `memory_summary`. Only a round the user started can save notes; a child or
+# trigger proposal is rejected here, quietly and without a blob.
+(fn capture_round_memory [runtime, session : Str, round, number : Int, turn, outcome, ^kind kind : Str = "interactive"]
+  (let captured (captured_memory turn outcome/memory))
+  (if (&& ($absent? captured/error) ($absent? captured/data)) (return {}))
+  (if (!= round/initiator "user")
+    (return {^memory_summary ((receipt_summary 0 0
+      [{^index -1 ^reason "only a round the user started can save memory"}]) .assoc "quiet" true)}))
+  (if ($present? captured/error)
+    (return {^memory_summary (receipt_summary 0 0 [{^index -1 ^reason captured/error}])}))
+  (let parsed (parse_proposal captured/data))
+  (let rejections [])
+  (for item in parsed/rejections (rejections .push item))
+  (let candidates [])
+  (let evidence {})
+  (for candidate in parsed/candidates
+    (let resolved (resolve_evidence runtime session round number kind candidate/evidence))
+    (if ($present? resolved/error)
+      (rejections .push {^index candidate/index ^reason resolved/error})
+      else
+        (evidence .put $"${candidate/index}" resolved/entries)
+        (candidates .push candidate)))
+  (let proposed (+ candidates/.size rejections/.size))
+  (if candidates/.empty?
+    (return {^memory_summary (receipt_summary proposed 0 rejections)}))
+  (let blob {^round round/id ^session session ^turn number ^candidates candidates
+             ^evidence evidence ^rejections rejections})
+  {^memory_ref (write_body runtime ($serde/write_data blob))
+   ^memory_summary (receipt_summary proposed candidates/.size rejections)})

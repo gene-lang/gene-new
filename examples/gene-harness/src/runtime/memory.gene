@@ -1,0 +1,622 @@
+# Workspace memory service: receipt-driven admission, recall, per-session
+# exposure tracking, withdrawal delivery and the operator controls. Notes are
+# canonical in storage/memory; this module decides when they change.
+#
+# Lock order: the session round gate, then this service's memory gate, then
+# the event writer. Nothing holding the memory gate takes a round gate.
+(mod memory_runtime)
+(import ServiceError MemoryHost ^from "../plugin_api")
+(import append_core_event core_state flush_event_store record_core_state ^from "../storage/state")
+(import memory_notes memory_note memory_revision memory_meta round_marker publish_memory_batch
+  append_memory_batch
+  batch_with_meta read_floor write_floor add_floor_entry floor_suppresses?
+  ^from "../storage/memory")
+(import
+  plan_admission rank_notes pinned_notes likely_duplicates merge_evidence render_selection render_notice render_feedback
+  render_note note_ref reference_policy note_state_key revision_state_key round_state_key content_digest
+  live_status? max_text_bytes bounded_excerpt MemoryError
+  ^from "../agents/memory_contract")
+(import history_state read_body ^from "../agents/history")
+(import require_record ^from "./sessions")
+(import require_service service_binding ^from "./service_handles")
+
+(type MemoryService ^props {^runtime Any ^gate Any ^unavailable Any})
+
+(const selection_target_bytes 4096)
+(const selection_ceiling_bytes 8192)
+(const selection_max_notes 8)
+(const session_state_key "memory_session")
+(const feedback_state_key "memory_feedback")
+
+(fn now_text [] : Str ($to_str ($now)))
+
+(fn service_events [service] service/runtime/events)
+
+(fn require_available [service]
+  (if ($present? service/unavailable/.get)
+    (fail (MemoryError ^_msg $"memory is unavailable: ${service/unavailable/.get}")))
+  nil)
+
+(fn trace [service, session, text : Str]
+  (try
+    (append_core_event (service_events service) "session" session {^type "trace" ^text text ^^ignorable})
+    catch Throwable nil)
+  nil)
+
+# --------------------------------------------------------------- tombstones
+
+(fn tombstone_changes [note, seq : Int, at : Str]
+  (let changes [])
+  (var revision 1)
+  (while (< revision note/revision)
+    (changes .push {^key (revision_state_key note/id revision) ^state nil})
+    (set revision (+ revision 1)))
+  (changes .push
+    {^key (note_state_key note/id)
+     ^state (($freeze_shallow note) .assoc "status" "forgotten" ; .assoc "text" "" ; .assoc "evidence" []
+       ; .assoc "tags" [] ; .assoc "pinned" false ; .assoc "change_seq" seq ; .assoc "valid_until" at)})
+  changes)
+
+(fn next_meta [meta, seq : Int]
+  {^withdrawal_seq ($math/max meta/withdrawal_seq seq) ^batches (+ meta/batches 1)})
+
+# Floor entries are authoritative: a tombstone missing from the projection
+# (the checkpoint lagged the floor) is applied before any lookup or admission.
+(fn apply_floor [service]
+  (let events (service_events service))
+  (let floor (read_floor service/runtime/state_root))
+  (service/gate (fn []
+    (let changes [])
+    (let decisions [])
+    (var seq 0)
+    (for entry in floor/entries
+      (set seq ($math/max seq entry/seq))
+      (let note (memory_note events entry/id))
+      (if (&& ($present? note) (!= note/status "forgotten"))
+        (for change in (tombstone_changes note entry/seq entry/at) (changes .push change))
+        (decisions .push {^decision "forgotten" ^id entry/id})))
+    (if changes/.empty? (return nil))
+    (publish_memory_batch events
+      (batch_with_meta {^kind "operator" ^round nil ^decisions decisions ^changes changes}
+        (next_meta (memory_meta events) seq)))
+    nil)))
+
+# ---------------------------------------------------------------- admission
+
+(fn feedback_for [receipt, decisions, rejections]
+  (var saved 0)
+  (let reasons [])
+  (var rejected 0)
+  (for decision in decisions
+    (if (|| (== decision/decision "saved") (== decision/decision "updated"))
+      (set saved (+ saved 1))
+      elif (|| (== decision/decision "rejected") (== decision/decision "conflict"))
+        (set rejected (+ rejected 1))
+        (if (< reasons/.size 3) (reasons .push (bounded_excerpt decision/reason)))))
+  (for item in rejections
+    (set rejected (+ rejected 1))
+    (if (< reasons/.size 3) (reasons .push (bounded_excerpt item/reason))))
+  {^round receipt/id ^saved saved ^rejected rejected ^reasons reasons ^delivered false})
+
+(fn write_feedback [service, session : Str, feedback]
+  (record_core_state (service_events service) "session" session "session/state" feedback_state_key feedback)
+  nil)
+
+# One prevalidated batch per round, keyed by the receipt's unique round ID.
+# `appended` records that the batch reached the event log, whatever happens
+# next: a failed checkpoint is retried by the store, never regenerated.
+(fn admit_unlocked [service, session : Str, receipt, appended]
+  (let runtime service/runtime)
+  (let events (service_events service))
+  (let blob ($serde/read_data (read_body runtime receipt/memory_ref)))
+  (let floor (read_floor runtime/state_root))
+  (let meta (memory_meta events))
+  (let at (now_text))
+  (let plan (plan_admission blob/candidates (memory_notes events) blob/evidence
+    (fn [id] (floor_suppresses? floor id))
+    ^round_id receipt/id ^at at ^session session ^turn blob/turn ^seq meta/withdrawal_seq))
+  (let decisions [])
+  (for item in blob/rejections
+    (decisions .push {^index item/index ^decision "rejected" ^id nil ^revision nil ^reason item/reason}))
+  (for decision in plan/decisions (decisions .push decision))
+  (let feedback (feedback_for receipt plan/decisions blob/rejections))
+  (let changes [])
+  (for change in plan/changes (changes .push change))
+  (changes .push {^key (round_state_key receipt/id)
+    ^state {^round receipt/id ^status "admitted" ^at at ^saved feedback/saved ^rejected feedback/rejected}})
+  (let batch (batch_with_meta
+    {^kind "admitted" ^round receipt/id ^decisions decisions ^changes changes}
+    (next_meta meta plan/seq)))
+  (append_memory_batch events batch)
+  (appended .set true)
+  (write_feedback service session feedback)
+  feedback)
+
+# A deterministic failure before anything was appended still produces a
+# terminal batch, so the round is marked processed and never retried at boot.
+# The batch changes no notes and never calls the failing admission code again.
+(fn record_admission_error [service, session : Str, receipt, message : Str]
+  (let events (service_events service))
+  (let at (now_text))
+  (let reason (bounded_excerpt message))
+  (try
+    (publish_memory_batch events
+      (batch_with_meta
+        {^kind "admission_error" ^round receipt/id
+         ^decisions [{^decision "error" ^id nil ^revision nil ^reason reason}]
+         ^changes [{^key (round_state_key receipt/id)
+           ^state {^round receipt/id ^status "admission_error" ^at at ^reason reason}}]}
+        (next_meta (memory_meta events) 0)))
+    (write_feedback service session
+      {^round receipt/id ^saved 0 ^rejected 1 ^reasons [reason] ^delivered false})
+    true
+  catch Throwable
+    (trace service session $"memory admission could not record its error: ${($to_str $err/.message)}")
+    false))
+
+# Admits one finished user round's candidates. The receipt is already durable.
+# Nothing here may fail the round: the caller has finished its own cleanup.
+(fn admit_round_memory [service, session : Str, receipt]
+  (if (!= receipt/state "done") (return nil))
+  (if (&& ($absent? receipt/memory_ref) ($absent? receipt/memory_summary)) (return nil))
+  (if (== receipt/memory_summary/quiet true) (return nil))
+  (service/gate (fn []
+    (if ($present? service/unavailable/.get) (return {^status "unavailable"}))
+    (let events (service_events service))
+    (if ($absent? receipt/memory_ref)
+      (let summary receipt/memory_summary)
+      (write_feedback service session
+        {^round receipt/id ^saved 0 ^rejected summary/rejected ^reasons summary/reasons ^delivered false})
+      (return {^status "rejected"}))
+    (if ($present? (round_marker events receipt/id)) (return {^status "already_admitted"}))
+    (let appended ($cell false))
+    (var status "saved")
+    (try
+      (admit_unlocked service session receipt appended)
+    catch Throwable
+      (if appended/.get
+        (trace service session $"memory batch appended but admission did not finish: ${($to_str $err/.message)}")
+        else
+          (record_admission_error service session receipt ($to_str $err/.message))
+          (set status "error")))
+    (if (== status "error") (return {^status status}))
+    (try (flush_event_store events)
+      catch Throwable
+        (trace service session "memory batch is appended but not yet checkpointed")
+        (set status "not_checkpointed"))
+    {^status status})))
+
+# ----------------------------------------------------------- session exposure
+
+(fn session_state [service, session : Str]
+  (?? (core_state (service_events service) "session" session session_state_key)
+      {^received {} ^notice_seq 0}))
+
+(fn save_session_state [service, session : Str, state]
+  (record_core_state (service_events service) "session" session "session/state" session_state_key state)
+  nil)
+
+# Records that a model session was shown this revision. Over-recording only
+# costs an extra withdrawal notice; under-recording would lose one.
+(fn add_received [state, note]
+  (let received (?? state/received {}))
+  (let revisions (?? (received .get note/id) []))
+  (if_not (revisions .contains? note/revision)
+    (let next [])
+    (for revision in revisions (next .push revision))
+    (next .push note/revision)
+    (received .put note/id next))
+  (state .assoc "received" received))
+
+(fn top_revision [revisions] : Int
+  (var top 0)
+  (for revision in revisions (set top ($math/max top revision)))
+  top)
+
+# Withdrawals and replacements the session has not yet been told about,
+# computed from canonical state, so an aged-out event cannot hide one.
+(fn pending_changes [state, notes]
+  (let changes [])
+  (map_for [id revisions] in (?? state/received {})
+    (let note (notes .get ($to_str id)))
+    (if (|| ($absent? note) (<= note/change_seq state/notice_seq)) (continue))
+    (let top (top_revision revisions))
+    (if (== note/status "forgotten")
+      (changes .push {^state "forgotten" ^ref $"${note/id}@${top}" ^key note/key
+        ^at (?? note/valid_until note/recorded_at)})
+      elif (&& (live_status? note) (< top note/revision))
+        (changes .push {^state "superseded" ^ref $"${note/id}@${top}" ^key note/key
+          ^replacement (note_ref note) ^text note/text})))
+  ($order/sort_by changes (fn [change] change/ref)))
+
+# Every withdrawal and replacement affecting a note this session ever received,
+# not only the ones after its cursor. It is written into a compaction summary
+# call and appended after the summary text, which a model might have dropped.
+(fn compaction_reminder [service, session : Str] : Str
+  (if (|| ($absent? service) ($present? service/unavailable/.get)) (return ""))
+  (let changes (pending_changes ((session_state service session) .assoc "notice_seq" 0)
+    (memory_notes (service_events service))))
+  (if changes/.empty? (return ""))
+  ($str/join ($map changes render_notice) "\n"))
+
+# A revision still sitting in retained history needs no second copy.
+(fn already_in_history [runtime, session : Str, note] : Bool
+  (let marker $"${(note_ref note)} (")
+  (for message in ((history_state runtime session) .get "messages")
+    (if ($str/contains? message/content marker) (return true)))
+  false)
+
+(fn choose_selection [service, session : Str, context, notes]
+  (let now (now_text))
+  (let ordered [])
+  (for note in (pinned_notes notes ^now now) (ordered .push note))
+  (let prompt (?? context/prompt ""))
+  (if (!= ($str/trim prompt) "")
+    (for ranked in (rank_notes notes prompt ^limit selection_max_notes ^now now) (ordered .push ranked/note)))
+  (let chosen [])
+  (let seen {})
+  (var bytes ($str/byte_size reference_policy))
+  (for note in ordered
+    (if (>= chosen/.size selection_max_notes) (break))
+    (if ($present? (seen .get note/id)) (continue))
+    (let size (+ ($str/byte_size (render_note note)) 1))
+    (if (> (+ bytes size) (if chosen/.empty? selection_ceiling_bytes else selection_target_bytes)) (continue))
+    (if (already_in_history service/runtime session note) (continue))
+    (seen .put note/id true)
+    (set bytes (+ bytes size))
+    (chosen .push note))
+  chosen)
+
+# Items a request/prepare hook appends: mandatory withdrawals on every turn,
+# last round's admission feedback and relevant notes at the start of a round.
+# The hook may skip optional retrieval on failure; withdrawals may not be skipped.
+(fn prepare_request [service, context]
+  (if ($present? service/unavailable/.get) (return []))
+  (service/gate (fn []
+    (let events (service_events service))
+    (let session context/session)
+    (let notes (memory_notes events))
+    (let meta (memory_meta events))
+    (var state (session_state service session))
+    (var dirty false)
+    (let items [])
+    (let changes (pending_changes state notes))
+    (if_not changes/.empty?
+      (let lines ($map changes render_notice))
+      (items .push {^id $"${context/turn}.memory_notice" ^header $"[${context/turn}.memory_notice]"
+        ^value ($str/join lines "\n")}))
+    (if (!= state/notice_seq meta/withdrawal_seq)
+      (set state (state .assoc "notice_seq" meta/withdrawal_seq))
+      (set dirty true))
+    (if (== context/round_turn 1)
+      (let feedback (core_state events "session" session feedback_state_key))
+      (if (&& ($present? feedback) (!= feedback/delivered true) (== context/initiator "user"))
+        (items .push {^id $"${context/turn}.memory_feedback" ^header $"[${context/turn}.memory_feedback]"
+          ^value (render_feedback {^saved feedback/saved ^rejected feedback/rejected ^reasons feedback/reasons})})
+        (record_core_state events "session" session "session/state" feedback_state_key
+          (feedback .assoc "delivered" true)))
+      (try
+        (let chosen (choose_selection service session context notes))
+        (if_not chosen/.empty?
+          (for note in chosen (set state (add_received state note)))
+          (set dirty true)
+          (items .push {^id $"${context/turn}.memory" ^header $"[${context/turn}.memory]"
+            ^value (render_selection chosen)}))
+      catch Throwable
+        (trace service session $"memory retrieval skipped: ${($to_str $err/.message)}")))
+    (if dirty (save_session_state service session state))
+    items)))
+
+# ------------------------------------------------------------------- recall
+
+# The operator's view adds the quoted evidence and the conflict link.
+(fn operator_view [note]
+  ((note_view note) .assoc "evidence" ($map note/evidence (fn [entry]
+    {^handle entry/handle ^source_class entry/source_class ^excerpt entry/excerpt}))
+    ; .assoc "change_seq" note/change_seq))
+
+(fn note_view [note]
+  {^id note/id ^revision note/revision ^status note/status ^kind note/kind ^key note/key
+   ^text note/text ^tags note/tags ^provenance note/provenance ^pinned note/pinned
+   ^recorded_at note/recorded_at ^valid_until note/valid_until
+   ^conflicts_with note/conflicts_with ^evidence_count (?? note/evidence/.size 0)})
+
+# Only a model session's own calls count as exposure. An operator's /run or
+# view reads share the session id but not its context.
+(fn exposed_session []
+  (let context ($runtime/context))
+  (if ($absent? context) (return nil))
+  (if (|| ($absent? context/session) ($absent? context/round)) (return nil))
+  (if ($str/starts_with? ($to_str context/round) "command:") (return nil))
+  context/session)
+
+(fn record_exposure [service, notes]
+  (let session (exposed_session))
+  (if (|| ($absent? session) notes/.empty?) (return nil))
+  (service/gate (fn []
+    (var state (session_state service session))
+    (for note in notes (set state (add_received state note)))
+    (save_session_state service session state)))
+  nil)
+
+(fn search_notes [service, query : Str, limit : Int]
+  (require_available service)
+  (let ranked (rank_notes (memory_notes (service_events service)) query
+    ^limit ($math/max 1 ($math/min limit 20)) ^now (now_text)))
+  (let notes ($map ranked (fn [item] item/note)))
+  (record_exposure service notes)
+  ($map ranked (fn [item] ((note_view item/note) .assoc "score" item/score))))
+
+(fn get_note [service, id : Str, revision]
+  (require_available service)
+  (let events (service_events service))
+  (let current (memory_note events id))
+  (if (|| ($absent? current) (== current/status "forgotten")) (return nil))
+  (let note (if ($absent? revision) current else (memory_revision events id revision)))
+  (if ($absent? note) (return nil))
+  (record_exposure service [note])
+  (note_view note))
+
+(fn note_sources [service, id : Str]
+  (require_available service)
+  (let note (memory_note (service_events service) id))
+  (if (|| ($absent? note) (== note/status "forgotten")) (return nil))
+  (record_exposure service [note])
+  ($map note/evidence (fn [entry] {^handle entry/handle ^source_class entry/source_class
+    ^digest entry/digest ^excerpt entry/excerpt ^turn entry/turn})))
+
+# ----------------------------------------------------------------- operator
+
+(fn require_note [events, id : Str]
+  (let note (memory_note events id))
+  (if ($absent? note) (fail (MemoryError ^_msg $"unknown memory note ${id}")))
+  note)
+
+(fn forget_note [service, id : Str]
+  (require_available service)
+  (service/gate (fn []
+    (let runtime service/runtime)
+    (let events (service_events service))
+    (let note (require_note events id))
+    (if (== note/status "forgotten") (return {^status "forgotten" ^id id ^already true}))
+    (let meta (memory_meta events))
+    (let seq (+ meta/withdrawal_seq 1))
+    (let at (now_text))
+    # The floor is published first. Once it is on disk the withdrawal is
+    # durable intent even if the append or checkpoint below fails.
+    (write_floor runtime/state_root
+      (add_floor_entry (read_floor runtime/state_root)
+        {^id id ^revision note/revision ^content_digest note/content_digest ^seq seq ^at at}))
+    (publish_memory_batch events
+      (batch_with_meta
+        {^kind "operator" ^round nil ^decisions [{^decision "forgotten" ^id id}]
+         ^changes (tombstone_changes note seq at)}
+        (next_meta meta seq)))
+    {^status "forgotten" ^id id ^seq seq})))
+
+(fn set_pinned [service, id : Str, pinned : Bool]
+  (require_available service)
+  (service/gate (fn []
+    (let events (service_events service))
+    (let note (require_note events id))
+    (if (!= note/status "active") (fail (MemoryError ^_msg $"${id} is ${note/status}; only active notes can be pinned")))
+    (publish_memory_batch events
+      (batch_with_meta
+        {^kind "operator" ^round nil ^decisions [{^decision (if pinned "pinned" else "unpinned") ^id id}]
+         ^changes [{^key (note_state_key id) ^state (($freeze_shallow note) .assoc "pinned" pinned)}]}
+        (next_meta (memory_meta events) 0)))
+    {^status (if pinned "pinned" else "unpinned") ^id id})))
+
+# An operator correction is a new revision with the operator as its source. It
+# resolves a conflict, and sessions that saw the old revision are told.
+(fn correct_note [service, id : Str, text : Str, expected_revision : Int]
+  (require_available service)
+  (let trimmed ($str/trim text))
+  (if (|| (== trimmed "") (> ($str/byte_size trimmed) max_text_bytes))
+    (fail (MemoryError ^_msg $"correction text must be 1-${max_text_bytes} bytes")))
+  (service/gate (fn []
+    (let events (service_events service))
+    (let note (require_note events id))
+    (if (! (live_status? note)) (fail (MemoryError ^_msg $"${id} is ${note/status} and cannot be corrected")))
+    (if (!= note/revision expected_revision)
+      (fail (MemoryError ^_msg $"${id} is at revision ${note/revision}, not ${expected_revision}")))
+    (let meta (memory_meta events))
+    (let seq (+ meta/withdrawal_seq 1))
+    (let at (now_text))
+    (let older (($freeze_shallow note) .assoc "status" "superseded" ; .assoc "valid_until" at))
+    (let evidence {^handle "operator" ^source_class "operator"
+      ^digest ($crypto/sha256 trimmed) ^excerpt (bounded_excerpt trimmed) ^turn nil})
+    (let replacement (($freeze_shallow note)
+      .assoc "revision" (+ note/revision 1) ; .assoc "status" "active" ; .assoc "text" trimmed
+      ; .assoc "content_digest" (content_digest trimmed) ; .assoc "evidence" [evidence]
+      ; .assoc "provenance" "operator" ; .assoc "recorded_at" at ; .assoc "observed_at" at
+      ; .assoc "valid_from" at ; .assoc "replaces" note/revision ; .assoc "conflicts_with" nil
+      ; .assoc "change_seq" seq))
+    (publish_memory_batch events
+      (batch_with_meta
+        {^kind "operator" ^round nil ^decisions [{^decision "corrected" ^id id ^revision replacement/revision}]
+         ^changes [{^key (revision_state_key id note/revision) ^state older}
+                   {^key (note_state_key id) ^state replacement}]}
+        (next_meta meta seq)))
+    {^status "corrected" ^id id ^revision replacement/revision})))
+
+# Folds the evidence of `drop` into `keep` as a new revision, then forgets
+# `drop` through the floor-first path. The two writes are separate batches: a
+# stop between them leaves both notes, which is safe and can simply be repeated.
+(fn merge_notes [service, keep : Str, drop : Str]
+  (require_available service)
+  (if (== keep drop) (fail (MemoryError ^_msg "a note cannot be merged into itself")))
+  (service/gate (fn []
+    (let events (service_events service))
+    (let kept (require_note events keep))
+    (let dropped (require_note events drop))
+    (if (|| (! (live_status? kept)) (! (live_status? dropped)))
+      (fail (MemoryError ^_msg "only live notes can be merged")))
+    (let merged (merge_evidence kept/evidence dropped/evidence))
+    (if merged/changed
+      (publish_memory_batch events
+        (batch_with_meta
+          {^kind "operator" ^round nil ^decisions [{^decision "merged" ^id keep ^revision (+ kept/revision 1)}]
+           ^changes [{^key (revision_state_key keep kept/revision) ^state kept}
+                     {^key (note_state_key keep)
+                      ^state (($freeze_shallow kept) .assoc "revision" (+ kept/revision 1) ; .assoc "evidence" merged/evidence)}]}
+          (next_meta (memory_meta events) 0))))
+    nil))
+  (forget_note service drop)
+  {^status "merged" ^keep keep ^drop drop})
+
+(fn note_duplicates [service]
+  (require_available service)
+  (likely_duplicates (memory_notes (service_events service))))
+
+(fn list_notes [service, ^all all : Bool = false]
+  (require_available service)
+  (let rows [])
+  (map_for [id note] in (memory_notes (service_events service))
+    (if (|| all (live_status? note)) (rows .push note)))
+  ($order/sort_by rows (fn [note] note/id)))
+
+# Markdown for reading and review. Canonical changes still go through this
+# service; editing the export changes nothing.
+(fn export_notes [service] : Str
+  (let lines ["# Workspace memory" ""]) 
+  (for note in (list_notes service ^^all)
+    (lines .push $"## ${(note_ref note)} ${note/key} (${note/status})")
+    (lines .push $"- kind: ${note/kind}; provenance: ${note/provenance}; pinned: ${note/pinned}; recorded: ${note/recorded_at}")
+    (if ($present? note/conflicts_with) (lines .push $"- conflicts with: ${note/conflicts_with}"))
+    (if (!= note/text "") (lines .push "") (lines .push note/text))
+    (for entry in note/evidence
+      (lines .push $"- evidence ${entry/handle} (${entry/source_class}): ${entry/excerpt}"))
+    (lines .push ""))
+  ($str/join lines "\n"))
+
+(fn operator_text [service, raw : Str] : Str
+  (let words ($str/split ($str/trim raw) " "))
+  (let action (?? (words .get 0) "list"))
+  (if (|| (== action "") (== action "list"))
+    (let rows (list_notes service))
+    (if rows/.empty? (return "No memory notes."))
+    (return ($str/join ($map rows (fn [note] $"${(note_ref note)} [${note/status}] ${note/key}: ${note/text}")) "\n")))
+  (if (== action "all")
+    (return ($str/join ($map (list_notes service ^^all) (fn [note] $"${(note_ref note)} [${note/status}] ${note/key}: ${note/text}")) "\n")))
+  (if (== action "export")
+    (let text (export_notes service))
+    ($fs/write_text_atomic $"${service/runtime/state_root}/memory.md" text)
+    (return $"Exported ${($str/byte_size text)} bytes to ${service/runtime/state_root}/memory.md"))
+  (let id (?? (words .get 1) ""))
+  (if (== id "") (fail (MemoryError ^_msg "usage: /memory [list|all|export|forget ID|pin ID|unpin ID|correct ID REVISION TEXT]")))
+  (if (== action "forget")
+    (let result (forget_note service id))
+    (return $"${id} forgotten. Sessions that received it will be told on their next turn; earlier conversation text is not erased."))
+  (if (== action "pin") (set_pinned service id true) (return $"${id} pinned."))
+  (if (== action "unpin") (set_pinned service id false) (return $"${id} unpinned."))
+  (if (== action "correct")
+    (let revision ($parse/parse_int (?? (words .get 2) "0")))
+    (let text ($str/join ($drop words 3) " "))
+    (let result (correct_note service id text revision))
+    (return $"${id} is now revision ${result/revision}."))
+  (fail (MemoryError ^_msg $"unknown /memory action ${action}")))
+
+# ----------------------------------------------------------------- recovery
+
+# Replays unprocessed rounds named by session-index hints. Only sessions whose
+# hint has no processed marker are touched; no completed stream is loaded.
+(fn pending_target [service, id : Str, record]
+  (if (&& ($present? record/memory_round) ($present? record/memory_receipt_ref)
+          ($absent? (round_marker (service_events service) record/memory_round)))
+    {^session id ^round record/memory_round
+     ^receipt_ref record/memory_receipt_ref ^finished (?? record/memory_finished_at "")}
+    else nil))
+
+(fn replay_target [service, target]
+  (try
+    (let receipt ($serde/read_data (read_body service/runtime target/receipt_ref)))
+    (admit_round_memory service target/session receipt)
+  catch Throwable
+    (trace service target/session $"memory recovery of ${target/round} failed: ${($to_str $err/.message)}"))
+  nil)
+
+(fn recover_memory [service]
+  (let targets [])
+  (map_for [id record] in service/runtime/sessions/index/.get
+    (let target (pending_target service ($to_str id) record))
+    (if ($present? target) (targets .push target)))
+  (for target in ($order/sort_by targets (fn [item] [item/finished item/session item/round]))
+    (replay_target service target))
+  nil)
+
+# ------------------------------------------------------- conversation deletion
+
+# Notes whose latest revision was learned in one of these sessions.
+(fn learned_in [service, ids]
+  (let found [])
+  (map_for [id note] in (memory_notes (service_events service))
+    (if (&& (live_status? note) ($present? note/source) (ids .contains? note/source/session))
+      (found .push note)))
+  ($order/sort_by found (fn [note] note/id)))
+
+# Runs before a conversation is removed. An admission that has not run is
+# settled first, because its only recovery reference is the session index entry
+# that deletion discards. The choice is explicit: "keep" leaves every note (with
+# its quoted evidence) and "forget" withdraws the ones learned here through the
+# ordinary floor-first path. Unloading never touches notes.
+(fn settle_for_deletion [service, ids, choice : Str]
+  (if ($present? service/unavailable/.get)
+    (return {^choice choice ^learned 0 ^forgotten 0 ^unavailable true}))
+  (for id in ids
+    (let record (require_record service/runtime/sessions id))
+    (let target (pending_target service id record))
+    (if ($present? target) (replay_target service target)))
+  (let notes (learned_in service ids))
+  (var forgotten 0)
+  (if (== choice "forget")
+    (for note in notes
+      (forget_note service note/id)
+      (set forgotten (+ forgotten 1))))
+  {^choice choice ^learned notes/.size ^forgotten forgotten})
+
+(fn open_memory_service [runtime]
+  (let service (MemoryService ^runtime runtime ^gate ($sync/gate) ^unavailable ($cell nil)))
+  (try
+    (apply_floor service)
+    (recover_memory service)
+  catch Throwable
+    (service/unavailable .set (bounded_excerpt ($to_str $err/.message))))
+  service)
+
+# --------------------------------------------------------------- host binding
+
+(fn memory_service_for [handle]
+  (let record (require_service handle))
+  (let service (record/runtime/services/values .get "memory"))
+  (if ($absent? service)
+    (fail (ServiceError ^code "unavailable" ^_msg "The memory service is not open.")))
+  service)
+
+(type HostedMemory ^^private ^props {^token Any}
+  (impl MemoryHost
+    (message search [query : Str, ^limit limit : Int = 5] : Any
+      (search_notes (memory_service_for self) query limit))
+    (message get [id : Str, ^revision revision = nil] : Any
+      (get_note (memory_service_for self) id revision))
+    (message sources [id : Str] : Any
+      (note_sources (memory_service_for self) id))
+    (message prepare_request [context] : Any
+      (prepare_request (memory_service_for self) context))
+    (message command [raw : Str] : Any
+      (operator_text (memory_service_for self) raw))
+    (message notes [^all all : Bool = false] : Any
+      ($map (list_notes (memory_service_for self) ^all all) (fn [note] (operator_view note))))
+    (message duplicates [] : Any
+      (note_duplicates (memory_service_for self)))
+    (message pin [id : Str, pinned : Bool] : Any
+      (set_pinned (memory_service_for self) id pinned))
+    (message correct [id : Str, text : Str, expected_revision : Int] : Any
+      (correct_note (memory_service_for self) id text expected_revision))
+    (message forget [id : Str] : Any
+      (forget_note (memory_service_for self) id))
+    (message merge [keep : Str, drop : Str] : Any
+      (merge_notes (memory_service_for self) keep drop))))
+
+(fn memory_host_binding [runtime]
+  (service_binding runtime "memory" (fn [token] (HostedMemory ^token token))))

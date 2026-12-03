@@ -1,0 +1,26 @@
+(mod workspace_instructions)
+(import Plugin PluginHost ^from "../plugin_api")
+(import contribute_doc ^from "../public/documentation")
+
+(fn render_file [file] : Str
+  (if (== file/status "loaded")
+    (if ($absent? file/text)
+      (return $"Workspace instructions (${file/path}) could not be reread from the round's capture. Tell the user."))
+    (return ($to_str "Workspace instructions from " file/path " (sha256 "
+      ($str/slice_bytes file/digest 0 12) "). They are the operator's project rules; follow them unless the user's request in this conversation says otherwise.\n" file/text)))
+  $"Workspace instructions file ${file/path} was not loaded: ${file/reason}. Do not guess its contents; tell the user if the missing rules matter.")
+
+(fn workspace_instructions [] : Plugin
+  (Plugin ^id "workspace_instructions"
+    ^provides [["prompt" "workspace_instructions"] ["docs" "harness/workspace_instructions"]]
+    ^activate (fn [host]
+      (host .PluginHost:contribute "prompt"
+        {^name "workspace_instructions"
+         ^summary "The operator's project rules from .gene-harness/AGENTS.md, captured once per round."
+         ^tags ["instructions" "rules" "prompt"] ^docs ["harness/workspace_instructions"]
+         ^render (fn [runtime metadata]
+           (if ($absent? metadata/workspace_instructions) "" else (render_file metadata/workspace_instructions)))})
+      (contribute_doc host "harness/workspace_instructions"
+        "Project rules the operator keeps in .gene-harness/AGENTS.md, and how they differ from memory."
+        "examples/gene-harness/docs/book/memory.md" ^section "Workspace instructions file"
+        ^tags ["instructions" "rules" "agents"]))))

@@ -21,6 +21,8 @@
 (import prompt_limit receipt_limit ^from "../web/contract")
 (import finish_turn run_round transcript ^from "../agents/turn_loop")
 (import next_request ^from "../agents/next_request")
+(import admit_round_memory ^from "./memory")
+(import capture_instructions ^from "./workspace_instructions")
 (import readiness_report resolve_selection session_settings ^from "../agents/provider_selection")
 (import validate_model_settings ^from "../public/models")
 (import ProviderError ^from "../plugin_api")
@@ -272,6 +274,15 @@
   # settles them. Never take a delegation gate here.
   (for superseded in superseded_receipts
     (dispatch_round_event controller/runtime "round/saved" {^session session ^receipt superseded}))
+  # A finished user round that proposed memory leaves a recovery hint in the
+  # session index before its receipt is published, so boot can find an
+  # admission that never ran without loading every finished session.
+  (if (&& (== receipt/state "done") ($present? receipt/memory_ref)
+          (!= ((require_record controller/runtime/sessions session) .get "memory_round") receipt/id))
+    (update_session controller/runtime/sessions session
+      {^memory_round receipt/id
+       ^memory_receipt_ref (write_body controller/runtime ($serde/write_data receipt))
+       ^memory_finished_at (?? receipt/finished_at "")}))
   (let retained (if (> receipts/.size receipt_limit)
     ($drop receipts (- receipts/.size receipt_limit)) else receipts))
   (let all {^next_seq ($math/max state/next_seq (+ receipt/submission_seq 1)) ^receipts retained})
@@ -368,6 +379,12 @@
   (let frame (controller/rounds/.get .get session))
   (frame .put "task" nil)
   (dispatch_round_event controller/runtime "round/saved" {^session session ^receipt saved})
+  # Admission follows the saved state and the cleanup above. It can never fail
+  # the round: a bad candidate is recorded, not raised.
+  (let memory controller/runtime/services/values/memory)
+  (if (&& ($present? memory) (== saved/state "done"))
+    (try (admit_round_memory memory session saved)
+      catch Throwable nil))
   saved)
 
 (fn start_round_task [controller : RoundController, session : Str, receipt, ^resume resume : Bool = false]
@@ -525,6 +542,9 @@
       ^request text
       ^turn_count 0
       ^accepted_at ($to_str ($now))})
+  # The project rules this round will run under, captured once.
+  (let instructions (capture_instructions controller/runtime))
+  (if ($present? instructions) (receipt .put "instructions" instructions))
   (if_not attachments/.empty? (receipt .put "media" attachments))
   (if ($present? checked_input) (receipt .put "input" checked_input))
   (if ($present? limits) (receipt .put "effective_limits" (copy_data limits)))

@@ -57,6 +57,8 @@
     (if (> runtime/body_users/.load 0) (return false))
     (let live {})
     (mark_body_references runtime (core_states runtime/events "workspace" "workspace") live)
+    # Unflushed memory notes are not yet in any persisted projection.
+    (mark_body_references runtime (core_states runtime/events "workspace" "memory") live)
     (map_for [id record] in runtime/sessions/index/.get
       (mark_body_references runtime (core_states runtime/events "session" ($to_str id)) live)
       (for event in (events_for runtime/events "session" ($to_str id))
@@ -366,7 +368,7 @@ ELIDED
 """))
 
 (fn compact_history [runtime, session : Str, instructions : Str, window_tokens : Int,
-                     summarize, ^policy policy]
+                     summarize, ^policy policy, ^memory_notice memory_notice = nil]
   (set policy (normalize_history_policy policy))
   (let state (history_state runtime session))
   (let trigger policy/trigger_bytes)
@@ -446,8 +448,12 @@ ELIDED
           """Earlier rounds summary:
 """
           media_note))
+      # Host-written control text, appended after the model's summary so a
+      # summary cannot drop it. Called only when a summary is actually made.
+      (let notice (if ($present? memory_notice) (memory_notice) else ""))
+      (let suffix (if (== notice "") "" else ($to_str "\n" notice)))
       (let available
-        (- (- (- target (context_bytes tail_state instructions)) ($str/byte_size prefix)) 1))
+        (- (- (- (- target (context_bytes tail_state instructions)) ($str/byte_size prefix)) ($str/byte_size suffix)) 1))
       (if (< available 160)
         (fail
           (HistoryError ^_msg "retained context cannot fit below the compaction target; increase the target or retain less history")))
@@ -462,6 +468,7 @@ ELIDED
                           ^role "system"
                           ^content ($to_str
                                      policy/summary_instructions
+                                     (if (== notice "") "" else ($to_str " " notice " Do not restate a withdrawn or replaced note as current."))
                                      " Return prose; do not execute code. Stay under "
                                      available
                                      " bytes.")}
@@ -490,8 +497,8 @@ ELIDED
         [
           {
             ^role "user"
-            ^content ($to_str prefix bounded)
-            ^settled ($to_str prefix bounded)
+            ^content ($to_str prefix bounded suffix)
+            ^settled ($to_str prefix bounded suffix)
             ^round "summary"
             ^turn 0
             ^media_refs media_refs}])

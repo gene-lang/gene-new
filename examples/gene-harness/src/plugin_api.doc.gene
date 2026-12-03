@@ -168,6 +168,30 @@
 
 {^for "src/plugin_api/CompositionHost:revert" ^doc "Reverts plugin `id` to `revision`, optionally guarded by `^expected`, and returns the result."}
 
+{^for "src/plugin_api/MemoryHost" ^doc "Protocol for workspace memory: ranked recall, exact note lookup, evidence sources, per-request delivery items and the operator `/memory` command. It exposes no write for notes; admission and the operator controls stay in the host."}
+
+{^for "src/plugin_api/MemoryHost:search" ^doc "Ranks active, applicable notes for `query` and returns at most `limit` views with their scores. A model session's call records that it received them, so later withdrawals reach it."}
+
+{^for "src/plugin_api/MemoryHost:get" ^doc "Returns one note by `id`, optionally at `revision`, or nil when it is unknown or forgotten."}
+
+{^for "src/plugin_api/MemoryHost:sources" ^doc "Returns the quoted evidence entries behind note `id`."}
+
+{^for "src/plugin_api/MemoryHost:prepare_request" ^doc "Returns the request items for a `request/prepare` context: withdrawal notices on every turn and, at the start of a round, admission feedback and relevant notes."}
+
+{^for "src/plugin_api/MemoryHost:command" ^doc "Runs the text of a `/memory` command and returns its display text."}
+
+{^for "src/plugin_api/MemoryHost:notes" ^doc "Operator listing: every live note, or with `^all` every note including superseded and forgotten ones, each with its quoted evidence. Reads here are not model exposure."}
+
+{^for "src/plugin_api/MemoryHost:duplicates" ^doc "Pairs of live notes with nearly the same text under different keys, most similar first. A score nominates a pair for the operator and never merges it."}
+
+{^for "src/plugin_api/MemoryHost:pin" ^doc "Pins or unpins an active note so it is always (or no longer always) injected."}
+
+{^for "src/plugin_api/MemoryHost:correct" ^doc "Replaces a note's text with a new operator-sourced revision, guarded by `expected_revision`."}
+
+{^for "src/plugin_api/MemoryHost:forget" ^doc "Withdraws a note: the deletion floor is written first, then the tombstone, and sessions that received it are told."}
+
+{^for "src/plugin_api/MemoryHost:merge" ^doc "Moves the evidence of note `drop` onto note `keep` and forgets `drop`."}
+
 {^for "src/plugin_api/DelegationHost" ^doc "Protocol for staging child sessions from a response. Calls need an active model response in an owned round and otherwise raise `DelegationError`."}
 
 {^for "src/plugin_api/DelegationHost:stage" ^doc "Stages a delegation described by `request` and returns its record."}

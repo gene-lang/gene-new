@@ -74,6 +74,21 @@
 
 # One ignorable trace per quick decision (docs/book/decisions.md). It never carries
 # the state that was judged.
+# One round's (or one operator action's) memory changes, applied together by the
+# memory/batch reducer in state.gene.
+(fn validate_memory_batch_event [payload]
+  (require_event_fields payload ["type" "kind" "decisions" "changes"] "memory/batch")
+  (if_not (["admitted" "rejected" "admission_error" "operator"] .contains? payload/kind)
+    ($panic "memory/batch kind is not recognised"))
+  (if (|| (!= ($head payload/changes) List) (!= ($head payload/decisions) List))
+    ($panic "memory/batch decisions and changes must be lists"))
+  (for change in payload/changes
+    (if (|| (!= ($head change) Map) (!= ($head change/key) Str))
+      ($panic "memory/batch changes need a text key")))
+  (if (&& (== payload/kind "admitted") (!= ($head payload/round) Str))
+    ($panic "an admitted memory/batch names its round"))
+  payload)
+
 (fn validate_decision_event [payload]
   (require_event_fields payload ["type" "use" "status" "latency_ms"] "decision")
   (if ($present? payload/state)
@@ -108,4 +123,5 @@
     #{^name "card/action" ^version 1 ^!ignorable ^origin "core" ^owner "core" ^schema validate_core_state_event}
     #{^name "delegation/state" ^version 1 ^!ignorable ^origin "core" ^owner "core" ^schema validate_core_state_event}
     #{^name "feature/record" ^version 1 ^!ignorable ^origin "core" ^owner "core" ^schema validate_core_state_event}
+    #{^name "memory/batch" ^version 1 ^!ignorable ^origin "core" ^owner "core" ^schema validate_memory_batch_event}
     #{^name "decision" ^version 1 ^^ignorable ^origin "core" ^owner "core" ^schema validate_decision_event}])

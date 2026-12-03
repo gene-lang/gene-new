@@ -1,0 +1,234 @@
+# Tests src/agents/memory_contract.gene and the literal ^memory capture path.
+(import $test/[assert_equal describe it run])
+(import
+  data_problem
+  parse_proposal
+  plan_admission
+  rank_notes
+  evidence_entry
+  candidate_id
+  pinned_notes
+  likely_duplicates
+  text_similarity
+  provenance_of
+  render_notice
+  ^from "../../../src/agents/memory_contract")
+(import
+  Outcome
+  captured_memory
+  memory_capture_at
+  new_turn_items
+  rewrite_prompt_calls
+  validate_outcome
+  ^from "../../../src/agents/outcome")
+(import memory_deferral_item ^from "../../../src/agents/turn_participation")
+(import split_response ^from "../../../src/agents/response")
+(import evaluate_response ^from "../../../src/agents/eval_site")
+
+(const at "2026-10-31T10:00:00Z")
+
+(fn sqlite [^evidence evidence = ["user.request"] ^key key = "storage.primary"]
+  {^kind "decision" ^key key ^text "This project uses SQLite." ^evidence evidence})
+
+(fn parse [data] (parse_proposal data))
+(fn sized [items] items/.size)
+
+(fn user_evidence []
+  (let resolved {})
+  (resolved .put "0" [(evidence_entry "user.request" "user_prompt" "We use SQLite.")])
+  resolved)
+
+(fn plan [candidates, notes, resolved, ^round round = "r1"]
+  (plan_admission candidates notes resolved (fn [id] false) ^round_id round ^at at ^session "s" ^turn 1))
+
+(fn apply_plan [notes, result]
+  (for change in result/changes
+    (if ($present? change/state) (notes .put change/state/id change/state)))
+  notes)
+
+(describe "Memory contract"
+  (it "treats nothing, nil and an empty list as no proposal" []
+    (assert_equal (/candidates (parse nil)) [])
+    (assert_equal (/rejections (parse [])) []))
+
+  (it "normalizes a candidate and rejects a bad one without losing the good one" []
+    (let parsed (parse (quote [{^kind "fact" ^key " Db.Engine " ^text "  SQLite.  " ^evidence ["user.request"] ^tags ["DB"]}
+                               {^kind "gossip" ^key "x" ^text "t" ^evidence ["user.request"]}])))
+    (assert_equal parsed/candidates/.size 1)
+    (assert_equal parsed/candidates/0/key "db.engine")
+    (assert_equal parsed/candidates/0/text "SQLite.")
+    (assert_equal parsed/candidates/0/tags ["db"])
+    (assert_equal parsed/rejections/.size 1)
+    (assert_equal parsed/rejections/0/index 1))
+
+  (it "rejects executable forms, symbols and non-lists as a whole" []
+    ($assert ($present? (data_problem (quote [(call 1)]))))
+    ($assert ($present? (data_problem (quote [{^kind sym}]))))
+    (assert_equal (/index (/0 (/rejections (parse (quote {^kind "fact"}))))) -1)
+    (assert_equal (/index (/0 (/rejections (parse (quote [{^kind "fact" ^text (read_file "x")}]))))) -1))
+
+  (it "enforces candidate, text, evidence and field bounds" []
+    (let too_many [])
+    (for index in [1 2 3 4 5 6] (too_many .push (sqlite ^key $"k.${index}")))
+    (assert_equal (/index (/0 (/rejections (parse too_many)))) -1)
+    (let long ($str/join ($map ($into ($range 0 1025) []) (fn [i] "x")) ""))
+    (let wide (parse [{^kind "fact" ^key "a.b" ^text long ^evidence ["user.request"]}]))
+    ($assert (== wide/candidates/.size 0))
+    (let extra (parse (quote [{^kind "fact" ^key "a.b" ^text "t" ^evidence ["user.request"] ^id "mem_x"}])))
+    ($assert ($str/contains? extra/rejections/0/reason "unknown candidate field id"))
+    (let none (parse (quote [{^kind "fact" ^key "a.b" ^text "t" ^evidence []}])))
+    ($assert ($str/contains? none/rejections/0/reason "evidence"))
+    (let half (parse (quote [{^kind "fact" ^key "a.b" ^text "t" ^evidence ["user.request"] ^replaces "mem_x"}])))
+    ($assert ($str/contains? half/rejections/0/reason "expected_revision")))
+
+  (it "labels user input as a statement and anything else as an inference" []
+    (assert_equal (provenance_of [(evidence_entry "user.request" "user_prompt" "x")]) "user_statement")
+    (assert_equal (provenance_of [(evidence_entry "user.request" "user_prompt" "x")
+                                  (evidence_entry "3.tests" "response_output" "ok")]) "inference"))
+
+  (it "saves once for identical statements and merges new evidence without a duplicate note" []
+    (let candidates (/candidates (parse [(sqlite) (sqlite ^key "db.engine")])))
+    (let resolved (user_evidence))
+    (resolved .put "1" [(evidence_entry "1.tests" "response_output" "passed")])
+    (let result (plan candidates {} resolved))
+    (assert_equal (/decision (/0 result/decisions)) "saved")
+    (assert_equal (/decision (/1 result/decisions)) "updated")
+    (var note nil)
+    (for change in result/changes
+      (if ($str/starts_with? change/key "note/") (set note change/state)))
+    (assert_equal note/revision 2)
+    (assert_equal note/evidence/.size 2))
+
+  (it "reports a duplicate without a change when nothing new is learned" []
+    (let notes (apply_plan {} (plan (/candidates (parse [(sqlite)])) {} (user_evidence))))
+    (let again (plan (/candidates (parse [(sqlite)])) notes (user_evidence) ^round "r2"))
+    (assert_equal (/decision (/0 again/decisions)) "duplicate")
+    (assert_equal again/changes []))
+
+  (it "stores a different statement under an active key as a conflict" []
+    (let notes (apply_plan {} (plan (/candidates (parse [(sqlite)])) {} (user_evidence))))
+    (let rival (parse [{^kind "decision" ^key "storage.primary" ^text "Use Postgres." ^evidence ["user.request"]}]))
+    (let result (plan rival/candidates notes (user_evidence) ^round "r2"))
+    (assert_equal (/decision (/0 result/decisions)) "conflict")
+    (assert_equal (/status (/state (/0 result/changes))) "conflicted"))
+
+  (it "replaces by compare-and-set and keeps the old revision" []
+    (let notes (apply_plan {} (plan (/candidates (parse [(sqlite)])) {} (user_evidence))))
+    (let id (candidate_id "r1" 0))
+    (let correction (parse [{^kind "decision" ^key "storage.primary" ^text "Use Postgres." ^evidence ["user.request"]
+                             ^replaces id ^expected_revision 1}]))
+    (let result (plan correction/candidates notes (user_evidence) ^round "r2"))
+    (assert_equal (/decision (/0 result/decisions)) "updated")
+    (assert_equal result/seq 1)
+    (var current nil)
+    (var older nil)
+    (for change in result/changes
+      (if (== change/key $"note/${id}") (set current change/state))
+      (if (== change/key $"rev/${id}/1") (set older change/state)))
+    (assert_equal current/revision 2)
+    (assert_equal current/status "active")
+    (assert_equal current/change_seq 1)
+    (assert_equal older/status "superseded")
+    (let stale (parse [{^kind "decision" ^key "storage.primary" ^text "Use MySQL." ^evidence ["user.request"]
+                        ^replaces id ^expected_revision 7}]))
+    (let lost (plan stale/candidates notes (user_evidence) ^round "r3"))
+    (assert_equal (/decision (/0 lost/decisions)) "conflict")
+    (let missing (parse [{^kind "fact" ^key "a.b" ^text "x" ^evidence ["user.request"] ^replaces "mem_nope" ^expected_revision 1}]))
+    (assert_equal (/decision (/0 (/decisions (plan missing/candidates notes (user_evidence) ^round "r4")))) "rejected"))
+
+  (it "never re-admits a withdrawn candidate" []
+    (let candidates (/candidates (parse [(sqlite)])))
+    (let result (plan_admission candidates {} (user_evidence) (fn [id] (== id (candidate_id "r1" 0)))
+      ^round_id "r1" ^at at ^session "s"))
+    (assert_equal (/decision (/0 result/decisions)) "rejected")
+    (assert_equal result/changes []))
+
+  (it "ranks by key, tags and text, ignores inactive notes, and honors pins" []
+    (var notes {})
+    (set notes (apply_plan notes (plan (/candidates (parse [(sqlite)])) {} (user_evidence))))
+    (let other (parse [{^kind "lesson" ^key "csv.import" ^text "Reject empty headers." ^evidence ["user.request"] ^tags ["csv"]}]))
+    (set notes (apply_plan notes (plan other/candidates notes (user_evidence) ^round "r2")))
+    (let hits (rank_notes notes "how do we import csv headers" ^limit 5))
+    (assert_equal hits/.size 1)
+    (assert_equal hits/0/note/key "csv.import")
+    (assert_equal (sized (rank_notes notes "unrelated astronomy question")) 0)
+    (let sqlite_id (candidate_id "r1" 0))
+    (let pinned (($freeze_shallow (notes .get sqlite_id)) .assoc "pinned" true))
+    (notes .put sqlite_id pinned)
+    (assert_equal (sized (pinned_notes notes)) 1)
+    (let forgotten (($freeze_shallow pinned) .assoc "status" "forgotten"))
+    (notes .put sqlite_id forgotten)
+    (assert_equal (sized (rank_notes notes "sqlite storage")) 0)
+    (assert_equal (sized (pinned_notes notes)) 0))
+
+  (it "nominates near-duplicates under different keys and ignores unrelated or same-key notes" []
+    (var notes {})
+    (set notes (apply_plan notes (plan (/candidates (parse [(sqlite)])) {} (user_evidence))))
+    (let near (parse [{^kind "decision" ^key "db.engine" ^text "This project uses SQLite for storage." ^evidence ["user.request"]}
+                      {^kind "fact" ^key "ci.runner" ^text "Builds run on the large Linux runner." ^evidence ["user.request"]}]))
+    (let resolved (user_evidence))
+    (resolved .put "1" (resolved .get "0"))
+    (set notes (apply_plan notes (plan near/candidates notes resolved ^round "r2")))
+    (let pairs (likely_duplicates notes))
+    (assert_equal (sized pairs) 1)
+    ($assert (>= (/score (pairs .get 0)) 0.6))
+    ($assert (< (text_similarity "SQLite storage." "Linux runner builds") 0.2))
+    (assert_equal (text_similarity "" "") 0.0))
+
+  (it "renders a withdrawal notice that names the note and its date" []
+    (let text (render_notice {^state "forgotten" ^ref "mem_x@2" ^key "storage.primary" ^at at}))
+    ($assert ($str/contains? text "mem_x@2 (storage.primary) was withdrawn by the operator on 2026-10-31"))))
+
+(describe "Literal memory capture"
+  (it "quotes the memory subtree so nothing inside it runs" []
+    (let ran ($cell false))
+    (let turn (new_turn_items 1))
+    (let environment
+      (env ^bindings {^Outcome Outcome ^mark (fn [] (ran .set true) "computed")
+                      ^memory_capture_at (fn [line data] (memory_capture_at turn line data))}))
+    (let response (split_response "(Outcome ^^done ^reply \"Hi.\" ^memory [{^kind \"fact\" ^key \"a.b\" ^text (mark) ^evidence [\"user.request\"]}])"))
+    (let forms (rewrite_prompt_calls response/forms))
+    (let value (evaluate_response `(do %forms...) environment))
+    ($assert (! ran/.get) "the memory expression ran")
+    (let outcome (/outcome (validate_outcome turn value)))
+    (let captured (captured_memory turn outcome/memory))
+    ($assert ($present? captured/data))
+    ($assert ($present? (data_problem captured/data))))
+
+  (it "accepts a literal list through the capture path only" []
+    (let turn (new_turn_items 1))
+    (let environment
+      (env ^bindings {^Outcome Outcome ^memory_capture_at (fn [line data] (memory_capture_at turn line data))}))
+    (let response (split_response "(Outcome ^^done ^reply \"Hi.\" ^memory [{^kind \"fact\" ^key \"a.b\" ^text \"t\" ^evidence [\"user.request\"]}])"))
+    (let forms (rewrite_prompt_calls response/forms))
+    (let value (evaluate_response `(do %forms...) environment))
+    (let outcome (/outcome (validate_outcome turn value)))
+    (let captured (captured_memory turn outcome/memory))
+    (assert_equal (sized (/candidates (parse_proposal captured/data))) 1)
+    # A forged value, or a capture from another turn, is not memory.
+    ($assert ($present? (/error (captured_memory turn "forged"))))
+    (let other (new_turn_items 2))
+    ($assert ($present? (/error (captured_memory other outcome/memory))))
+    (assert_equal (captured_memory turn nil) {}))
+
+  (it "keeps the proposal when a done is turned back into a continuation" []
+    (let turn (new_turn_items 1))
+    (turn/media .set [{^id "m"}])
+    (let checked (validate_outcome turn (Outcome ^^done ^reply "Hi." ^memory (memory_capture_at turn 1 [1]))))
+    (assert_equal checked/kind "continue")
+    ($assert checked/rejected_done)
+    ($assert ($present? checked/outcome/memory))))
+
+(describe "Memory and deferred completion"
+  (it "tells only a user round to repeat a dropped proposal in the final done" []
+    (let result {^validated {^outcome (Outcome ^^done ^reply "Hi." ^memory 1)} ^turn {^turn 4}})
+    (let item (memory_deferral_item {^context {^round {^initiator "user"}}} result))
+    (assert_equal item/id "4.memory_notice")
+    ($assert ($str/contains? item/value "include them again in the final done"))
+    (assert_equal (memory_deferral_item {^context {^round {^initiator "parent:x"}}} result) nil)
+    (assert_equal (memory_deferral_item {^context {^round {^initiator "user"}}}
+      {^validated {^outcome (Outcome ^^done ^reply "Hi.")} ^turn {^turn 4}}) nil)))
+
+(fn main [args] : Int
+  (let result (run ^name (?? args/0 "")))
+  result/exit_code)

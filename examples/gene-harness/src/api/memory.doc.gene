@@ -1,0 +1,16 @@
+(mod memory @doc "Functions of the `memory` plugin for reading this workspace's remembered notes. Notes are saved from a final `done` through `^memory` (see `(doc \"harness/memory\")`), never by these functions. A note is reference data with a source and a date; an `inference` is a hypothesis, and current instructions govern. Calls from response code record which revisions this session received, so a later withdrawal reaches it.")
+
+(fn memory_search [query : Str ^limit = nil] : Any
+  @for "src/api/memory/memory_search"
+  @doc "Ranks the workspace's active, currently applicable notes against `query` by key, tag and text overlap and returns at most `^limit` (default 5, at most 20) views `{^id ^revision ^status ^kind ^key ^text ^tags ^provenance ^pinned ^recorded_at ^valid_until ^evidence_count ^score}`, best first. An empty list means nothing relevant is remembered; do not invent a note."
+  nil)
+
+(fn memory_get [id : Str ^revision = nil] : Any
+  @for "src/api/memory/memory_get"
+  @doc "Returns the view of note `id`, or of its older `^revision`, in the shape `memory_search` uses. It returns nil for an unknown note and for a forgotten one, whatever revision is asked for."
+  nil)
+
+(fn memory_sources [id : Str] : Any
+  @for "src/api/memory/memory_sources"
+  @doc "Returns the evidence behind note `id` as a list of `{^handle ^source_class ^digest ^excerpt ^turn}`. The excerpt is a bounded quote of the user prompt, operator answer or response output the note was written from; a quote shows where a claim came from, not that it is true. Returns nil for an unknown or forgotten note."
+  nil)

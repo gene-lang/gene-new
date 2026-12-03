@@ -92,8 +92,16 @@
   ($dom/set_attribute menu/panel "aria-label" "Delete conversation")
   ($dom/append menu/panel ($dom/render `(strong %$"Delete “${(text menu/session/title)}”?")))
   ($dom/append menu/panel ($dom/render `(p "This permanently deletes the conversation and any child conversations.")))
+  # Notes the agent saved from this conversation outlive it by default, with
+  # their quoted evidence. The operator can withdraw them in the same step.
+  ($dom/append menu/panel ($dom/render `(p "Notes learned in this conversation are kept, with their quoted evidence, unless you choose to forget them.")))
+  (var forget_box : EventTarget ($dom/render `(input ^type "checkbox" ^aria-label "Forget notes learned in this conversation")))
+  (var forget_label ($dom/render `(label "Forget notes learned in this conversation")))
+  ($dom/append forget_label forget_box)
+  ($dom/append menu/panel forget_label)
   (var confirm ($dom/render `(button ^type "button" ^class_name "danger"
-    ^on_click %(fn [event : Any] : Nil (mutate_session menu "DELETE" {})) "Delete")))
+    ^on_click %(fn [event : Any] : Nil
+      (mutate_session menu "DELETE" {^memory (if forget_box/checked "forget" else "keep")})) "Delete")))
   ($dom/append menu/panel confirm)
   ($dom/append menu/panel ($dom/render `(button ^type "button"
     ^on_click %(fn [event : Any] : Nil (close_session_menu menu true)) "Cancel")))

@@ -13,7 +13,7 @@
 
 # Host views are always listed; these specs exercise optional plugin views.
 (fn plugin_views [status]
-  ($filter status/components (fn [view] (! (["settings" "theme"] .contains? view/name)))))
+  ($filter status/components (fn [view] (! (["settings" "theme" "memory"] .contains? view/name)))))
 
 (fn wait_command [service, session, record]
   (service/runtime/services/values/commands/watchers/.get .get $"${session}:${record/id}"; .join)
