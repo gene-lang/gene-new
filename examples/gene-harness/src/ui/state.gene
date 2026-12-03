@@ -45,7 +45,7 @@
     (normalized .put key (validate_theme_colors colors declared)))
   normalized)
 
-(fn validate_ui_settings [value, declared = []]
+(fn validate_ui_settings [value]
   (if (!= ($head value) Map) (ui_error "invalid_request" "UI settings must be a map."))
   (let result {^enabled (== value/enabled true) ^layout (?? value/layout "chat")
     ^default_view (?? value/default_view "")
@@ -60,7 +60,6 @@
   (if (|| (!= ($head result/default_view) Str)
           (&& (!= result/default_view "") ($absent? (#"^[a-z][a-z0-9_]{0,79}$" .match result/default_view))))
     (ui_error "invalid_request" "Default view must be a registered view name or harness."))
-  (result .put "tokens" (validate_theme result/tokens declared))
   result)
 
 (fn ui_record [snapshot, registry : Str, name : Str]

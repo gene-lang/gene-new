@@ -400,18 +400,17 @@
       (child_args .push ($to_str restart_port)))
 
     (if_not hosting
-      (do
-        (let out ($io/pipe))
-        (let err ($io/pipe))
-        (let task ($os/exec_stream_async ^env child_environment
-          (?? ($os/env? "GENE_BINARY") ($os/executable_path))
-          child_args... ^stdout_pipe out/1 ^stderr_pipe err/1))
-        (let stdout_drain (spawn ^lane root (drain_raw out/0)))
-        (let stderr_drain (spawn ^lane root (drain_raw err/0 ^stderr true)))
-        (let result (try (await task) ensure (if_not task/.done? task/.cancel task/.join)))
-        (await stdout_drain)
-        (await stderr_drain)
-        (return result/status)))
+      (let out ($io/pipe))
+      (let err ($io/pipe))
+      (let task ($os/exec_stream_async ^env child_environment
+        (?? ($os/env? "GENE_BINARY") ($os/executable_path))
+        child_args... ^stdout_pipe out/1 ^stderr_pipe err/1))
+      (let stdout_drain (spawn ^lane root (drain_raw out/0)))
+      (let stderr_drain (spawn ^lane root (drain_raw err/0 ^stderr true)))
+      (let result (try (await task) ensure (if_not task/.done? task/.cancel task/.join)))
+      (await stdout_drain)
+      (await stderr_drain)
+      (return result/status))
 
     (send_launcher "supervisor/child_started" "host child started"
       {^workspace workspace} {^supervised true ^recovery recovery} "info")
@@ -474,6 +473,7 @@
   0
   ensure
     (if ($present? writer)
-      (do (send_control {^kind "stop"}) (await writer)))
+      (send_control {^kind "stop"})
+      (await writer))
     (if ($present? logger) (close_host_log logger))
     (if ($present? launch_lock) launch_lock/.close)))

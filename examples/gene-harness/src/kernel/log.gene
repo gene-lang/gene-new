@@ -281,15 +281,13 @@
                      level : Str = "", event = nil] : Nil
   (let merged (effective_target st target))
   (let attempts (try
-    (do
-      (if (|| (!= ($head type) Str) (! ($str/contains? type "/")))
-        (fail (Error ^_msg "a log type is family/name")))
-      (if_not (known_type? type)
-        (fail (Error ^_msg $"unknown log type ${type}")))
-      (let missing (missing_target type merged))
-      (if (!= missing "")
-        (fail (Error ^_msg $"${type} requires target key ${missing}")))
-      nil)
+    (if (|| (!= ($head type) Str) (! ($str/contains? type "/")))
+      (fail (Error ^_msg "a log type is family/name")))
+    (if_not (known_type? type)
+      (fail (Error ^_msg $"unknown log type ${type}")))
+    (let missing (missing_target type merged))
+    (if (!= missing "")
+      (fail (Error ^_msg $"${type} requires target key ${missing}")))
     catch Error $err/.message))
   (if ($present? attempts)
     (if st/strict (fail (Error ^_msg attempts)))
@@ -297,10 +295,9 @@
     (return nil))
   (let chosen (if (== level "") (default_level type) else level))
   (if_not (level_valid? chosen)
-    (do
-      (if st/strict (fail (Error ^_msg $"unknown log level ${chosen}")))
-      (emit_invalid st type target $"unknown log level ${chosen}")
-      (return nil)))
+    (if st/strict (fail (Error ^_msg $"unknown log level ${chosen}")))
+    (emit_invalid st type target $"unknown log level ${chosen}")
+    (return nil))
   (if_not (allows? st type chosen) (return nil))
   (let record
     (make_record st/run (+ st/seq 1) ($os/wall_ms) chosen type

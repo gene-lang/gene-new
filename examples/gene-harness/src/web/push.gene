@@ -118,7 +118,8 @@
 (fn send_record_log [hub : PushHub, peer, record] : Nil
   (if (|| peer/closed peer/safe) (return))
   (if_not (flush_log_gap hub peer record)
-    (do (note_log_drop peer record) (return)))
+    (note_log_drop peer record)
+    (return))
   (let outcome (send_log_frame hub peer "log" record))
   (if (== outcome "closed")
     (peer .put "closed" true)
@@ -132,8 +133,7 @@
       (let gap (log_gap_record message))
       (if ($present? gap) (send_record_log hub peer gap))
       (send_record_log hub peer message/record))
-    catch ChannelClosed nil)
-  nil)
+  catch ChannelClosed nil))
 
 (fn add_peer [hub : PushHub, connection, session : Str, expires : Int, ^safe safe : Bool = false, ^client_id client_id : Str = ""]
   (var peer {^connection connection ^session session ^expires expires

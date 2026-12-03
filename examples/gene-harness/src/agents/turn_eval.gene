@@ -114,10 +114,9 @@
       (- ($str/byte_size first_line) ($str/byte_size symbol_prefix))))))
   (let call_prefix "cannot call ")
   (if ($str/starts_with? first_line call_prefix)
-    (do
-      (let rest ($str/slice_bytes first_line ($str/byte_size call_prefix)
-        (- ($str/byte_size first_line) ($str/byte_size call_prefix))))
-      (return ($str/trim (?? (($str/split rest ":") .get 0) "")))))
+    (let rest ($str/slice_bytes first_line ($str/byte_size call_prefix)
+      (- ($str/byte_size first_line) ($str/byte_size call_prefix))))
+    (return ($str/trim (?? (($str/split rest ":") .get 0) ""))))
   nil)
 
 (fn wait_mode_symbol? [forms, name : Str] : Bool
@@ -136,9 +135,8 @@
   (let first_line (?? (($str/split message "\n") .get 0) ""))
   (let parts ($str/split first_line " expects "))
   (if (== parts/.size 2)
-    (do
-      (let subject ($str/trim (?? (parts .get 0) "")))
-      (if (&& (!= subject "") (! ($str/contains? subject " "))) (return subject))))
+    (let subject ($str/trim (?? (parts .get 0) "")))
+    (if (&& (!= subject "") (! ($str/contains? subject " "))) (return subject)))
   nil)
 
 (fn fault_note [message : Str, code : Str] : Str
@@ -255,37 +253,35 @@
         "A function was called with the wrong number of arguments. Options are ^name value or ^^flag written in the call, never a map: (register_plugin ^^replace \"id\" source) works, and a trailing {^^replace} counts as one more argument. Check the signature with ($docs/search \"name\")."
         (repair_page idioms_page))))
   (if ($present? subject)
-    (do
-      (for fix in expects_fixes
-        (if (== subject fix/0)
-          (return ($to_str fix/1 (repair_page idioms_page)))))
-      (let term ($last ($str/split subject "/")))
-      (let lookup
-        (if (!= (#"^[A-Za-z_][A-Za-z0-9_?]*$" .match term) nil)
-          ($to_str " Look up its signature with ($docs/search \"" term "\").")
-          else ""))
-      (return
-        ($to_str subject " was given a value of the wrong type." lookup
-          " Bind the argument with let and print its type, ($head value), before using it again."
-          (repair_page "book/responses/repair_hints")))))
+    (for fix in expects_fixes
+      (if (== subject fix/0)
+        (return ($to_str fix/1 (repair_page idioms_page)))))
+    (let term ($last ($str/split subject "/")))
+    (let lookup
+      (if (!= (#"^[A-Za-z_][A-Za-z0-9_?]*$" .match term) nil)
+        ($to_str " Look up its signature with ($docs/search \"" term "\").")
+        else ""))
+    (return
+      ($to_str subject " was given a value of the wrong type." lookup
+        " Bind the argument with let and print its type, ($head value), before using it again."
+        (repair_page "book/responses/repair_hints"))))
   (if ($present? name)
-    (do
-      (if (&& (|| (== name "all") (== name "any")) (wait_mode_symbol? forms name))
-        (return
-          ($to_str
-            $"Outcome ^wait takes a string: write ^wait \"${name}\", not ^wait ${name}, or a list of ids."
-            (repair_page "book/delegation/start_children_and_wait"))))
-      (for fix in name_fixes
-        (if (== name fix/0)
-          (return ($to_str fix/1 (repair_page (?? (fix .get 2) "book/responses/names_bound_in_a_response"))))))
-      (if (== name "ui_available_views")
-        (return ($to_str
-          "List published workspace views with (discover \"\" ^kind \"web_components\"). Use the exact name of a view or panel. When you just registered a plugin, wait for its [N.plugins] result before previewing it."
-          (repair_page "book/ui/publication"))))
+    (if (&& (|| (== name "all") (== name "any")) (wait_mode_symbol? forms name))
       (return
         ($to_str
-          ($to_str name " is not bound in a response. For active Harness and plugin functions, use (discover \"" name "\" ^kind \"functions\"). For Gene standard-library names use ($docs/search \"" name "\"); built-ins carry their $ prefix, for example $to_str and $size.")
-          (repair_page "book/responses/names_bound_in_a_response")))))
+          $"Outcome ^wait takes a string: write ^wait \"${name}\", not ^wait ${name}, or a list of ids."
+          (repair_page "book/delegation/start_children_and_wait"))))
+    (for fix in name_fixes
+      (if (== name fix/0)
+        (return ($to_str fix/1 (repair_page (?? (fix .get 2) "book/responses/names_bound_in_a_response"))))))
+    (if (== name "ui_available_views")
+      (return ($to_str
+        "List published workspace views with (discover \"\" ^kind \"web_components\"). Use the exact name of a view or panel. When you just registered a plugin, wait for its [N.plugins] result before previewing it."
+        (repair_page "book/ui/publication"))))
+    (return
+      ($to_str
+        ($to_str name " is not bound in a response. For active Harness and plugin functions, use (discover \"" name "\" ^kind \"functions\"). For Gene standard-library names use ($docs/search \"" name "\"); built-ins carry their $ prefix, for example $to_str and $size.")
+        (repair_page "book/responses/names_bound_in_a_response"))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "session/"))
     (return ($to_str "Property paths are values, not calls: write session/id, not (session/id)." (repair_page "book/objects/read_by_property_path"))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "workspace/"))
@@ -469,26 +465,24 @@
         """
 Return executable Gene code only. Put any prose preamble in # comments; evaluation stopped at this symbol.""")))
   (if ($present? error)
-    (do
-      (let hint
-        (if prose
-          ($to_str
-            "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
-            (repair_page "book/responses/forms_and_comments_only"))
-          else
-          (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response ^code (if ($present? response) response/code else ""))))
-      (if (!= hint "")
-        (set error ($to_str error "\n\n[repair]\n" hint)))))
+    (let hint
+      (if prose
+        ($to_str
+          "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
+          (repair_page "book/responses/forms_and_comments_only"))
+        else
+        (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response ^code (if ($present? response) response/code else ""))))
+    (if (!= hint "")
+      (set error ($to_str error "\n\n[repair]\n" hint))))
   (let patch_text (if ($absent? patch_result) nil else patch_result/text))
   # A model that prints to the console expects to read it next turn. Say once, in the
   # next request, that it will not: otherwise it proceeds as if it had seen a result.
   (if (&& ($present? validated) ($absent? error) (== validated/kind "continue")
           (== ($size turn/items/.get) 0) (> ($size console/.get) 0))
-    (do
-      (let pending turn/items/.get)
-      (pending .push
-        {^id $"${number}.console_not_shown" ^line nil ^form nil ^function nil
-         ^value "Your ($println ...) output from this turn was not shown to you: it goes to the operator's console. This turn appended nothing, so you have seen no result. Put each value you need next turn in (append_prompt \"label\" value)."})))
+    (let pending turn/items/.get)
+    (pending .push
+      {^id $"${number}.console_not_shown" ^line nil ^form nil ^function nil
+        ^value "Your ($println ...) output from this turn was not shown to you: it goes to the operator's console. This turn appended nothing, so you have seen no result. Put each value you need next turn in (append_prompt \"label\" value)."}))
   (let request (if (|| cancelled (&& ($present? validated) (== validated/kind "done"))) ""
     else (render_request turn validated ^patch patch_text ^error error ^error_line error_line ^result_line last_line)))
   (let kind (if cancelled

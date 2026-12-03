@@ -681,15 +681,14 @@
     # paused the round (an unchanged failure loop at its boundary) already
     # stopped it, with the evidence, so it takes precedence.
     (if (== result/kind "error")
-      (do
-        (let signature (error_signature result/error))
-        (set consecutive_errors (+ consecutive_errors 1))
-        (set repeated_errors (if (== signature last_signature) (+ repeated_errors 1) else 1))
-        (set last_signature signature))
-      else
-        (set consecutive_errors 0)
-        (set repeated_errors 0)
-        (set last_signature nil))
+      (let signature (error_signature result/error))
+      (set consecutive_errors (+ consecutive_errors 1))
+      (set repeated_errors (if (== signature last_signature) (+ repeated_errors 1) else 1))
+      (set last_signature signature)
+    else
+      (set consecutive_errors 0)
+      (set repeated_errors 0)
+      (set last_signature nil))
     (if (&& (|| (>= repeated_errors repeated_error_limit) (>= consecutive_errors consecutive_error_limit))
             ($absent? pause))
       (flush_event_store runtime/events)

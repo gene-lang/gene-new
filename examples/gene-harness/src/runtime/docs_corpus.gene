@@ -60,16 +60,15 @@
 
 (fn remove_tree [path : Str]
   (if ($fs/exists? path)
-    (do
-      (let dirs [])
-      (for entry in ($fs/walk path)
-        (if (== entry/kind "file")
-          ($fs/remove ($path/join path entry/relative_path))
-          else
-          (dirs .push entry)))
-      (for entry in ($order/sort_by dirs (fn [entry] (- ($str/byte_size entry/relative_path))))
-        ($fs/remove_dir ($path/join path entry/relative_path)))
-      ($fs/remove_dir path))))
+    (let dirs [])
+    (for entry in ($fs/walk path)
+      (if (== entry/kind "file")
+        ($fs/remove ($path/join path entry/relative_path))
+        else
+        (dirs .push entry)))
+    (for entry in ($order/sort_by dirs (fn [entry] (- ($str/byte_size entry/relative_path))))
+      ($fs/remove_dir ($path/join path entry/relative_path)))
+    ($fs/remove_dir path)))
 
 (fn build_corpus [package_root : Str, target : Str]
   # Build beside the target and rename, so a reader never sees a half-written
@@ -80,10 +79,9 @@
   (let result (await ($os/exec_async program "doc" "build" package_root "--out" staging
     ^timeout_ms 600000 ^max_bytes 1048576)))
   (if (!= result/status 0)
-    (do
-      (remove_tree staging)
-      (fail (HarnessError ^code "docs_unavailable"
-        ^_msg $"The documentation corpus did not build (gene doc build exited ${result/status}): ${($str/trim (?? result/stderr result/stdout))}"))))
+    (remove_tree staging)
+    (fail (HarnessError ^code "docs_unavailable"
+      ^_msg $"The documentation corpus did not build (gene doc build exited ${result/status}): ${($str/trim (?? result/stderr result/stdout))}")))
   (if (corpus_ready? target)
     (remove_tree staging)
     else
@@ -96,18 +94,16 @@
   (let package_root state/package_root)
   (let target ($path/join state/state_root "docs" (corpus_key package_root)))
   (if (corpus_ready? target)
-    (do
-      (state/dir .set target)
-      (return target)))
+    (state/dir .set target)
+    (return target))
   (let running state/task/.get)
   (let task
     (if ($present? running)
       running
-      else
-      (do
-        (let started (spawn ^lane root (build_corpus package_root target)))
-        (state/task .set started)
-        started)))
+    else
+      (let started (spawn ^lane root (build_corpus package_root target)))
+      (state/task .set started)
+      started))
   (try
     (await task)
   ensure
@@ -199,10 +195,9 @@
 (fn corpus_page [state, id : Str] : Str
   (let dir (ensure_corpus state))
   (if (== id "index")
-    (do
-      (let index (page_path dir id))
-      (if (! (resolved_inside? dir index)) (unknown_page dir id))
-      (return ($fs/read_text index))))
+    (let index (page_path dir id))
+    (if (! (resolved_inside? dir index)) (unknown_page dir id))
+    (return ($fs/read_text index)))
   (if (! (page_id_safe? id)) (unknown_page dir id))
   (let path (page_path dir id))
   (if (|| (! ($fs/exists? path)) (! (page_inside? dir path))) (unknown_page dir id))

@@ -11,7 +11,7 @@
   ^from "../../../src/web/session_service")
 (import installed_themes theme_tokens ^from "../../../src/web/theme_registry")
 (import appearance_answer ^from "../../../src/web/appearance")
-(import ui_status ^from "../../../src/ui/state")
+(import UiError ui_status ^from "../../../src/ui/state")
 (import put_cordis_plugin row uninstall ^from "../../../src/kernel")
 (import Plugin PluginHost ^from "../../../src/plugin_api")
 
@@ -133,6 +133,17 @@
           (let removed (appearance_answer {^theme "paper"} (installed_themes service/runtime)))
           ($assert (== removed/saved/theme "paper"))
           ($assert (== removed/rendered/theme "default"))
+          (configure {^!enabled})
+          (let disabled (/settings (ui_status service/runtime)))
+          ($assert (== disabled/enabled false))
+          ($assert (== disabled/tokens/dark/board-lane-radius "8px"))
+          (let invalid (try
+            (configure {^tokens {^dark {^board-lane-radius "12px"}}}) nil
+          catch UiError
+            $err/.message))
+          ($assert (== invalid "Unknown theme token board-lane-radius.") ($to_str invalid))
+          (let cleared (configure {^tokens {}}))
+          ($assert cleared/tokens/.empty?)
         ensure (close_session_service service)))))
 
   (it "announces changes and carries plugin styles through their lifecycle" []

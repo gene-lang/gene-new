@@ -46,11 +46,10 @@
 (fn parse_value [definition, value]
   (match definition/type
     when "int"
-      (do
-        (let text ($str/trim ($to_str value)))
-        (let parsed (try ($parse/parse_int text) catch Error nil))
-        (if ($absent? parsed) (invalid $"${definition/label} must be a whole number."))
-        parsed)
+      (let text ($str/trim ($to_str value)))
+      (let parsed (try ($parse/parse_int text) catch Error nil))
+      (if ($absent? parsed) (invalid $"${definition/label} must be a whole number."))
+      parsed
     when "bool" (== value true)
     when "str" ($to_str value)
     else (read_data_text ($to_str value))))

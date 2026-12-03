@@ -193,11 +193,10 @@
     (set forms (read_response_code code))
   catch ParseError
     (if (plain_text_response? code)
-      (do (set plain true) (set forms (plain_text_forms code)))
+      (set plain true) (set forms (plain_text_forms code))
       else (fail $err)))
   (if (&& (! plain) (!= ($str/trim code) "")
           (plain_text_response? code) (plain_shape? forms))
-    (do
-      (set plain true)
-      (set forms (plain_text_forms code))))
+    (set plain true)
+    (set forms (plain_text_forms code)))
   {^text text ^code code ^forms forms ^attachments attachments ^patch patch ^blocks blocks ^trailing trailing ^plain plain})

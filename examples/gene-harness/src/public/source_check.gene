@@ -30,12 +30,10 @@
 (fn check_source [text : Str]
   (let lines ($str/split text "\n"))
   (try
-    (do
-      (let forms (($parse/read_all text) -> $into []))
-      {^ok true ^forms forms/.size ^lines lines/.size})
+    (let forms (($parse/read_all text) -> $into []))
+    {^ok true ^forms forms/.size ^lines lines/.size}
   catch Throwable
-    (do
-      (let message ($to_str $err/.message))
-      (let line (problem_line $err message))
-      {^ok false ^message message ^line line
-       ^context (if (> line 0) (context_lines lines line) else "")})))
+    (let message ($to_str $err/.message))
+    (let line (problem_line $err message))
+    {^ok false ^message message ^line line
+      ^context (if (> line 0) (context_lines lines line) else "")}))
