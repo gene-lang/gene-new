@@ -135,6 +135,9 @@
   card_update_line
   card_view
   create_card_host
+  forget_reply_cards
+  remember_reply_cards
+  reply_card
   ^from "./cards.gene")
 (import QuestionEditors create_question_editors mount_question question_ready resume_replies
   ^from "./question_editors.gene")
@@ -632,6 +635,8 @@
 
 (fn close_tab [client : Client, id : Str, ^navigate navigate : Bool = true] : Nil
   (clear_session_output (live_store client) id)
+  (var cards : CardHost client/cards)
+  (forget_reply_cards cards id)
   (browser_event client "session/close" id nil)
   (var tab (session_tab client id))
   (set tab/closed true)
@@ -994,8 +999,7 @@
         (command_output_key client/selected (string_or block/command_id ""))))
     ($dom/append target article)
   else
-    ($dom/append
-      target
+    (var article
       (block_view ^resolve_author (fn [source : Any, target : EventTarget] : Nil (resolve_slack_author client source target)) ^on_speak (voice_replay_handler client)
         block
         (not_durable block)
@@ -1003,7 +1007,16 @@
           (copy_text client text))
         (expanded_block client id)
         (fn [opened : Bool] : Nil
-          (if (== generation client/generation) (toggle_block client id opened))))))
+          (if (== generation client/generation) (toggle_block client id opened)))))
+    (if ($present? block/reply_card_ids)
+      (var attached_host : CardHost client/cards)
+      (var ids : (List Str) block/reply_card_ids)
+      (for card_id in ids
+        (var card (reply_card attached_host client/selected card_id))
+        (if ($present? card)
+          ($dom/append article (card_view ^attachment true attached_host client/selected card
+            (card_owned client card) client/safe_ui)))))
+    ($dom/append target article))
   (var phase : Str block/phase)
   (if (&& (== phase "command") (! combined) ($absent? block/mode_instance))
     (var output_parts : (List Str) (str/split id "/"))
@@ -1428,6 +1441,8 @@
       (if (!= generation client/generation) (return))
       (set client/loading_older false)
       (if (== code 200)
+        (var cards : CardHost client/cards)
+        (remember_reply_cards cards client/selected data/reply_cards)
         (var older : (List Any) data/records)
           (var empty_runs : (List Any) [])
           (var raw_runs : Any (?? data/rounds empty_runs))
@@ -1444,6 +1459,8 @@
           (show_error client data)))))
 
 (fn apply_snapshot [client : Client, data : Any] : Nil
+  (var cards : CardHost client/cards)
+  (remember_reply_cards cards client/selected data/reply_cards)
   (if (== (string_or data/status/epoch client/epoch) client/epoch)
     (var before_sequence : Int 0)
     (var next_sequence : Int 0)
@@ -1541,6 +1558,8 @@
 
 (fn apply_record [client : Client, record : Any] : Nil
   (if (== (string_or record/phase "") "console") (return))
+  (var cards : CardHost client/cards)
+  (remember_reply_cards cards client/selected record/reply_cards)
   (if (&& (== (string_or record/phase "") "turn/start")
     (== (string_or record/round_id "") (string_or client/round/id "")))
     (set client/round/task_turns record/task_turns))
@@ -1805,6 +1824,8 @@
 # A live card update replaces its block in place; a new card is appended.
 (fn apply_card [client : Client, session : Str, card : Any] : Nil
   (if (!= session client/selected) (return))
+  (var host : CardHost client/cards)
+  (card_observed host session card)
   (var id (string_or card/id ""))
   (var created_seq : Int 0)
   (if ($present? card/created_seq) (set created_seq card/created_seq))
@@ -1830,7 +1851,7 @@
         (records .push record))
     else
       (records .push record)))
-  (if_not found (records .push block))
+  (if (&& (! found) ($absent? (reply_card host session id))) (records .push block))
   (set client/records records)
   (render_transcript client))
 
@@ -1838,7 +1859,6 @@
   (var card : Any data/card)
   (var event (string_or data/event ""))
   (var host : CardHost client/cards)
-  (card_observed host session card)
   (if (== event "defined") (card_defined host session card))
   (if (!= session client/selected) (return))
   (var turn : Int card/turn)
@@ -2425,6 +2445,9 @@
         (save_tab client)
       else
         (var cache : Any tab/cache)
+        (if (&& (== session tab/id) (|| (== kind "snapshot") (== kind "reply")))
+          (var tab_cards : CardHost client/cards)
+          (remember_reply_cards tab_cards session data/reply_cards))
         (if (&& (== kind "snapshot") (== session tab/id))
           (var incoming : (List Any) data/records)
           (var previous : (List Any) cache/records)

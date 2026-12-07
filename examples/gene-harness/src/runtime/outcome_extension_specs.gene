@@ -36,8 +36,22 @@
   (if (!= ($head value) Bool) (return {^error "wake_on_questions must be a boolean."}))
   {^value value})
 
+(fn reply_cards_schema [context, value]
+  (if ($absent? value) (return {^value nil}))
+  (if_not context/outcome/done (return {^error "reply_cards requires a done Outcome."}))
+  (if (|| (!= ($head value) List) (> value/.size 4))
+    (return {^error "reply_cards must be a list of at most four card IDs."}))
+  (let ids [])
+  (for id in value
+    (if (|| (!= ($head id) Str) ($absent? (#"^[a-z0-9][a-z0-9_]{0,39}$" .match id)))
+      (return {^error "reply_cards must contain card IDs as strings."}))
+    (if (ids .contains? id) (return {^error $"Duplicate reply card ID ${id}."}))
+    (ids .push id))
+  {^value ids})
+
 (fn builtin_outcome_schemas []
   [{^name "voice/audio_reply" ^alias "audio_reply" ^schema audio_schema}
+   {^name "cards/reply" ^alias "reply_cards" ^schema reply_cards_schema}
    {^name "delegation/wait" ^alias "wait" ^schema wait_schema}
    {^name "delegation/result" ^alias "result" ^schema result_schema}
    {^name "delegation/wake_on_questions" ^alias "wake_on_questions" ^schema wake_schema}])

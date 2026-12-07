@@ -1,6 +1,6 @@
 # Tests src/runtime/cards.gene.
 (import $test/[describe it])
-(import isolated run_spec test_controller ^from "../../support")
+(import isolated run_spec test_controller test_service ^from "../../support")
 (import close_runtime open_runtime ^from "../../../src/runtime/bootstrap")
 (import baseline_profile ^from "../../../src/profiles/baseline")
 (import RoundError close_round_controller round_receipt submit_round
@@ -15,12 +15,13 @@
   check_card_command
   flush_card_progress
   ^from "../../../src/runtime/cards")
-(import core_state flush_event_store record_core_state ^from "../../../src/storage/state")
+(import core_state events_for flush_event_store record_core_state ^from "../../../src/storage/state")
 (import contribute ^from "../../../src/kernel")
 (import show_card ^from "../../../src/public/response")
 (import action_meta define_card ^from "../../../src/runtime/cards")
 (import CommandResult ^from "../../../src/plugin_api")
 (import record_text ^from "../../../src/cli/main")
+(import close_session_service create_session snapshot ^from "../../../src/web/session_service")
 
 # One response per call, in order; the last one repeats.
 (fn scripted [responses]
@@ -55,6 +56,56 @@
      ^generation (/generation (action_meta runtime "default"))}))
 
 (describe "Harness conversation cards"
+  (it "attaches a saved card to the final reply even when its original turn is outside the page" []
+    (isolated this_mod/.path "attaches a saved card to the final reply even when its original turn is outside the page"
+      (fn [workspace]
+        (let service (test_service ^workspace workspace ^provider
+          (scripted [($to_str renames_card "\n(Outcome ^^done ^reply \"Created.\")")
+            "(Outcome ^^done ^reply \"Here is the card.\" ^reply_cards [\"renames\"])"
+            "(Outcome ^^done ^reply \"Wrong conversation.\" ^reply_cards [\"renames\"])"
+            "(Outcome ^^done ^reply \"This conversation has no card.\")"])))
+        (try
+          (let runtime service/runtime)
+          (let controller runtime/services/values/controller)
+          (let session (/id (create_session service)))
+          (let pushed [])
+          (service/publisher .set (fn [message] (pushed .push message)))
+          (let original (submit_round controller session "made" 1 "Create a card."))
+          ((/watcher (controller/rounds/.get .get session)) .join)
+          (let card (card_record runtime session "renames"))
+          (let attached (submit_round controller session "attached" 2 "Show the existing card."))
+          ((/watcher (controller/rounds/.get .get session)) .join)
+          ($assert (== (/state (round_receipt controller session attached/id)) "done"))
+          ($assert (== (card_record runtime session "renames") card) "Attaching redefined or moved the card.")
+          ($assert (== card/placement_round original/id))
+          (let stream (events_for runtime/events "session" session))
+          (let final ($first ($filter stream (fn [event]
+            (&& (== event/type "reply") (== event/payload/round attached/id))))))
+          ($assert (== final/payload/reply_card_ids ["renames"]))
+          ($assert ($absent? final/payload/reply_cards) "The reply event should store IDs only.")
+          (let live ($first ($filter pushed (fn [message] (== message/data/seq ($to_str final/seq))))))
+          ($assert (== live/data/reply_card_ids ["renames"]))
+          ($assert (== live/data/reply_cards/0/id "renames"))
+          (let page (snapshot ^!console ^after card/created_seq service session))
+          ($assert (($filter page/records (fn [record] (== record/phase "card"))) .empty?))
+          (let reply ($first ($filter page/records (fn [record] (== record/seq ($to_str final/seq))))))
+          ($assert (== reply/reply_card_ids ["renames"]))
+          ($assert (== page/reply_cards/0/id "renames"))
+          ($assert (== page/reply_cards/0/revision card/revision))
+          ($assert (== page/reply_cards/.size 1))
+          (let older (snapshot ^!console ^before final/seq service session))
+          ($assert (== ($size ($filter older/records (fn [record] (== record/phase "card")))) 1))
+          ($assert older/reply_cards/.empty?)
+
+          (let other (/id (create_session service)))
+          (let denied (submit_round controller other "other" 1 "Show the other conversation's card."))
+          ((/watcher (controller/rounds/.get .get other)) .join)
+          ($assert (== (/state (round_receipt controller other denied/id)) "done"))
+          (let rejected (snapshot ^!console service other))
+          ($assert ($str/contains? ($to_str rejected/records) "Unknown reply card renames in this session."))
+          ($assert rejected/reply_cards/.empty?)
+        ensure (close_session_service service)))))
+
   (it "creates a live card whose clicks commit once, refuse stale revisions and fail without changes" []
     (isolated this_mod/.path "creates a live card whose clicks commit once, refuse stale revisions and fail without changes"
       (fn [workspace]

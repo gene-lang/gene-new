@@ -103,6 +103,7 @@
   admit_card_command
   card_action
   card_action_receipt
+  card_record
   card_records
   check_card_command
   release_card_command
@@ -274,6 +275,7 @@
     ^audio_reply (?? payload/audio_reply nil)
     ^speech (if (== event/type "reply") (?? payload/audio_reply (speech_text text)) else "")
     ^media (?? payload/media [])
+    ^reply_card_ids (?? payload/reply_card_ids nil)
     ^late (== payload/late true)
     ^final (== payload/final true)
     ^patch_files (?? payload/patch_files [])
@@ -291,6 +293,19 @@
     ^continuation_mode (?? payload/continuation_mode nil)
     ^patch_result (?? payload/result nil)
     ^^durable})
+
+# Resolve only the cards named by the projected replies. The original card
+# block can be outside this page, and each current tree is sent at most once.
+(fn reply_card_views [runtime, session : Str, records]
+  (let seen {})
+  (let cards [])
+  (for record in records
+    (for id in (?? record/reply_card_ids [])
+      (if (seen .has_key? id) (continue))
+      (seen .put id true)
+      (let card (card_record runtime session id))
+      (if ($present? card) (cards .push (shown_card runtime session card)))))
+  cards)
 
 (fn browser_request [service, session : Str, event]
   (let record (event_record session event))
@@ -342,7 +357,10 @@
   (if (["turn/response" "turn/start" "turn/end" "turn/patch"] .contains? kind)
     (publish_message service "turn" session (event_record session event)))
   (if (["reply" "console"] .contains? kind)
-    (publish_message service kind session (event_record session event)))
+    (let record (event_record session event))
+    (if ($present? record/reply_card_ids)
+      (record .put "reply_cards" (reply_card_views service/runtime session [record])))
+    (publish_message service kind session record))
   (if (&& (== kind "reply") (== event/payload/final true)
               ($absent? event/payload/audio_reply)
               (voice_output? service/runtime/services/values/voice session)
@@ -912,6 +930,7 @@
     ^protocol protocol_version
     ^session (public_session service metadata)
     ^records browser/records
+    ^reply_cards (reply_card_views service/runtime id browser/records)
     ^before_cursor (?? browser/before_cursor (if page/.empty? "" else (/seq ($first page))))
     ^cursor ($to_str cursor)
     ^preview []

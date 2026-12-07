@@ -200,9 +200,13 @@
       (update_session runtime/sessions session {^^has_registration})))
   (if (== outcome/attention true) (update_session runtime/sessions session {^^attention}))
   (if (&& reply ($present? outcome/reply) (!= outcome/reply ""))
-    (transcript runtime session ((?? result/reply_fields {}) .assoc "type" "reply"
+    (let final (== result/kind "done"))
+    (let ids (if final ((?? outcome/extensions {}) .get "cards/reply") else nil))
+    (let fields (?? result/reply_fields {}))
+    (let reply_fields (if (&& ($present? ids) (! ids/.empty?)) (fields .assoc "reply_card_ids" ids) else fields))
+    (transcript runtime session (reply_fields .assoc "type" "reply"
       ; .assoc "turn" number ; .assoc "round" round/id ; .assoc "text" outcome/reply
-      ; .assoc "final" (== result/kind "done"))))
+      ; .assoc "final" final)))
   nil)
 
 (fn suspension_result [suspension, round, request : Str, count : Int, number : Int]

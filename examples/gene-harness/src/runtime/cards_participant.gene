@@ -1,7 +1,8 @@
 # The second internal consumer. Model-facing bindings and durable progress
 # share the transaction boundary, including error and cancellation paths.
 (mod cards_participant)
-(import card_bindings flush_card_progress ^from "./cards")
+(import card_bindings card_record flush_card_progress ^from "./cards")
+(import ParticipantValidation ^from "./participant_contract")
 
 (fn cards_participant [runtime]
   {^name "core/cards" ^priority 10
@@ -10,4 +11,11 @@
      (let bound ($thaw ($freeze_shallow api)))
      (bound .put "card_api" api)
      bound)
+   ^validate_outcome (fn [context state result]
+     (if (!= result/kind "done") (return nil))
+     (for id in (?? ((?? result/validated/outcome/extensions {}) .get "cards/reply") [])
+       (if ($absent? (card_record runtime context/session id))
+         (return (ParticipantValidation ^error $"Unknown reply card ${id} in this session."
+           ^items [] ^defer_done false))))
+     nil)
    ^finalize (fn [context state result] (flush_card_progress runtime context/session))})

@@ -23,6 +23,16 @@ A card is a value stored with the session, not an installed extension. It appear
 
 > **Watch out:** `card` takes a literal call in response code. Calling `card` any other way than as a direct call fails with `call card directly as (card "id" ^title "..." ...) so its functions are kept as source`.
 
+## Attach a card to the final reply
+
+Use `^reply_cards` on a final `Outcome` to show existing cards below the reply text, outside the collapsed turn details.
+
+```gene
+(Outcome ^^done ^reply "Here is the intraday chart." ^reply_cards ["nvda_intraday"])
+```
+
+Use the actual IDs from this conversation, in the order you want the cards shown. The list accepts up to four distinct IDs. You can reference a card defined earlier, even if its original turn is on an older history page. The reply shows the card's current state with the usual action and Enable rules. The original card keeps its place in the transcript. Keep `^reply` nonempty.
+
 ## Live cards
 
 A live card keeps `^state` plus `^view` and `^update` functions, so the user can toggle and edit without a model call per click, then send the result once.

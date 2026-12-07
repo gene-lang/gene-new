@@ -6,7 +6,7 @@
 (import api_root ^from "../src/web/contract.gene")
 (import author_line ^from "./slack_users.gene")
 
-(type CardHost ^props {^enabled PropMap ^pending PropMap ^errors PropMap ^drafts PropMap
+(type CardHost ^props {^enabled PropMap ^pending PropMap ^errors PropMap ^drafts PropMap ^reply_cards PropMap
   ^api (Fn [Str Str Any (Fn [Int Any] Nil)] Nil)
   ^command (Fn [Str Str Any] Nil)
   ^send (Fn [Str Str Any] Nil)
@@ -26,10 +26,41 @@
 (fn create_card_host [api : (Fn [Str Str Any (Fn [Int Any] Nil)] Nil),
   command : (Fn [Str Str Any] Nil), send : (Fn [Str Str Any] Nil),
   prompt : (Fn [Str] Nil), update : (Fn [Str Any] Nil)] : CardHost
-  (CardHost ^enabled {} ^pending {} ^errors {} ^drafts {}
+  (CardHost ^enabled {} ^pending {} ^errors {} ^drafts {} ^reply_cards {}
     ^api api ^command command ^send send ^prompt prompt ^update update))
 
 (fn card_key [session : Str, id : Str] : Str $"${session}/${id}")
+
+(fn reply_card [host : CardHost, session : Str, id : Str] : Any
+  (var cards : Any host/reply_cards/%session)
+  (if ($absent? cards) (return nil))
+  cards/%id)
+
+(fn keep_reply_card [cards : PropMap, card : Any] : Bool
+  (var id (ctext card/id))
+  (var previous : Any cards/%id)
+  (if ($present? previous)
+    (var old_definition : Int previous/definition_revision)
+    (var old_revision : Int previous/revision)
+    (var definition : Int card/definition_revision)
+    (var revision : Int card/revision)
+    (if (|| (< definition old_definition) (&& (== definition old_definition) (< revision old_revision)))
+      (return false)))
+  (set cards/%id card)
+  true)
+
+(fn remember_reply_cards [host : CardHost, session : Str, payload : Any] : Nil
+  (if ($absent? payload) (return))
+  (var items : (List Any) payload)
+  (if items/.empty? (return))
+  (var cards : PropMap {})
+  (var previous : Any host/reply_cards/%session)
+  (if ($present? previous) (set cards previous))
+  (for card in items (keep_reply_card cards card))
+  (set host/reply_cards/%session cards))
+
+(fn forget_reply_cards [host : CardHost, session : Str] : Nil
+  (host/reply_cards .delete session))
 
 # A static card with only prompt buttons runs no code and needs no button.
 (fn needs_enable [card : Any] : Bool
@@ -44,6 +75,9 @@
 # A page that sees a card go stale forgets its Enable. Another page redrawing
 # the card must leave this page disabled until its own click.
 (fn card_observed [host : CardHost, session : Str, card : Any] : Nil
+  (if ($present? (reply_card host session (ctext card/id)))
+    (var cards : PropMap host/reply_cards/%session)
+    (if_not (keep_reply_card cards card) (return)))
   (if (cflag card/stale)
     (var key (card_key session (ctext card/id)))
     (host/enabled .delete key)))
@@ -223,13 +257,15 @@
   element)
 
 # owned: the card's round is running. safe: the recovery page.
-(fn card_view [host : CardHost, session : Str, card : Any, owned : Bool, safe : Bool] : EventTarget
+(fn card_view [host : CardHost, session : Str, card : Any, owned : Bool, safe : Bool,
+               ^attachment attachment : Bool = false] : EventTarget
   (var id (ctext card/id))
   (var key (card_key session id))
   (var pending ($present? host/pending/%key))
   (card_observed host session card)
   (var enabled (&& (card_enabled host session card) (! owned) (! safe) (! pending)))
-  (var section ($dom/render `(section ^class_name "card_block" ^id %$"card-${id}")))
+  (var section ($dom/render `(section ^class_name "card_block")))
+  (if_not attachment ($dom/set_attribute section "id" $"card-${id}"))
   (var status
     (if owned
       "Updating…"

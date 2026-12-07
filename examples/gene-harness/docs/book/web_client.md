@@ -30,7 +30,7 @@ Files attach with the picker, by dropping them on the composer, or by pasting an
 
 ## Read a turn
 
-Each turn groups **Request** (the items the model received), **Response** (its Gene code, highlighted when expanded) and **Output · live**. Speaker labels are **User** and **Agent**; a heading is `Turn N`, or `Turn N: <reply>` for an intermediate reply, and the final reply appears once under **Agent**, outside the last turn. Turns start collapsed. Cards ([Cards](cards.md)), media, questions and errors stay inside the turn that produced them. A normally completed round has no status line; paused, failed and stopped rounds keep one, and a failed turn offers **Edit and retry**. History opens on its latest bounded page with the first request always shown and **Load earlier messages** above it.
+Each turn groups **Request** (the items the model received), **Response** (its Gene code, highlighted when expanded) and **Output · live**. Speaker labels are **User** and **Agent**; a heading is `Turn N`, or `Turn N: <reply>` for an intermediate reply, and the final reply appears once under **Agent**, outside the last turn. Turns start collapsed. Cards, media, questions and errors appear inside the turn that produced them. [Cards attached to a final reply](cards.md#attach-a-card-to-the-final-reply) also appear below that reply's text. A normally completed round has no status line; paused, failed and stopped rounds keep one, and a failed turn offers **Edit and retry**. History opens on its latest bounded page with the first request always shown and **Load earlier messages** above it.
 
 ## Live output
 

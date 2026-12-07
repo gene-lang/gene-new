@@ -15,7 +15,7 @@ Every conversation is an append-only event stream. The canonical vocabulary, ver
 | `turn/response` | the model's text is read | `turn`, `round`, `text`, `blobs`, optional `reply_hint` |
 | `turn/patch` | a patch result exists | `turn`, `round`, `text`, `result` |
 | `turn/end` | a turn is sealed, once per started turn | `turn`, `reason`, `synthetic`, `result_line`, `evidence`, `stage` (on error) |
-| `reply` | progress or final reply text | `text`, `final`, `round`, `turn`, optional `audio_reply` (at most 2 KiB) |
+| `reply` | progress or final reply text | `text`, `final`, `round`, `turn`, optional `audio_reply` (at most 2 KiB) and final-only `reply_card_ids` |
 | `model/request` | before a provider call | `call`, `turn`, `round`, `purpose`, `provider`, `prepared` |
 | `model/result` | after each provider attempt | `call`, `attempt`, `outcome`, `final`, `timing_ms`, `output`, `usage`, `error` |
 | `question/asked`, `question/answered` | a batch opens or closes | `key`, `state` (the batch) |
@@ -244,3 +244,5 @@ A gap in `sequence`, a dropped frame or a closed socket invalidates the stream: 
 | `error` | `{code, message}` |
 
 Session records carry durable ids, `round_id` and session-wide turn numbers. A final snapshot supersedes provisional command output without dropping the command's live output. Decimal sequence and revision values are sent as text where the contract requires it.
+
+A final reply with attachments carries `reply_card_ids` in display order. A live `reply` frame includes the corresponding public card descriptors in `data.reply_cards`. A snapshot includes one current descriptor per referenced ID in its top-level `reply_cards` list, even when the card's original transcript block falls outside the page.
