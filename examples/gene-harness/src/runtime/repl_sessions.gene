@@ -1,5 +1,6 @@
 (mod repl_sessions)
 (import CommandResult ^from "../plugin_api")
+(import supervised_call ^from "./call_supervision")
 (import close_execution_scope ^from "./execution_budget")
 (import doc ^from "../kernel")
 (import discovery_bindings ^from "../agents/discovery")
@@ -56,12 +57,27 @@
   (map_for [name value] in helper_bindings ($repl/bind state/handle ($to_str name) value))
   (let context (operator_context ctx turn))
   (let scope (operator_scope ctx context))
-  (let value (try ($runtime/with_context scope/context (fn []
-    ($repl/eval state/handle (operator_source ctx/raw))))
+  # Evaluate on a supervised task so response_budget also bounds a suspended
+  # input (a bare $sleep cannot observe the VM budget until it resumes).
+  (let outcome (try
+    (supervised_call
+      (fn []
+        ($runtime/with_context scope/context (fn []
+          ($repl/eval state/handle (operator_source ctx/raw)))))
+      [] scope/limits ^deadline_ms scope/deadline_ms)
     ensure
       (turn/state .set "closed")
       (close_execution_scope scope)))
-  (CommandResult ^display (operator_result turn ($repl/format value)) ^!attached ^status "done"))
+  (match outcome ^!exhaustive
+    when (TaskOutcome/ok value)
+      (CommandResult ^display (operator_result turn ($repl/format value)) ^!attached ^status "done")
+    when (TaskOutcome/error failure) (fail failure)
+    when (TaskOutcome/fault fault) (fail fault)
+    when TaskOutcome/cancelled
+      (CommandResult
+        ^display (if (>= ($os/monotonic_ms) scope/deadline_ms)
+          "eval timeout exceeded" "REPL evaluation cancelled")
+        ^!attached ^status "failed")))
 
 (fn close_repl [sessions, session : Str]
   (let state (sessions/.get .get session))

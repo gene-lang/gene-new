@@ -1,8 +1,8 @@
 # Tests src/agents/discovery.gene, including plugin ownership and turn leases.
 (import $test/[describe it])
 (import isolated run_spec ^from "../../support")
-(import contribute doc new_harness put_cordis_plugin shutdown_harness uninstall
-  ^from "../../../src/kernel")
+(import contribute doc new_harness provide put_cordis_plugin shutdown_harness uninstall
+  withdraw_seam ^from "../../../src/kernel")
 (import Plugin PluginHost ^from "../../../src/plugin_api")
 (import discover ^from "../../../src/agents/discovery")
 (import evaluate_harness_turn ^from "../../../src/agents/harness_turn")
@@ -10,6 +10,7 @@
 (import baseline_profile ^from "../../../src/profiles/baseline")
 (import set_plugin_enabled ^from "../../../src/storage/workspace_repair")
 (import assemble_instructions ^from "../../../src/agents/instructions")
+(import open_docs_corpus ^from "../../../src/runtime/docs_corpus")
 
 (fn widget [version : Str]
   (Plugin ^id "widget" ^activate (fn [host] (host .PluginHost:contribute "docs" {^name "widget/guide" ^summary $"${version} widget editing guide" ^tags ["forms" "editing"] ^text $"${version} detailed help"}) (host .PluginHost:contribute "functions" {^name "widget_save" ^doc $"${version} save an edited widget" ^tags ["forms"] ^docs ["widget/guide"] ^fn (fn [^expected expected : Str] version)}))))
@@ -160,6 +161,30 @@
           ($assert (> ((Path "total") (discover ^owner "repl" runtime/h)) 0))
         ensure
           (close_runtime runtime))))))
+
+(describe "Discovery over the built corpus"
+  (it "finds indexed pages, but not when an owner or non-docs kind filter applies" []
+    (isolated this_mod/.path "finds indexed pages, but not when an owner or non-docs kind filter applies"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (let fixture ($path/join this_pkg/root "tests/fixtures/harness_corpus"))
+        (try
+          (withdraw_seam runtime/h "core" "docs/corpus")
+          (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir fixture))
+          (let found (discover runtime/h "fixture"))
+          ($assert (== found/total 1) ($to_str found))
+          (let page (found/matches .get 0))
+          ($assert (== page/kind "docs") ($to_str page))
+          ($assert (== page/name "book/overview") ($to_str page))
+          ($assert (== page/summary "The fixture overview.") ($to_str page))
+          (let by_owner (discover runtime/h "fixture" ^owner "core"))
+          ($assert (== by_owner/total 0) ($to_str by_owner))
+          (let by_kind (discover runtime/h "fixture" ^kind "functions"))
+          ($assert (== by_kind/total 0) ($to_str by_kind))
+          (let empty (discover runtime/h ""))
+          (for match in empty/matches
+            ($assert (!= match/name "book/overview") "an empty query listed corpus pages"))
+        ensure (close_runtime runtime))))))
 
 (fn main [args] : Int
   (run_spec args))

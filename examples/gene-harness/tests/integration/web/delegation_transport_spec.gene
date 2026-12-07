@@ -27,6 +27,18 @@
           (let data (wait_snapshot client session/id (fn [snapshot]
             (> ($size ($filter snapshot/records (fn [record]
               (&& (== record/phase "delegation") (== record/delegation/state "running"))))) 0))))
+          # The scripted provider is one global queue. The child must consume its
+          # long response before the cancel, or the parent's continuation gets it.
+          (let running ($first ($filter data/records (fn [record]
+            (&& (== record/phase "delegation") (== record/delegation/state "running"))))))
+          (let child_session running/delegation/session)
+          (let child_due (+ ($os/monotonic_ms) 5000))
+          (loop
+            (let child_data (api client "GET" $"/sessions/${child_session}/snapshot"))
+            (if (> ($size ($filter child_data/records (fn [record]
+                  (&& (== record/phase "code") (> record/turn 0))))) 0) (break))
+            ($assert (< ($os/monotonic_ms) child_due) "the child never consumed its scripted response")
+            ($sleep 20))
           (let target $"${path}/delegations/audit/cancel")
           (let refused (wire client/connection "POST" target {^admission 0} ^credentials client/credentials))
           ($assert (== refused/status 400))

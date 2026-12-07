@@ -246,5 +246,19 @@
     ($assert ($str/contains? label "exactly one value") label)
     ($assert ($str/contains? label "(do ...)") label)))
 
+(describe "Response repair hints: if arms"
+  (it "explain a two-form if only when the failure is inside it" []
+    (let code "(if true\n  ($println \"a\")\n  ($println \"b\"))")
+    (let forms (($parse/read_all ^locs true code) -> $into []))
+    (let hint (response_repair_hint "boom" ^forms forms ^code code ^line 2 ^last_line 3))
+    ($assert ($str/contains? hint "one arm of two forms") hint)
+    ($assert ($str/contains? hint "else") hint)
+    (let outside (response_repair_hint "boom" ^forms forms ^code code ^line 0 ^last_line 3))
+    ($assert (== outside "") outside)
+    (let good "(if true 1 else 2)")
+    (let good_forms (($parse/read_all ^locs true good) -> $into []))
+    (let good_hint (response_repair_hint "boom" ^forms good_forms ^code good ^line 1 ^last_line 1))
+    ($assert (! ($str/contains? good_hint "one arm of two forms")) good_hint)))
+
 (fn main [args] : Int
   (run args))

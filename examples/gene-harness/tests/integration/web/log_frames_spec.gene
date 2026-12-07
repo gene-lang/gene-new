@@ -84,3 +84,36 @@
         ensure
           (if ($present? socket) socket/.IoResource:close)
           (stop_host host))))))
+
+(fn read_until_type [socket, wanted : Str] : Bool
+  (let due (+ ($os/monotonic_ms) 15000))
+  (var found false)
+  (while (&& (! found) (< ($os/monotonic_ms) due))
+    (let frame (read_frame socket))
+    (if (== frame/opcode 1)
+      (let message ($json/parse frame/text))
+      (if (== message/type wanted) (set found true))))
+  found)
+
+(describe "Composition push"
+  (it "publishes workspace state after a plugin change without an observer failure" []
+    (isolated ^timeout_ms 120000 this_mod/.path
+      "publishes workspace state after a plugin change without an observer failure"
+      (fn [workspace]
+        (let host (start_host workspace ^script
+          ["(disable_plugin \"repl\") (Outcome ^prompt \"Read the result.\")"]))
+        (var socket nil)
+        (try
+          (let client (connect host/root))
+          (let session ((Path "id") (api client "POST" "/sessions" {})))
+          (set socket (await (connect_socket host client session)))
+          (api client "POST" $"/sessions/${session}/rounds"
+            {^request_id "push" ^submission_seq "1" ^text "Disable repl."})
+          ($assert (read_until_type socket "ui/state") "no ui/state frame after the composition change")
+          ($sleep 200)
+          (let log (try ($fs/read_text ($path/join workspace ".gene-harness" "host.log")) catch Error ""))
+          ($assert (! ($str/contains? log "observer failed on CompositionChanged"))
+            "observer failed on the publisher stack")
+        ensure
+          (if ($present? socket) (socket .IoResource:close))
+          (stop_host host))))))

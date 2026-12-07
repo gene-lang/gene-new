@@ -40,6 +40,12 @@
     (isolated ^timeout_ms 240000 this_mod/.path
       "prints the owner link on direct, supervised and recovery terminals"
       (fn [workspace]
+        (let probe (try ($terminal/open ^cmd ($os/executable_path) ^args ["--version"]
+          ^rows 5 ^cols 40) catch Error nil))
+        (if ($absent? probe)
+          (do ($println "terminal/open is unavailable here; skipping the browser-link checks.")
+            (return nil)))
+        ($terminal/close probe)
         (for mode in ["direct" "supervised" "recovery" "fallback"]
           (let root $"${workspace}/${mode}")
           ($fs/make_dir root)

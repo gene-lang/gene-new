@@ -125,6 +125,7 @@ exit
 - Definitions and variables persist between inputs. Syntax that is not complete yet waits for more lines; empty input is ignored.
 - The environment is the same as `/run`'s. The names `workspace`, `manager` and `session` are bound once, so an input may shadow them. `discover` and `doc` read the plugin composition current for each input, and plugin functions resolve to the current activation on every call; a function whose plugin was removed fails with `Plugin function <name> is no longer available.`
 - Printed text streams between the input and the result. Imports follow the normal package boundaries.
+- Each input is bounded by the session's `response_budget`. A cancelled or expired input ends cancelled or failed, and the definitions bound before it stay usable.
 - Durable data belongs in plugin state (`PluginHost` records), not in REPL variables, which are lost when the mode closes.
 
 ## The mode lifecycle

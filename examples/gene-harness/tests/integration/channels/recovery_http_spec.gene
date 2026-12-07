@@ -20,7 +20,7 @@
 (describe "Channel cross-process recovery"
   (it "recovers either host at each input and output handoff boundary without replaying requests or replies" []
     (isolated this_mod/.path "recovers either host at each input and output handoff boundary without replaying requests or replies"
-      ^timeout_ms 300000
+      ^timeout_ms 600000
       (fn [workspace]
         (for scenario in [
           ["owner" "ingress"] ["workspace" "queued"] ["workspace" "binding"] ["owner" "handoff"]

@@ -9,7 +9,7 @@
 (import leave_session view_session ^from "../runtime/sessions")
 (import public_voice_state voice_connected voice_disconnected voice_snapshot
   ^from "../runtime/voice_state")
-(import $net/http/[ws_close ws_queued ws_send ws_try_send])
+(import $net/http/[ws_close ws_queued ws_try_send])
 (import $os/monotonic_ms)
 
 (type PushHub ^props {^host Any ^peers Any})
@@ -21,7 +21,7 @@
     (peer .put "closed" true)
     (ws_close peer/connection)
     (return))
-  (peer .put "sequence" (+ peer/sequence 1))
+  (let next (+ peer/sequence 1))
   (var data message/data)
   (if (&& peer/safe (== message/type "notifications/state"))
     (set data ($thaw ($freeze data)))
@@ -35,17 +35,21 @@
     (status .put "ui" nil)
     (data .put "status" status))
   (var frame {^protocol protocol_version ^epoch hub/host/epoch
-    ^sequence ($to_str peer/sequence) ^type message/type
+    ^sequence ($to_str next) ^type message/type
     ^session message/session ^data data})
   (if ($present? message/reason) (frame .put "reason" message/reason))
-  (try
-    (if (!= (ws_send peer/connection ($json/stringify frame)) 0)
-      # A dropped frame invalidates the stream. Reconnect gets a fresh snapshot.
-      (peer .put "closed" true)
-      (ws_close peer/connection))
-  catch Error
+  # Never block the publisher: a composition change can publish while the
+  # event store is appending, and the observer stack cannot suspend. A frame
+  # that cannot be queued closes the stream, so the client reconnects for a
+  # fresh snapshot rather than seeing a sequence gap.
+  (let accepted
+    (try
+      (ws_try_send ^max_bytes 8388608 peer/connection ($json/stringify frame))
+    catch Throwable -1))
+  (if (== accepted 1)
+    (peer .put "sequence" next)
     (peer .put "closed" true)
-    (ws_close peer/connection)))
+    (try (ws_close peer/connection) catch Throwable nil)))
 
 (fn broadcast [hub : PushHub, message]
   (for peer in hub/peers/.get

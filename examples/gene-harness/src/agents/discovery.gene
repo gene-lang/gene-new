@@ -1,7 +1,7 @@
 # Model-visible discovery uses contribution metadata, never callback execution
 # or documentation bodies. Registry reads retain the caller's composition lease.
 (mod discovery)
-(import Harness HarnessError registry_row_records ^from "../kernel")
+(import Harness HarnessError registry_row_records resolve ^from "../kernel")
 (import byte_prefix ^from "../public/text")
 
 (fn parameter_shape [parameter]
@@ -71,14 +71,36 @@
     (if (&& (!= word "") (! ($str/contains? haystack word))) (return false)))
   true)
 
+(fn matches_text? [query : Str, text : Str] : Bool
+  (let haystack ($str/lower text))
+  (for word in ($str/split ($str/lower ($str/trim query)) " ")
+    (if (&& (!= word "") (! ($str/contains? haystack word))) (return false)))
+  true)
+
+# Corpus pages are metadata rows from the built index. Registered rows come
+# first, a corpus id a registered chapter already names is skipped, and an
+# owner or non-docs kind filter never reaches the fallback.
+(fn corpus_matches [h : Harness, query : Str, kind : Str, owner : Str, taken : List] : List
+  (if (|| (!= owner "") (! (|| (== kind "") (== kind "docs"))))
+    (return []))
+  (let corpus (try (resolve h "docs/corpus") catch Error nil))
+  (if ($absent? corpus) (return []))
+  (let out [])
+  (for entry in (corpus/entries)
+    (if (&& (matches_text? query ($to_str entry/title " " entry/summary))
+            (! (taken .contains? entry/id)))
+      (out .push {^kind "docs" ^name entry/id ^owner ""
+        ^summary (byte_prefix entry/summary 240) ^docs [] ^tags []})))
+  out)
+
 (fn discover [h : Harness, query : Str = "", ^kind kind : Str = "", ^owner owner : Str = "", ^limit limit : Int = 12, ^offset offset : Int = 0, ^snapshot snapshot = nil]
   (let kinds (searchable_registries))
   (if (&& (!= kind "") (! (kinds .contains? kind)))
     (fail (HarnessError ^_msg $"unknown discovery kind ${kind}; use ${kinds}")))
   (if (|| (< limit 1) (> limit 100) (< offset 0))
     (fail (HarnessError ^_msg "discover requires limit 1–100 and offset >= 0")))
-  (let matches [])
-  (var total 0)
+  (let all [])
+  (let registered_names [])
   (for registry in kinds
     (if (|| (== kind "") (== kind registry))
       (let records
@@ -87,10 +109,19 @@
         else
           (?? (snapshot/registries .get registry) [])))
       (for record in records
+        (if (== registry "docs")
+          (registered_names .push ($to_str (?? record/payload/name record/key))))
         (if (&& (|| (== owner "") (== owner record/owner)) (matches_query query registry record))
-          (if (&& (>= total offset) (< matches/.size limit))
-            (matches .push (discovery_entry registry record)))
-          (set total (+ total 1))))))
+          (all .push (discovery_entry registry record))))))
+  (if (!= ($str/trim query) "")
+    (for entry in (corpus_matches h query kind owner registered_names)
+      (all .push entry)))
+  (let total ($size all))
+  (let matches [])
+  (var index offset)
+  (while (&& (< index total) (< matches/.size limit))
+    (matches .push (all .get index))
+    (set index (+ index 1)))
   (let next (+ offset matches/.size))
   {^matches matches ^total total ^next_offset (if (< next total) next else nil)})
 

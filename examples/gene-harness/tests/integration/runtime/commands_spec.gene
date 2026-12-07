@@ -265,6 +265,21 @@ three""")
           ($assert (== count/.get 1) "expired identity repeated its side effect")
           (cancel_command runtime/services/values/commands "default" running/id)
           (wait_command runtime/services/values/commands running/id)
+        ensure (close_runtime runtime)))))
+
+  (it "bounds /run with the workspace response budget" []
+    (isolated this_mod/.path "bounds /run with the workspace response budget"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (try
+          (let config ($serde/read_data ($fs/read_text $"${runtime/state_root}/config.gene")))
+          (config .put "response_budget" {^timeout_ms 200 ^max_memory_mb 1024})
+          ($fs/write_text $"${runtime/state_root}/config.gene" ($serde/write_data config))
+          (let started ($os/monotonic_ms))
+          (let slow (command runtime "/run ($sleep 60000)"))
+          ($assert (|| (== slow/status "cancelled")
+            (&& (== slow/status "failed") ($str/contains? slow/display "timeout"))) slow/display)
+          ($assert (< (- ($os/monotonic_ms) started) 2000) "command exceeded its response budget")
         ensure (close_runtime runtime))))))
 
 (fn main [args] : Int (run_spec args))

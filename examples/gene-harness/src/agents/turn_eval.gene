@@ -150,7 +150,37 @@
     (return " If the failing call sits inside (try … catch Error …), note that catch Error does not catch this kind of failure (a wrong type, an unbound name, division by zero): probe with catch Fault instead.")
     else ""))
 
-(fn base_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true] : Str
+(fn if_arm_hint [forms, line, last_line] : Str
+  # `(if c a b)` reads as one arm with two body forms: both run when `c` holds.
+  # Only add this when the failure is inside such a form, so a valid response is
+  # never told it wrote an if wrongly.
+  (if (|| (== forms nil) (== line nil)) (return ""))
+  (var index 0)
+  (for form in forms
+    (let meta (try ($node/meta form) catch Error nil))
+    (let start (if (== meta nil) nil else (?? meta/line nil)))
+    (let next_start
+      (if (< (+ index 1) forms/.size)
+        (let next_meta (try ($node/meta (forms .get (+ index 1))) catch Error nil))
+        (if (== next_meta nil) nil else (?? next_meta/line nil))
+        else nil))
+    (let end (if (!= next_start nil)
+      ($math/max start (- next_start 1))
+      else (?? last_line start)))
+    (if (&& (!= start nil) (>= line start) (<= line end))
+      (if (== ($head form) (quote if))
+        (let body ($node/body form))
+        (var has_else false)
+        (for item in body
+          (if (&& (== ($head item) Sym) (== ($to_str item) "else")) (set has_else true)))
+        (if (&& (== ($size body) 3) (! has_else))
+          (return
+            "`(if c a b)` is one arm of two forms, not a choice: both `a` and `b` run when `c` holds, and neither runs when it does not. Write `(if c a else b)`.")))
+      (return ""))
+    (set index (+ index 1)))
+  "")
+
+(fn base_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true, ^line line = nil, ^last_line last_line = nil] : Str
   (if (contains_any? message ["attachment header" "unterminated attachment" "expected an attachment or patch"])
     (return
       ($to_str
@@ -289,10 +319,16 @@
     (return ($to_str "Property paths are values, not calls: write workspace/root, not (workspace/root)." (repair_page "book/objects/read_by_property_path"))))
   (if (&& ($str/contains? message "expected Str") ($str/contains? message "got Nil"))
     (return ($to_str "A required value was nil. Use (?? map/key default) or check ($present? value) before passing it to a Str parameter." (repair_page "book/responses/repair_hints"))))
+  (let branch (if_arm_hint forms line last_line))
+  (if (!= branch "") (return ($to_str branch (repair_page idioms_page))))
   "")
 
-(fn response_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true, ^code code : Str = ""] : Str
-  (let base (base_repair_hint message ^forms forms ^in_response in_response))
+(fn response_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true, ^code code : Str = "", ^line line = nil, ^last_line last_line = nil] : Str
+  # `last_line` is the last form's first line, not where a multi-line form ends.
+  (let code_end (if (== code "") nil else ($size ($str/split code "\n"))))
+  (let end_line (if (== code_end nil) last_line
+    else (if (== last_line nil) code_end else ($math/max last_line code_end))))
+  (let base (base_repair_hint message ^forms forms ^in_response in_response ^line line ^last_line end_line))
   (let note (if in_response (fault_note message code) else ""))
   (if (== note "") (return base))
   (if (== base "")
@@ -473,7 +509,7 @@ Return executable Gene code only. Put any prose preamble in # comments; evaluati
           "The previous response was not executable Gene. Keep prose in # comments and finish direct answers with (Outcome ^^done ^reply \"...\")."
           (repair_page "book/responses/forms_and_comments_only"))
         else
-        (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response ^code (if ($present? response) response/code else ""))))
+        (response_repair_hint error ^forms (if ($present? response) response/forms else nil) ^in_response error_in_response ^code (if ($present? response) response/code else "") ^line error_line ^last_line last_line)))
     (if (!= hint "")
       (set error ($to_str error "\n\n[repair]\n" hint))))
   (let patch_text (if ($absent? patch_result) nil else patch_result/text))

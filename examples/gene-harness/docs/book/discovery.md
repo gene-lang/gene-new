@@ -46,6 +46,8 @@ Matching is case-insensitive. Each query word must appear in the text made from 
 (discover "bicycle" ^limit 1 ^offset first/next_offset)
 ```
 
+When `^kind` is empty or `docs` and `^owner` is empty, a non-empty query also searches the built Harness book and reference index. Those pages come after registered rows, with kind `docs`, the index title as `name`, and the index summary; an id a registered chapter already uses is skipped. An empty query lists registered rows only. The fallback reads the index's title and summary lines, never a page body, and is skipped when the host has no corpus.
+
 Each match has `kind`, `name`, `owner`, `summary`, `docs` and `tags`. The summary is the row's `summary`, else its `doc`, `hint` or hook `point`, cut to 240 bytes. Functions add their captured `signature`, commands their `usage`, web components their `slot`. Discovery never executes a callback or renderer, and it neither loads a docs row's body nor returns its path.
 
 > **Watch out:** `discover` and `doc` are reserved names: a function row called `doc` fails with `registry functions key doc is reserved by the host`, so a plugin cannot advertise a signature that differs from the shared binding.

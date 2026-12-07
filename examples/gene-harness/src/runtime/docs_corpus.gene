@@ -203,12 +203,41 @@
   (if (|| (! ($fs/exists? path)) (! (page_inside? dir path))) (unknown_page dir id))
   ($fs/read_text path))
 
+(fn manifest_entries [state]
+  # The built index lists every page with its title and summary. Discovery
+  # searches these metadata lines, never the page bodies.
+  (let cached state/entries/.get)
+  (if (&& ($present? cached) (> ($size cached) 0)) (return cached))
+  (let dir state/dir/.get)
+  (if ($absent? dir) (return []))
+  (let path ($path/join dir "llms.txt"))
+  (if_not ($fs/exists? path) (return []))
+  (let entries [])
+  (for line in ($str/split ($fs/read_text path) "\n")
+    (let trimmed ($str/trim line))
+    (if_not ($str/starts_with? trimmed "- [") (continue))
+    (let parts ($str/split ($str/slice_bytes trimmed 3 (- ($str/byte_size trimmed) 3)) "]("))
+    (if (< parts/.size 2) (continue))
+    (let title (parts .get 0))
+    (let rest (parts .get 1))
+    (let split ($str/split rest ") — "))
+    (let link (split .get 0))
+    (if (|| (! ($str/starts_with? link "md/")) (! ($str/ends_with? link ".md"))) (continue))
+    (let id ($str/slice_bytes link 3 (- ($str/byte_size link) 6)))
+    (let summary (if (> split/.size 1)
+      ($regex/replace_all #" \([0-9.]+ [A-Z]B\)$" ($str/trim (split .get 1)) "")
+      else ""))
+    (entries .push {^id id ^title title ^summary summary}))
+  (state/entries .set entries)
+  entries)
+
 (fn open_docs_corpus [state_root : Str, ^package_root package_root = nil, ^dir dir = nil]
   # `^dir` names an existing corpus to serve as it is; tests use it so that
   # they do not run a build.
   (let state {^state_root state_root ^package_root (?? package_root this_pkg/root)
-              ^dir ($cell dir) ^task ($cell nil)})
+              ^dir ($cell dir) ^task ($cell nil) ^entries ($cell nil)})
   {^page (fn [id : Str] (corpus_page state id))
+   ^entries (fn [] (manifest_entries state))
    ^prepare (fn []
      # Start the build without waiting for it; the first `page` joins it.
      (if (&& ($absent? state/dir/.get) ($absent? state/task/.get))

@@ -106,6 +106,15 @@
         ($assert ($str/contains? helper/request "inside code the response called") helper/request)
         ($assert (! ($str/contains? helper/request "string conversion")) helper/request))))
 
+  (it "explains a two-form if when the failure is inside it" []
+    (isolated this_mod/.path "explains a two-form if when the failure is inside it"
+      (fn [workspace]
+        ($fs/make_dir workspace)
+        (let root ($fs/real_path workspace))
+        (let arms (evaluate_turn 1 root "(if true\n  (append_prompt \"a\" 1)\n  ($fs/read_text \"missing.txt\"))"))
+        ($assert (== arms/kind "error") arms/kind)
+        ($assert ($str/contains? arms/request "one arm of two forms") arms/request))))
+
   (it "lets a probe written with catch Fault report a failure and explains one written with catch Error" []
     (isolated this_mod/.path "lets a probe written with catch Fault report a failure and explains one written with catch Error"
       (fn [workspace]
