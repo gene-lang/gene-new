@@ -48,6 +48,7 @@
     catch Throwable -1))
   (if (== accepted 1)
     (peer .put "sequence" next)
+    else
     (peer .put "closed" true)
     (try (ws_close peer/connection) catch Throwable nil)))
 

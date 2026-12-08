@@ -164,7 +164,7 @@
         (let next_meta (try ($node/meta (forms .get (+ index 1))) catch Error nil))
         (if (== next_meta nil) nil else (?? next_meta/line nil))
         else nil))
-    (let end (if (!= next_start nil)
+    (let end (if (&& (!= start nil) (!= next_start nil))
       ($math/max start (- next_start 1))
       else (?? last_line start)))
     (if (&& (!= start nil) (>= line start) (<= line end))

@@ -172,3 +172,30 @@
 
 (fn main [args] : Int
   (run_spec args))
+
+(describe "The Harness documentation corpus index"
+  (it "lists a page with or without a summary and strips its size" []
+    (isolated this_mod/.path "lists a page with or without a summary and strips its size"
+      (fn [workspace]
+        (let corpus ($path/join workspace "corpus"))
+        ($fs/make_dir corpus)
+        ($fs/write_text ($path/join corpus "llms.txt")
+          ($str/join [
+            "# Index"
+            "- [Plain](md/book/plain.md) (844 B)"
+            "- [Summed](md/book/summed.md) — Says a thing (with parens). (1.2 KB)"
+            "- [Tiny](md/book/tiny.md) — Short (512 B)"
+            "- [Package](../../pkg/build/docs/llms.txt) — not a page; `experimental`."
+            ""] "\n"))
+        (let opened (open_docs_corpus workspace ^dir corpus))
+        (let entries (opened/entries))
+        ($assert (== ($size entries) 3) ($to_str entries))
+        (let by_id {})
+        (for entry in entries (by_id .put entry/id entry))
+        (let plain (by_id .get "book/plain"))
+        (let summed (by_id .get "book/summed"))
+        (let tiny (by_id .get "book/tiny"))
+        ($assert (== plain/summary "") ($to_str entries))
+        ($assert (== summed/summary "Says a thing (with parens).") ($to_str entries))
+        ($assert (== tiny/summary "Short") ($to_str entries))
+        ($assert (== tiny/title "Tiny") ($to_str entries))))))
