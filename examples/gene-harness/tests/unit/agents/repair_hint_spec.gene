@@ -260,5 +260,11 @@
     (let good_hint (response_repair_hint "boom" ^forms good_forms ^code good ^line 1 ^last_line 1))
     ($assert (! ($str/contains? good_hint "one arm of two forms")) good_hint)))
 
+(describe "Response repair hints: stray terminator"
+  (it "tells the model to delete the extra terminator and not to move code above the block" []
+    (let hint (response_repair_hint "response:9: stray END after the last block: each block is closed by exactly one END"))
+    ($assert ($str/contains? hint "extra terminator") hint)
+    ($assert (! ($str/contains? hint "Never put code after a block")) hint)))
+
 (fn main [args] : Int
   (run args))

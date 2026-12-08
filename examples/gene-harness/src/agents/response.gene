@@ -177,7 +177,21 @@
         # comments and tag-like lines, and refuse everything else as before.
         (let rest [])
         (var tail index)
+        # A model that closes its last attachment sometimes writes the terminator a
+        # second time. Drop one such line; a bare terminator is never a meaningful
+        # form. A further one is refused, and the message says why.
+        (let last (if (> blocks/.size 0) (blocks .get (- blocks/.size 1)) else nil))
+        (let closer (if (&& ($present? last) (== last/kind "attachment")) last/terminator else nil))
+        (var spare_closer ($present? closer))
         (while (< tail lines/.size)
+          (let trimmed ($str/trim (structural_line lines/%tail)))
+          (if (&& ($present? closer) (== trimmed closer))
+            (if spare_closer
+              (set spare_closer false)
+              (set tail (+ tail 1))
+              (continue)
+              else
+              (read_error (+ tail 1) $"stray ${closer} after the last block: each block is closed by exactly one ${closer}")))
           (if (! (ignorable_trailing_line? lines/%tail))
             (read_error (+ tail 1) "expected an attachment or patch after response code"))
           (rest .push (line_text lines tail))

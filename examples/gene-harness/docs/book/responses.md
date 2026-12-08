@@ -150,6 +150,7 @@ END
 - A header `<<<report` defaults to `END`. Write the terminator explicitly when the body contains a line equal to `END`. A closing marker is required in either form.
 - A block starts only where the text before it reads as complete Gene forms, so `<<<` inside a string does not start one. Only blank lines may separate blocks.
 - The code that reads an attachment comes before the block. Never put code after the first block.
+- After the last attachment, one repeated terminator line is dropped, as are blank lines and comments. A second repeat fails with `stray END after the last block`; delete the extra line.
 - Attachments exist for the turn that carries them. Write the body to a file if a later turn needs it.
 
 > **Watch out:** history shows older attachments as `<<<name ELIDED` followed by `[elided N bytes; (recall "T.attachment.name")]`. That is a summary. Copying it into a new attachment fails with `attachment name is a history placeholder; use recall to recover its original body or provide the full attachment`. Call `(recall "T.attachment.name")` or write the full contents again.
@@ -331,6 +332,7 @@ When a turn fails, the next request carries `[N.error]` with the message, then a
 
 | Message | `[repair]` says |
 | --- | --- |
+| contains `after the last block: each block is closed by exactly one` | Delete the extra terminator line at the end; the blocks were read. |
 | contains `attachment header`, `unterminated attachment` or `expected an attachment or patch` | Put every form above the first block; the header is exactly `<<<name END`; never put code after a block. |
 | contains `a path cannot follow` | Bind the call first, `(let result (f))`, then write `result/tasks`. Count a returned collection with `($size (f))`. |
 | starts with `View not found:` | Register the plugin, wait for `[N.plugins]` to report `active`, then configure or preview. Discover exact view names with `(discover "" ^kind "web_components")`. |
@@ -355,6 +357,6 @@ When a turn fails, the next request carries `[N.error]` with the message, then a
 
 > **Watch out:** `(try expr catch Error ...)` does not catch a wrong type, an unbound name or division by zero. These are faults, so a probe written with `catch Error` still ends the turn with `into expects a List or Map target`, `undefined symbol: ...` or `division by zero`. Probe with `(try expr catch Fault "failed")`. When the response contains `catch Error` and fails with one of these messages, the hint adds this note.
 
-Block errors name the response line, for example `response:5: expected an attachment or patch after response code`, `response:2: unterminated attachment a`, `response:5: duplicate attachment a`, `response:6: a response may contain at most one patch`, `response:3: unterminated patch`, and `invalid attachment name or terminator`. A prose first line adds the sentence about stopping at the symbol shown earlier.
+Block errors name the response line, for example `response:5: expected an attachment or patch after response code`, `response:9: stray END after the last block: each block is closed by exactly one END`, `response:2: unterminated attachment a`, `response:5: duplicate attachment a`, `response:6: a response may contain at most one patch`, `response:3: unterminated patch`, and `invalid attachment name or terminator`. A prose first line adds the sentence about stopping at the symbol shown earlier.
 
 Three failed turns in a row stop the round ([Turns and rounds](turns.md#consecutive-errors)).

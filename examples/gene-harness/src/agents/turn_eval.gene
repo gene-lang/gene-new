@@ -181,6 +181,11 @@
   "")
 
 (fn base_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true, ^line line = nil, ^last_line last_line = nil] : Str
+  (if ($str/contains? message "after the last block: each block is closed by exactly one")
+    (return
+      ($to_str
+        "The blocks were read. Delete the extra terminator line at the end: a block is closed by one END, and nothing but comments follows the last block. Resend the response with that line removed."
+        (repair_page "book/responses/attachments"))))
   (if (contains_any? message ["attachment header" "unterminated attachment" "expected an attachment or patch"])
     (return
       ($to_str

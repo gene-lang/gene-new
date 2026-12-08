@@ -50,6 +50,22 @@ next"""))
     ($assert (! ($str/contains? request "@line"))))
 
   (it
+    "renders the type Str as text instead of passing it through as a string"
+    []
+    # `($head "x")` is the type Str; `$head` of that type is Str too.
+    (let turn (new_turn_items 3))
+    (append_prompt_at turn "head" 1 (quote ($head "x")) ($head "x"))
+    (let value (validate_outcome turn (Outcome ^prompt "next")))
+    (let request (render_request turn value))
+    ($assert ($str/contains? request "[3.head]") request)
+    ($assert ($str/contains? request "Str") request)
+    # A string, even one spelling the type's name, is still returned as written.
+    (let named (new_turn_items 4))
+    (append_prompt_at named "name" 1 (quote "Str") "Str")
+    (let named_request (render_request named (validate_outcome named (Outcome ^prompt "next"))))
+    ($assert ($str/contains? named_request "[4.name]") named_request))
+
+  (it
     "keeps implicit result IDs stable when a labeled output uses result"
     []
     (let turn (new_turn_items 8))

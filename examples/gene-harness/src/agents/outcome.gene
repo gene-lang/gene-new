@@ -93,14 +93,19 @@
   (if ($absent? turn/recall) (fail (OutcomeError ^_msg $"unknown or expired recall id ${id}")))
   (turn/recall id))
 
+(fn text_value? [value] : Bool
+  # `$head` of the type `Str` is `Str` too, so the head alone cannot tell a
+  # string from that type; a string is never its own head.
+  (&& (== ($head value) Str) (!= value ($head value))))
+
 (fn value_text [value] : Str
-  (if (== ($head value) Str)
+  (if (text_value? value)
     value
     else ($to_str value)))
 
 (fn nonempty_prompt? [value] : Bool
   (if ($absent? value) (return false))
-  (if (== ($head value) Str)
+  (if (text_value? value)
     (!= value "")
     else true))
 

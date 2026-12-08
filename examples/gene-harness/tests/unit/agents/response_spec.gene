@@ -66,6 +66,19 @@
       (fn [] (split_response "<<<x END\nbody\nEND\n</｜｜DSML｜｜ calls>\n42\n"))
       ResponseReadError))
 
+  (it "drops one repeated terminator after the last attachment and refuses a second" []
+    (let doubled (split_response "(let s (attachment \"x\"))\n<<<x END\nbody\nEND\nEND\n"))
+    (assert_equal (doubled/attachments .get "x") "body\n")
+    (assert_equal doubled/trailing "")
+    (let custom (split_response "<<<x STOP\na\nSTOP\nSTOP\n# done\n"))
+    (assert_equal (custom/attachments .get "x") "a\n")
+    # Only the last attachment's own terminator counts, and only once.
+    (assert_raises (fn [] (split_response "<<<x END\nbody\nEND\nEND\nEND\n")) ResponseReadError)
+    (assert_raises (fn [] (split_response "<<<x STOP\na\nSTOP\nEND\n")) ResponseReadError)
+    # With several blocks, the repeat after the last one is dropped too.
+    (let both (split_response "<<<a END\n1\nEND\n<<<b END\n2\nEND\nEND\n"))
+    (assert_equal (both/attachments .get "b") "2\n"))
+
   (it "still refuses code-like lines after the last block, even below ignorable text" []
     (assert_raises
       (fn [] (split_response "<<<x STOP\na\nSTOP\n</｜｜DSML｜｜ calls>\n(Outcome ^^done ^reply \"x\")\n"))
