@@ -9864,6 +9864,27 @@ proc biFsReadTextAsync(args: openArray[Value]): Value {.nimcall.} =
   of aioQueueFull:
     asyncIoQueueFullTask("fs/read_text_async")
 
+proc fsEnsureParentDir(path: string) =
+  ## `^parents` on the write functions. `createDir` makes every missing level
+  ## and does nothing when the directory exists; a bare file name has no parent.
+  let parent = parentDir(path)
+  if parent.len > 0: createDir(parent)
+
+proc fsParentsOption(name: string, call: ptr NativeCall): bool =
+  ## `^parents Bool`, true by default, on a write function that takes no other
+  ## named argument.
+  result = true
+  if call != nil:
+    for i, option in call[].namedNames:
+      let value = call[].namedValues[i]
+      if option == "parents":
+        if value.kind != vkBool:
+          raise newException(GeneError, name & " ^parents expects a Bool")
+        result = value.boolVal
+      else:
+        raise newException(GeneError,
+          name & " got unexpected named argument: " & option)
+
 proc biFsWriteTextAsync(args: openArray[Value]): Value {.nimcall.} =
   if args.len != 2:
     raise newException(GeneError,
@@ -9884,6 +9905,18 @@ proc biFsWriteTextAsync(args: openArray[Value]): Value {.nimcall.} =
       completedWriteTextTask(path, text)
   of aioQueueFull:
     asyncIoQueueFullTask("fs/write_text_async")
+
+proc biFsWriteTextAsyncNamed(args: openArray[Value],
+                             call: ptr NativeCall): Value {.nimcall.} =
+  ## `fs/write_text_async path text ^parents`. A directory that cannot be made
+  ## fails the returned task, as a failed write does, instead of raising here.
+  let parents = fsParentsOption("fs/write_text_async", call)
+  if parents and args.len == 2 and args[0].kind == vkString:
+    try:
+      fsEnsureParentDir(args[0].strVal)
+    except CatchableError as e:
+      return newFailedTask("fs/write_text_async failed: " & e.msg)
+  biFsWriteTextAsync(args)
 
 proc awaitTaskValue(task: Value): Value
 
@@ -11404,7 +11437,7 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
   fsScope.define("read_text_async",
                  builtinNativeFn("fs/read_text_async", biFsReadTextAsync))
   fsScope.define("write_text_async",
-                 builtinNativeFn("fs/write_text_async", biFsWriteTextAsync))
+                 builtinNativeCallFn("fs/write_text_async", biFsWriteTextAsyncNamed))
   result.define("fs", newNamespace("fs", fsScope))
   # `net` is created here with the raw TCP operation adapters;
   # `registerStdlibNamespaces` extends this same namespace with `http` and

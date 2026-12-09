@@ -14,9 +14,9 @@
   @for "gene/fs/walk"
   nil)
 
-(fn write_text [path : Str, text : Str] : Nil
+(fn write_text [path : Str, text : Str ^parents = true] : Nil
   ^errors [OsError]
-  @doc "Replaces a file's contents with a Str and returns `nil`."
+  @doc "Replaces a file's contents with a Str and returns `nil`. Creates any missing directories above the file; pass `^parents false` to fail instead."
   @see ["book/io/files"]
   @for "gene/fs/write_text"
   nil)

@@ -2327,6 +2327,12 @@ proc raiseFilesystemOperationError(name: string, error: ref CatchableError,
     raise error
   raiseOsError(name & ": " & error.msg, scope)
 
+proc ensureWriteParents(name, path: string, scope: Scope) =
+  try:
+    fsEnsureParentDir(path)
+  except CatchableError as e:
+    raiseFilesystemOperationError(name, e, scope)
+
 proc biOsGetEnv(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
   if args.len notin 1..2:
     raise newException(GeneError,
@@ -6160,6 +6166,8 @@ proc biFsWriteBytesSync(args: openArray[Value], call: ptr NativeCall): Value {.n
   if args[1].kind != vkBytes:
     raise newException(GeneError,
       "fs/write_bytes expects Bytes, got " & $args[1].kind)
+  if fsParentsOption("fs/write_bytes", call):
+    ensureWriteParents("fs/write_bytes", args[0].strVal, scope)
   if activeVmFiber != nil:
     if activeVmFiber.nativeTask.kind != vkTask:
       let task = biFsWriteTextAsync([args[0], newStr(args[1].bytesVal)])
@@ -6179,6 +6187,8 @@ proc biFsWriteTextSync(args: openArray[Value], call: ptr NativeCall): Value {.ni
   let scope {.cursor.} = if call == nil: nil else: call[].dispatchScope
   requireStr("fs/write_text path", args[0])
   requireStr("fs/write_text text", args[1])
+  if fsParentsOption("fs/write_text", call):
+    ensureWriteParents("fs/write_text", args[0].strVal, scope)
   if activeVmFiber != nil:
     if activeVmFiber.nativeTask.kind != vkTask:
       let task = biFsWriteTextAsync(args)
@@ -6207,6 +6217,7 @@ proc biFsWriteTextAtomicSync(args: openArray[Value],
   requireStr("fs/write_text_atomic path", args[0])
   requireStr("fs/write_text_atomic text", args[1])
   var ownerOnly = false
+  var parents = true
   if call != nil:
     for i, name in call[].namedNames:
       let value = call[].namedValues[i]
@@ -6216,9 +6227,16 @@ proc biFsWriteTextAtomicSync(args: openArray[Value],
           raise newException(GeneError,
             "fs/write_text_atomic ^owner_only expects a Bool")
         ownerOnly = value.boolVal
+      of "parents":
+        if value.kind != vkBool:
+          raise newException(GeneError,
+            "fs/write_text_atomic ^parents expects a Bool")
+        parents = value.boolVal
       else:
         raise newException(GeneError,
           "fs/write_text_atomic got unexpected named argument: " & name)
+  if parents:
+    ensureWriteParents("fs/write_text_atomic", args[0].strVal, scope)
   when compileOption("threads"):
     if activeVmFiber != nil:
       if activeVmFiber.nativeTask.kind != vkTask:
@@ -6246,6 +6264,8 @@ proc biFsWriteBytesAtomicSync(args: openArray[Value],
   if args[1].kind != vkBytes:
     raise newException(GeneError,
       "fs/write_bytes_atomic expects Bytes, got " & $args[1].kind)
+  if fsParentsOption("fs/write_bytes_atomic", call):
+    ensureWriteParents("fs/write_bytes_atomic", args[0].strVal, scope)
   when compileOption("threads"):
     if activeVmFiber != nil:
       if activeVmFiber.nativeTask.kind != vkTask:
@@ -12068,14 +12088,13 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
     fsNs.nsScope.define("read_text",
       builtinNativeCallFn("fs/read_text", biFsReadTextSync, acceptsNamed = false))
     fsNs.nsScope.define("write_text",
-      builtinNativeCallFn("fs/write_text", biFsWriteTextSync, acceptsNamed = false))
+      builtinNativeCallFn("fs/write_text", biFsWriteTextSync))
     fsNs.nsScope.define("write_text_atomic",
       builtinNativeCallFn("fs/write_text_atomic", biFsWriteTextAtomicSync))
     fsNs.nsScope.define("write_bytes",
-      builtinNativeCallFn("fs/write_bytes", biFsWriteBytesSync, acceptsNamed = false))
+      builtinNativeCallFn("fs/write_bytes", biFsWriteBytesSync))
     fsNs.nsScope.define("write_bytes_atomic",
-      builtinNativeCallFn("fs/write_bytes_atomic", biFsWriteBytesAtomicSync,
-                          acceptsNamed = false))
+      builtinNativeCallFn("fs/write_bytes_atomic", biFsWriteBytesAtomicSync))
     fsNs.nsScope.define("read_bytes",
       builtinNativeCallFn("fs/read_bytes", biFsReadBytesSync, acceptsNamed = false))
     fsNs.nsScope.define("exists?",

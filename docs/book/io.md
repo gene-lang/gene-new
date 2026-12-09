@@ -23,6 +23,12 @@ directory:
 | `exists?`, `info` | test for a path, or read its `kind`, `size`, and `mode` |
 | `list_dir`, `make_dir`, `remove`, `remove_dir`, `rename` | manage directories and files |
 
+The write functions create the directories above the file when they are missing,
+so `(write_text "out/reports/today.txt" "...")` needs no `make_dir` first. Pass
+`^parents false` to turn that off: the write then fails with an `OsError` when
+the parent directory does not exist. `make_dir` also creates every missing
+level.
+
 A failure such as a missing file raises an `OsError`, which is an `Error`:
 `($fs/read_text "nope.txt")` fails with
 `OsError: fs/read_text: cannot open: nope.txt`.

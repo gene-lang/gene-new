@@ -11340,6 +11340,62 @@ suite "spec — store persistence protocol":
                " catch Fault \"rejected\")",
                "\"rejected\"", dir)
 
+  test "filesystem writes create missing parent directories unless ^parents is false":
+    let dir = getTempDir() / "gene-fs-parents-spec"
+    if dirExists(dir):
+      removeDir(dir)
+    createDir(dir)
+    let deep = dir / "a" / "b" / "c.txt"
+    check_eval_at("(import $fs/[write_text read_text]) " &
+               "(write_text " & geneString(deep) & " \"made\") " &
+               "(read_text " & geneString(deep) & ")",
+               "\"made\"", dir)
+    let atomic = dir / "x" / "y" / "z.txt"
+    check_eval_at("(import $fs/[write_text_atomic read_text]) " &
+               "(write_text_atomic " & geneString(atomic) & " \"atomic\") " &
+               "(read_text " & geneString(atomic) & ")",
+               "\"atomic\"", dir)
+    let bytes = dir / "p" / "q.bin"
+    check_eval_at("(import $fs/[write_bytes read_bytes]) " &
+               "(write_bytes " & geneString(bytes) & " ($binary/from_str \"raw\")) " &
+               "($binary/to_str (read_bytes " & geneString(bytes) & "))",
+               "\"raw\"", dir)
+    let off = dir / "off" / "f.txt"
+    check_eval_at("(import $fs/[write_text]) " &
+               "(try (write_text " & geneString(off) & " \"no\" ^parents false) " &
+               " catch Error \"refused\")",
+               "\"refused\"", dir)
+    check not dirExists(dir / "off")
+    check_eval_at("(import $fs/[write_text_atomic]) " &
+               "(try (write_text_atomic " & geneString(off) & " \"no\" ^parents false) " &
+               " catch Error \"refused\")",
+               "\"refused\"", dir)
+    check not dirExists(dir / "off")
+    check_eval_at("(import $fs/[write_text]) " &
+               "(try (write_text " & geneString(dir / "w.txt") & " \"x\" ^parents 1) " &
+               " catch Fault \"rejected\")",
+               "\"rejected\"", dir)
+    check_eval_at("(import $fs/[write_text]) " &
+               "(try (write_text " & geneString(dir / "w.txt") & " \"x\" ^other true) " &
+               " catch Fault \"rejected\")",
+               "\"rejected\"", dir)
+    # A parent that is a file cannot be made into a directory.
+    writeFile(dir / "plain", "file")
+    check_eval_at("(import $fs/[write_text]) " &
+               "(try (write_text " & geneString(dir / "plain" / "f.txt") & " \"x\") " &
+               " catch Error \"refused\")",
+               "\"refused\"", dir)
+    # The async write makes the directories too, and fails its task when it cannot.
+    let async_path = dir / "async" / "t.txt"
+    check_eval_at("(import $fs/[write_text_async read_text]) " &
+               "(await (write_text_async " & geneString(async_path) & " \"later\")) " &
+               "(read_text " & geneString(async_path) & ")",
+               "\"later\"", dir)
+    check_eval_at("(import $fs/[write_text_async]) " &
+               "(try (await (write_text_async " & geneString(dir / "async_off" / "t.txt") &
+               " \"x\" ^parents false)) catch Error \"refused\")",
+               "\"refused\"", dir)
+
   test "sqlite checkpoints publish one hash-validated generation atomically":
     check_eval("(import $db/sqlite/[open]) " &
                "(import $store/sqlite/[open:store-open Store]) " &
