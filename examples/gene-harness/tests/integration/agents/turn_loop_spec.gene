@@ -255,10 +255,17 @@ END
               (set initial event/payload)))
           ($assert ($str/contains? initial/full "[harness_budget]")
             "request/prepare did not add the budget item")
-          ($assert ($str/ends_with? ($str/trim initial/full) "turns remain after this response.")
+          ($assert ($str/contains? initial/full "turns remain after this response.")
             "the budget item should report the remaining turns")
+          # The format reminder comes last, since a model follows what ends the request.
+          ($assert ($str/ends_with? ($str/trim initial/full) "never before it.")
+            "the format reminder should end the request")
+          ($assert ($str/contains? initial/full "[format]\nReply with Gene forms and # comments only.")
+            "request/prepare did not add the format reminder")
           ($assert (! ($str/contains? initial/settled "[harness_budget]"))
             "budget item contaminated settled history")
+          ($assert (! ($str/contains? initial/settled "[format]"))
+            "format reminder contaminated settled history")
         ensure
           (close_round_controller controller)
           (close_runtime runtime))))))

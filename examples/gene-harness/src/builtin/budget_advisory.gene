@@ -8,7 +8,7 @@
     ^activate (fn [host]
       (host .PluginHost:contribute "hooks"
         {^point "request/prepare" ^name "budget_advisory"
-         ^summary "Append the remaining model-turn budget to each request."
+         ^summary "Append the remaining model-turn budget and a one-line response-format reminder to each request."
          ^tags ["budget" "round" "hooks"] ^docs ["harness/budget"]
          ^run (fn [context, next]
            (if (> context/round_turn context/limit)
@@ -26,8 +26,15 @@
                 context/limit " in this round; " remaining
                 " turns remain after this response."))
               ^!settled})
+           # The system prompt already states the format, but a model follows what sits at the
+           # end of the request: with this line, 0 of 28 first turns opened with prose; without
+           # it, 10 of 28 did, and a stronger system-prompt sentence only brought that to 6.
+           (items .push
+             {^id $"${context/turn}.format" ^header "[format]"
+              ^value "Reply with Gene forms and # comments only. Start with # or (. Plain prose, even one sentence, is a syntax error. Put every attachment or patch block after the final (Outcome ...), never before it."
+              ^!settled})
            (next (context .assoc "items" items)))})
       (contribute_text_doc host "harness/budget"
         "Model round budget notices and incremental delivery."
-        "The request/prepare hook appends harness_budget with the turn budget or continuation mode. A user continuation starts another round with the same workspace and history."
+        "The request/prepare hook appends harness_budget with the turn budget or continuation mode, and format, a one-line reminder to reply with Gene forms and comments only and to put blocks after the final Outcome. Neither is kept in history. A user continuation starts another round with the same workspace and history."
         ^tags ["budget" "round" "hooks"]))))

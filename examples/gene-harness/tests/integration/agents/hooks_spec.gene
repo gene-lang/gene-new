@@ -40,7 +40,7 @@
                (fail (HookFailure ^_msg "hook exploded")))})
           (let old_result (request_prepare runtime old_lease/snapshot
             (prepare_context)))
-          ($assert (== old_result/items/.size 1)
+          ($assert (== old_result/items/.size 2)
             "old lease lost its budget listener")
           (release_snapshot runtime/h/snapshots old_lease)
           (let accepted (submit_round controller "default" "first" 1 "go"))
@@ -130,7 +130,7 @@
                   (set diagnosed true))))
             (let hook_list (hook_rows lease/snapshot "request/prepare"))
             ($assert diagnosed $"timed-out hook was not logged: ${traces}; rows ${hook_list}; prepared ${prepared}")
-            ($assert (== prepared/items/.size 1)
+            ($assert (== prepared/items/.size 2)
               $"timed-out hook suppressed the budget listener: ${prepared}; ${traces}")
           ensure
             (release_snapshot runtime/h/snapshots lease))
@@ -173,7 +173,7 @@
               (prepare_context)))
             ($assert (== calls/.get 1)
               "calling next twice ran downstream hooks twice")
-            ($assert (== prepared/items/.size 1)
+            ($assert (== prepared/items/.size 2)
               "a duplicate next call lost the prepared request")
             (var diagnosed false)
             (let traces [])
@@ -206,7 +206,7 @@
           (try
             (let prepared (request_prepare runtime lease/snapshot
               (prepare_context)))
-            ($assert (== prepared/items/.size 1)
+            ($assert (== prepared/items/.size 2)
               "panicking hook suppressed the next listener")
             (var diagnosed false)
             (for event in (events_for runtime/events "session" "default")
