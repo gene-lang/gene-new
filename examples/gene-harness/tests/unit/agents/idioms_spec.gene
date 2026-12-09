@@ -37,7 +37,7 @@
 
   (it "teaches the rules the agents broke" []
     (let page ($fs/read_text ($path/join this_pkg/root "docs" "book" "responses.md")))
-    (for rule in ["(if c a else b)" "duplicate binding: NAME" "exactly one value" "(register_plugin ^^replace \"id\" source)" "$parse/parse_float"]
+    (for rule in ["(if c a else b)" "duplicate binding: NAME" "exactly one value" "(register_plugin ^^replace \"id\" source)" "$parse/parse_float" "elif" "$fs/make_dir" "$math/max"]
       ($assert ($str/contains? page rule) $"the page lost its rule about ${rule}"))))
 
 (fn main [args] : Int

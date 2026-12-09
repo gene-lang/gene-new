@@ -120,7 +120,7 @@ Evaluate conditions and loops before building a quoted view. Splice their result
 `(section (h2 "Reading Queue") %empty_message...)
 ```
 
-> **Watch out:** an unknown element, attribute or an inline `^style` fails with `unsupported web component element script` or `unsupported web component attribute style`. Every message ends with a pointer to this contract. Use the shared classes or a `style` on the row instead.
+> **Watch out:** an unknown element, attribute or an inline `^style` fails with `unsupported web component element script` or `unsupported web component attribute style`. An attribute message lists the allowed attributes, and every message ends with a pointer to this contract. Use the shared classes or a `style` on the row instead.
 
 ## Buttons: commands, prompts, navigation
 

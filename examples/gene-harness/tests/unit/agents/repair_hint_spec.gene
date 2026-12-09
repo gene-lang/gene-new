@@ -266,5 +266,11 @@
     ($assert ($str/contains? hint "extra terminator") hint)
     ($assert (! ($str/contains? hint "Never put code after a block")) hint)))
 
+(describe "Response repair hints: mkdir"
+  (it "names make_dir and the directory-creating write for a guessed mkdir" []
+    (let hint (response_repair_hint "cannot call $fs/mkdir: gene/fs/mkdir is not defined here"))
+    ($assert ($str/contains? hint "make_dir") hint)
+    ($assert ($str/contains? hint "already creates the directories") hint)))
+
 (fn main [args] : Int
   (run args))

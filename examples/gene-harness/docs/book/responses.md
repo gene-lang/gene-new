@@ -314,6 +314,8 @@ Gene is not Lisp, Python or JavaScript, and the names a model reaches for from t
 | Divide whole numbers | `(/ 7 2)` | `3` |
 | Divide with a decimal | `(/ 7.0 2)` | `3.5` |
 | Number to text | `($to_str 3.0)` | `"3.0"` |
+| Choose among several values | `(let n 0) (if (> n 0) "positive" elif (== n 0) "zero" else "negative")` | `"zero"` |
+| Larger of two numbers | `($math/max 3 5)` | `5` |
 | Probe a call that may fail | `(try ($into [] 1) catch Fault "failed")` | `"failed"` |
 
 Rules that a table cannot show:
@@ -322,6 +324,10 @@ Rules that a table cannot show:
 - `let` binds a name once in a scope; binding it again fails with `duplicate binding: NAME`. Use `var` and `set` for a value that changes.
 - `append_prompt` takes a string-literal label and exactly one value. Put several forms in `(do ...)`.
 - Options are `^name value` or `^^flag` written in the call, as in `(register_plugin ^^replace "id" source)`. A map such as `{^^replace}` is one more positional argument, so `(register_plugin "id" source {^^replace})` fails with `expects 2..2 argument(s), got 3`.
+- `elif` adds a condition to an `if`: `(if a x elif b y else z)`. Every `if` that must choose needs its `else`; do not nest ifs in the `else` arm.
+- `$math/max` and `$math/min` take exactly two numbers. Three arguments fail.
+- `($fs/write_text path text)` creates the directories above the file, so write `tests/a_spec.gene` directly. `($fs/make_dir path)` makes one with every missing level. There is no `$fs/mkdir`.
+- Tests import `$test/[describe it]`, not a bare `describe`; see (doc "book/testing").
 - `$size` counts lists and maps, not text. There is no `$parse/parse_float`, `$to_float` of text, `$str/length`, `$reduce` or `$sum`; use the rows above.
 - A function written in the response is called with the arguments it declares: `(fn [a b] ...)` takes exactly two.
 - Write source longer than a screenful as an attachment, then run `(check_source text)` on it before registering. It returns `{^ok true ^forms N}`, or `{^ok false ^message ^line ^context}` with the line of a stray or unclosed delimiter and the lines around it. Do not count parentheses by eye; see [Attachments](#attachments).

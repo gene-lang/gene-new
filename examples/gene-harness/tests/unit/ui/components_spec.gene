@@ -13,6 +13,28 @@
     catch Error $err/.message))
     ($assert ($str/contains? message "unsupported web component element if") message)
     ($assert ($str/contains? message "splice its result") message))
+  (it "list the allowed attributes and say what to use instead of an inline style" []
+    (let message (try
+      (bounded_component_view (quote (p ^style "color:red" "Red")))
+      ""
+    catch Error $err/.message))
+    ($assert ($str/contains? message "unsupported web component attribute style") message)
+    ($assert ($str/contains? message "Allowed attributes: ") message)
+    ($assert ($str/contains? message "class_name") message)
+    ($assert ($str/contains? message "^style contribution") message)
+    ($assert (! ($str/contains? message "aria-label")) message)
+    # Keyed controls add their own attributes only in an interactive view.
+    (let plain (try
+      (bounded_component_view (quote (p ^bogus "x" "T")))
+      ""
+    catch Error $err/.message))
+    ($assert (! ($str/contains? plain "success_state")) plain)
+    ($assert (! ($str/contains? plain "^style contribution")) plain)
+    (let keyed (try
+      (bounded_component_view ^^interactive (quote (p ^bogus "x" "T")))
+      ""
+    catch Error $err/.message))
+    ($assert ($str/contains? keyed "success_state") keyed))
   (it "identify the repeated view key" []
     (let message (try
       (bounded_component_view ^^interactive (quote

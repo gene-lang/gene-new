@@ -63,6 +63,8 @@
 
 # Names a model reaches for from other languages, with the Gene spelling. The
 # whole name must match: `stream` is not `str`.
+(const mkdir_fix "There is no mkdir. ($fs/write_text path text) already creates the directories above the file, and ($fs/make_dir path) makes a directory with every missing level.")
+
 (let name_fixes
   [["println" "Console output is ($println value). Do not call bare println."]
    ["str" "Use ($to_str value) for string conversion, not (str value)."]
@@ -70,6 +72,10 @@
    ["len" "There is no bare len. Use ($size collection) or collection/.size for the size of a collection."]
    ["length" "There is no bare length. Use ($size collection) or collection/.size for the size of a collection."]
    ["$fs/exists" "Predicates end in ?: write ($fs/exists? path)."]
+   ["$fs/mkdir" mkdir_fix]
+   ["$fs/mkdirs" mkdir_fix]
+   ["$fs/create_dir" mkdir_fix]
+   ["$fs/make_dirs" mkdir_fix]
    ["$len" "There is no $len. Use ($size collection) or collection/.size for the size of a collection."]
    ["concat" list_join_fix]
    ["$concat" list_join_fix]

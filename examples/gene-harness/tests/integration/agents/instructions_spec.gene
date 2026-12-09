@@ -24,6 +24,8 @@
           ($assert ($str/contains? initial $"Workspace: ${runtime/root}\nSession kind: interactive"))
           ($assert ($str/contains? initial "The response is read as one Gene source file"))
           ($assert ($str/contains? initial "Never put code after the first block"))
+          ($assert ($str/contains? initial "call (computer_targets)")
+            "the prompt must say to check for a browser target before planning to verify in one")
           ($assert ($str/contains? initial "answer it with (Outcome ^^done ^reply"))
           (let modeled
             (assemble_instructions runtime

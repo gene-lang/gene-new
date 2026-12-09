@@ -87,6 +87,23 @@
     "chord"
     "data-outlet"])
 
+(fn allowed_attribute_list [interactive : Bool] : Str
+  # The hyphenated aria-* spellings are accepted too; the list shows the underscore forms.
+  (let names [])
+  (for name in component_attributes
+    (if (! ($str/starts_with? name "aria-")) (names .push name)))
+  (if interactive
+    (for name in interactive_attributes (names .push name)))
+  ($str/join names ", "))
+
+(fn unsupported_attribute_message [name : Str, interactive : Bool] : Str
+  ($to_str
+    "unsupported web component attribute " name ". Allowed attributes: "
+    (allowed_attribute_list interactive) "."
+    (if (== name "style")
+      " Inline style is not allowed: use ^class_name with a shared class, or give the component a ^style contribution of $css node data."
+      else "")))
+
 (fn component_error [message : Str]
   (fail (WebComponentError ^_msg ($to_str message
     "; read (doc \"harness/ui/forms\") for keyed controls or (doc \"harness/web_components\") for the full contract"))))
@@ -161,7 +178,7 @@
     (let name ($to_str key))
     (if ($absent? card)
       (if_not (|| (component_attributes .contains? name) (&& interactive (interactive_attributes .contains? name)))
-        (component_error $"unsupported web component attribute ${name}")))
+        (component_error (unsupported_attribute_message name interactive))))
     (if ($present? card)
       (if (|| (["switch_view" "presentation"] .contains? name)
               (! (|| (component_attributes .contains? name) (card_attributes .contains? name))))
