@@ -32,7 +32,7 @@
   {^id "lib/gene/io/testing" ^doc "In-memory readers and writers for testing I/O code."}
   {^id "lib/gene/json" ^doc "JSON parsing and stringification."}
   {^id "lib/gene/log" ^doc "Structured logging: levels, loggers, child loggers, and configurable sinks."}
-  {^id "lib/gene/math" ^doc "Numeric functions: trigonometry, roots, rounding, min/max, and clamping."}
+  {^id "lib/gene/math" ^doc "Numeric functions: trigonometry, roots, rounding, min/max, and clamping. Angles are in radians, arguments must be numbers, and a function that works on whole numbers (abs, ceil, floor, max, min, round, sign) keeps an Int for an Int."}
   {^id "lib/gene/native/ingress" ^doc "Native ingress subscriptions and their status."}
   {^id "lib/gene/net" ^doc "Low-level TCP helpers."}
   {^id "lib/gene/net/http" ^doc "HTTP servers, requests, responses, routing, streaming, and WebSockets."}

@@ -1,0 +1,155 @@
+(mod math)
+
+(fn abs [n]
+  ^errors []
+  @doc "Returns the absolute value of `n`: an Int for an Int, a Float for a Float. A value that is not a number is a fault. Example: `($math/abs -3)` is `3`."
+  @see ["book/values/numbers"]
+  @for "gene/math/abs"
+  nil)
+
+(fn acos [x]
+  ^errors []
+  @doc "Returns the arc cosine of `x` in radians, as a Float. `x` must be in -1..1, otherwise it is a fault. Example: `($math/acos 1)` is `0.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/acos"
+  nil)
+
+(fn asin [x]
+  ^errors []
+  @doc "Returns the arc sine of `x` in radians, as a Float. `x` must be in -1..1, otherwise it is a fault. Example: `($math/asin 0)` is `0.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/asin"
+  nil)
+
+(fn atan [x]
+  ^errors []
+  @doc "Returns the arc tangent of `x` in radians, as a Float. Example: `($math/atan 1)` is `0.7853981633974483`."
+  @see ["book/values/numbers"]
+  @for "gene/math/atan"
+  nil)
+
+(fn atan2 [y, x]
+  ^errors []
+  @doc "Returns the angle in radians, as a Float, of the point (`x`, `y`) from the positive x axis. The arguments are `y` first, then `x`. Example: `($math/atan2 1 0)` is `1.5707963267948966`."
+  @see ["book/values/numbers"]
+  @for "gene/math/atan2"
+  nil)
+
+(fn ceil [n]
+  ^errors []
+  @doc "Returns the smallest whole number not below `n`, as a Float. An Int is returned unchanged. Example: `($math/ceil 3.2)` is `4.0` and `($math/ceil -3.2)` is `-3.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/ceil"
+  nil)
+
+(fn clamp [n, low, high]
+  ^errors []
+  @doc "Returns `n` limited to the range `low` to `high`: `low` when `n` is below it, `high` when `n` is above it, otherwise `n`. A bound is returned as given, so `($math/clamp 15 0 10)` is `10` and `($math/clamp 1.5 0 1)` is `1`. It is a fault when `low` is greater than `high`."
+  @see ["book/values/numbers"]
+  @for "gene/math/clamp"
+  nil)
+
+(fn cos [x]
+  ^errors []
+  @doc "Returns the cosine of `x`, given in radians, as a Float. Example: `($math/cos 0)` is `1.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/cos"
+  nil)
+
+(fn exp [x]
+  ^errors []
+  @doc "Returns e raised to the power `x`, as a Float. Example: `($math/exp 0)` is `1.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/exp"
+  nil)
+
+(fn floor [n]
+  ^errors []
+  @doc "Returns the largest whole number not above `n`, as a Float. An Int is returned unchanged. Example: `($math/floor 3.7)` is `3.0` and `($math/floor -3.2)` is `-4.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/floor"
+  nil)
+
+(fn hypot [x, y]
+  ^errors []
+  @doc "Returns the square root of `x` squared plus `y` squared, as a Float: the length of the hypotenuse. Example: `($math/hypot 3 4)` is `5.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/hypot"
+  nil)
+
+(fn log [x]
+  ^errors []
+  @doc "Returns the natural logarithm of `x`, as a Float. `x` must be greater than 0, otherwise it is a fault. Example: `($math/log 1)` is `0.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/log"
+  nil)
+
+(fn log10 [x]
+  ^errors []
+  @doc "Returns the base-10 logarithm of `x`, as a Float. `x` must be greater than 0, otherwise it is a fault. Example: `($math/log10 1000)` is `3.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/log10"
+  nil)
+
+(fn log2 [x]
+  ^errors []
+  @doc "Returns the base-2 logarithm of `x`, as a Float. `x` must be greater than 0, otherwise it is a fault. Example: `($math/log2 8)` is `3.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/log2"
+  nil)
+
+(fn max [a, b]
+  ^errors []
+  @doc "Returns the larger of two numbers, unchanged: an Int when that argument is an Int. It takes exactly two arguments; a list or three arguments is a fault, so compare pairs for more. Example: `($math/max 3 5)` is `5` and `($math/max 3 5.5)` is `5.5`."
+  @see ["book/values/numbers"]
+  @for "gene/math/max"
+  nil)
+
+(fn min [a, b]
+  ^errors []
+  @doc "Returns the smaller of two numbers, unchanged: an Int when that argument is an Int. It takes exactly two arguments; a list or three arguments is a fault, so compare pairs for more. Example: `($math/min 3 5)` is `3` and `($math/min 2.5 3)` is `2.5`."
+  @see ["book/values/numbers"]
+  @for "gene/math/min"
+  nil)
+
+(fn pow [base, exponent]
+  ^errors []
+  @doc "Returns `base` raised to `exponent`, as a Float. Example: `($math/pow 2 10)` is `1024.0` and `($math/pow 2 -1)` is `0.5`. A zero base with a negative exponent gives infinity, not a fault."
+  @see ["book/values/numbers"]
+  @for "gene/math/pow"
+  nil)
+
+(fn round [n]
+  ^errors []
+  @doc "Returns `n` rounded to the nearest whole number, as a Float, with halves rounded away from zero. An Int is returned unchanged. Example: `($math/round 2.5)` is `3.0` and `($math/round -2.5)` is `-3.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/round"
+  nil)
+
+(fn sign [n]
+  ^errors []
+  @doc "Returns the sign of `n`: -1, 0 or 1, as an Int for an Int and as a Float for a Float. Example: `($math/sign -4)` is `-1` and `($math/sign 2.5)` is `1.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/sign"
+  nil)
+
+(fn sin [x]
+  ^errors []
+  @doc "Returns the sine of `x`, given in radians, as a Float. Example: `($math/sin 0)` is `0.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/sin"
+  nil)
+
+(fn sqrt [x]
+  ^errors []
+  @doc "Returns the square root of `x`, as a Float. `x` must not be negative, otherwise it is a fault. Example: `($math/sqrt 9)` is `3.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/sqrt"
+  nil)
+
+(fn tan [x]
+  ^errors []
+  @doc "Returns the tangent of `x`, given in radians, as a Float. Example: `($math/tan 0)` is `0.0`."
+  @see ["book/values/numbers"]
+  @for "gene/math/tan"
+  nil)

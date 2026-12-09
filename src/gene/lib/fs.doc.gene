@@ -20,3 +20,101 @@
   @see ["book/io/files"]
   @for "gene/fs/write_text"
   nil)
+
+(fn exists? [path : Str] : Bool
+  ^errors [OsError]
+  @doc "Reports whether a file, directory or link exists at `path`. A path that is missing is `false`, not an error."
+  @see ["book/io/files"]
+  @for "gene/fs/exists?"
+  nil)
+
+(fn info [path : Str] : Map
+  ^errors [OsError]
+  @doc "Returns a map describing `path`: `^kind` (`\"file\"` or `\"directory\"`), `^size` in bytes, `^symlink` (a Bool) and `^mode` as a number such as `420` for 0644. A missing path is an `OsError`."
+  @see ["book/io/files"]
+  @for "gene/fs/info"
+  nil)
+
+(fn list_dir [path : Str] : List
+  ^errors [OsError]
+  @doc "Returns the names of the entries directly inside the directory `path`, as a sorted List of Str without the directory prefix. A path that is not a directory is an `OsError`."
+  @see ["book/io/files"]
+  @for "gene/fs/list_dir"
+  nil)
+
+(fn make_dir [path : Str] : Nil
+  ^errors [OsError]
+  @doc "Creates the directory `path` and every missing directory above it, and returns `nil`. A directory that already exists is not an error."
+  @see ["book/io/files"]
+  @for "gene/fs/make_dir"
+  nil)
+
+(fn read_bytes [path : Str] : Bytes
+  ^errors [OsError]
+  @doc "Reads a file and returns its contents as Bytes. A file that cannot be opened is an `OsError`."
+  @see ["book/io/files"]
+  @for "gene/fs/read_bytes"
+  nil)
+
+(fn real_path [path : Str] : Str
+  ^errors [OsError]
+  @doc "Returns `path` as an absolute, normalized path. It does not require the path to exist."
+  @see ["book/io/files"]
+  @for "gene/fs/real_path"
+  nil)
+
+(fn remove [path : Str] : Nil
+  ^errors [OsError]
+  @doc "Deletes the file at `path` and returns `nil`. A path that does not exist is not an error. It does not remove a directory: use `remove_dir`."
+  @see ["book/io/files"]
+  @for "gene/fs/remove"
+  nil)
+
+(fn remove_dir [path : Str] : Nil
+  ^errors [OsError]
+  @doc "Removes the empty directory `path` and returns `nil`. A path that does not exist is not an error; a directory that still has entries, or a file, is an `OsError`."
+  @see ["book/io/files"]
+  @for "gene/fs/remove_dir"
+  nil)
+
+(fn rename [from : Str, to : Str] : Nil
+  ^errors [OsError]
+  @doc "Moves the file or directory `from` to `to` and returns `nil`, replacing a file already at `to`. A `from` that does not exist is an `OsError`."
+  @see ["book/io/files"]
+  @for "gene/fs/rename"
+  nil)
+
+(fn set_mode [path : Str, mode : Int] : Nil
+  ^errors [OsError]
+  @doc "Sets the permission bits of `path`, given as a number such as `384` for 0600, and returns `nil`."
+  @see ["book/io/files"]
+  @for "gene/fs/set_mode"
+  nil)
+
+(fn write_bytes [path : Str, data : Bytes ^parents = true] : Nil
+  ^errors [OsError]
+  @doc "Replaces a file's contents with Bytes and returns `nil`. Creates any missing directories above the file; pass `^parents false` to fail instead."
+  @see ["book/io/files"]
+  @for "gene/fs/write_bytes"
+  nil)
+
+(fn write_bytes_atomic [path : Str, data : Bytes ^parents = true] : Nil
+  ^errors [OsError]
+  @doc "Writes Bytes to a temporary file beside `path`, then renames it into place, so a reader sees the old file or the complete new one. Creates any missing directories above the file; pass `^parents false` to fail instead."
+  @see ["book/io/files"]
+  @for "gene/fs/write_bytes_atomic"
+  nil)
+
+(fn write_text_atomic [path : Str, text : Str ^owner_only = false ^parents = true] : Nil
+  ^errors [OsError]
+  @doc "Writes a Str to a temporary file beside `path`, then renames it into place, so a reader sees the old file or the complete new one. `^^owner_only` restricts the file to its owner before any content is written. Creates any missing directories above the file; pass `^parents false` to fail instead."
+  @see ["book/io/files"]
+  @for "gene/fs/write_text_atomic"
+  nil)
+
+(fn write_text_async [path : Str, text : Str ^parents = true] : Task
+  ^errors [OsError]
+  @doc "Starts replacing a file's contents with a Str and returns a Task to await. Creates any missing directories above the file; pass `^parents false` to fail the task instead."
+  @see ["book/io/files"]
+  @for "gene/fs/write_text_async"
+  nil)
