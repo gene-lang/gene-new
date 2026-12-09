@@ -113,22 +113,6 @@
           " is a history placeholder; use recall to recover its original body or provide the full attachment"))))
   response)
 
-(fn trailing_code [lines, from : Int] : Str
-  # The text from line `from` to the end, without blank or leaked markup lines at the end.
-  (var last (- lines/.size 1))
-  (var trimming true)
-  (while (&& trimming (> last from))
-    (let trimmed ($str/trim (structural_line lines/%last)))
-    (if (|| (== trimmed "") ($present? (#"^</?[^\s<>]+[^<>]*>$" .match trimmed)))
-      (set last (- last 1))
-      else (set trimming false)))
-  (let parts [])
-  (var index from)
-  (while (<= index last)
-    (parts .push (line_text lines index))
-    (set index (+ index 1)))
-  ($str/join parts ""))
-
 (fn split_response [text : Str]
   (let source (unwrap_code_fence text))
   (let lines ($str/split source "\n"))
@@ -142,7 +126,7 @@
       (break))
     (code_parts .push (line_text lines index))
     (set index (+ index 1)))
-  (var code ($str/join code_parts ""))
+  (let code ($str/join code_parts ""))
   (let attachments {})
   (let blocks [])
   (var patch nil)
@@ -194,7 +178,6 @@
         # comments and tag-like lines, and refuse everything else as before.
         (let rest [])
         (var tail index)
-        (var after_code nil)
         # A model that closes its last attachment sometimes writes the terminator a
         # second time. Drop one such line; a bare terminator is never a meaningful
         # form. A further one is refused, and the message says why.
@@ -210,19 +193,14 @@
               (continue)
               else
               (read_error (+ tail 1) $"stray ${closer} after the last block: each block is closed by exactly one ${closer}")))
-          (if (&& (! (ignorable_trailing_line? lines/%tail)) (gene_code_line? lines/%tail))
-            (set after_code (trailing_code lines tail))
-            (set tail lines/.size)
-            (continue))
           (if (! (ignorable_trailing_line? lines/%tail))
+            (let shown (byte_prefix ($str/trim (structural_line lines/%tail)) 60))
             (read_error (+ tail 1)
-              $"expected an attachment or patch after response code, found: ${(byte_prefix ($str/trim (structural_line lines/%tail)) 60)}"))
+              (if (gene_code_line? lines/%tail)
+                $"code after the last block: ${shown}"
+                else $"expected an attachment or patch after response code, found: ${shown}")))
           (rest .push (line_text lines tail))
           (set tail (+ tail 1)))
-        # Forms that follow the last block run after the code above it. A model
-        # often ends with the Outcome again after its attachment; refusing that
-        # cost a full resend of the attachment each time.
-        (if ($present? after_code) (set code ($to_str code after_code)))
         (set trailing ($str/trim ($str/join rest "")))
         (set index lines/.size)))
   # Read the code even when there were no blocks. Reading remains inert. If

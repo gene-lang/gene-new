@@ -187,6 +187,11 @@
   "")
 
 (fn base_repair_hint [message : Str, ^forms forms = nil, ^in_response in_response : Bool = true, ^line line = nil, ^last_line last_line = nil] : Str
+  (if ($str/contains? message "code after the last block")
+    (return
+      ($to_str
+        "The line shown sits below a <<< or *** Begin Patch block, so it was not read. Every form goes above the first block, including the final (Outcome ...): the Outcome ends the code and the blocks follow it. Resend the response with that line moved up; the attachment text does not change."
+        (repair_page "book/responses/attachments"))))
   (if ($str/contains? message "after the last block: each block is closed by exactly one")
     (return
       ($to_str

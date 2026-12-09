@@ -21,6 +21,7 @@
     (assert_equal response/attachments/plugin4 "(mod example)\n")
     (assert_equal response/blocks/0/terminator "END")
     (assert_raises (fn [] (split_response "<<<plugin4\n(mod example)\n")) ResponseReadError)
+    (assert_raises (fn [] (split_response "<<<plugin4\n(mod example)\nEND\n(+ 1 2)\n")) ResponseReadError)
     (assert_raises (fn [] (validate_execution_attachments
       (split_response "<<<plugin4\n[elided 123 bytes; (recall \"5.attachment.plugin4\")]\nEND\n"))) ResponseReadError))
 
@@ -40,22 +41,9 @@
       (fn [] (split_response "*** Begin Patch\n*** End Patch\n*** Begin Patch\n*** End Patch\n"))
       ResponseReadError))
 
-  (it "runs code after the last block after the code above it" []
-    # A model often writes the final Outcome again after its attachment. Refusing it
-    # cost a full resend of the attachment, three times in one round.
-    (let parsed (split_response "(let a (attachment \"x\"))\n<<<x STOP\nbody\nSTOP\n(+ 1 2)\n"))
-    (assert_equal (parsed/attachments .get "x") "body\n")
-    (assert_equal parsed/forms/.size 2)
-    (assert_equal (evaluate_response `(do %parsed/forms...) (env ^bindings {^attachment (fn [name] (parsed/attachments .get name))})) 3)
-    # Several trailing forms, a patch block, and leaked markup after them.
-    (let several (split_response "(let n 1)\n<<<x END\nb\nEND\n(let m 2)\n(+ n m)\n</｜｜DSML｜｜ calls>\n"))
-    (assert_equal several/forms/.size 3)
-    (assert_equal (evaluate_response `(do %several/forms...) (env)) 3)
-    (let patched (split_response "(let n 1)\n*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch\n(+ n 1)\n"))
-    (assert_equal patched/forms/.size 2)
-    # A trailing form that does not read is still an error, and the message names the line.
-    (let message (try (split_response "<<<x STOP\na\nSTOP\n(+ 1\n") catch Error $err/.message))
-    ($assert (!= message "") "an unclosed trailing form must not read"))
+  (it "rejects code after a raw block" []
+    (assert_raises
+      (fn [] (split_response "<<<x STOP\na\nSTOP\n(+ 1 2)\n")) ResponseReadError))
 
   (it "ignores text that is not code after the last block, and reports it" []
     # Markup a model emits after its own tool call, and a prompt heading it echoes.
@@ -67,6 +55,15 @@
     (assert_equal commented/trailing "# Deliver the TODO app view")
     (let clean (split_response "(let a 1)\n<<<x END\nbody\nEND\n"))
     (assert_equal clean/trailing ""))
+
+  (it "names the line that follows the last block, and says when it is code" []
+    (let prose (try (split_response "<<<x END\nbody\nEND\nGenerate the deliverable now.\n") catch ResponseReadError $err/.message))
+    ($assert ($str/contains? prose "expected an attachment or patch after response code, found: Generate the deliverable now.") prose)
+    (let code (try (split_response "(let a (attachment \"x\"))\n<<<x END\nbody\nEND\n(Outcome ^prompt \"next\" ^reply \"r\")\n") catch ResponseReadError $err/.message))
+    ($assert ($str/contains? code "code after the last block: (Outcome ^prompt \"next\" ^reply \"r\")") code)
+    # Code below ignorable markup is still code, and still refused.
+    (let marked (try (split_response "<<<x STOP\na\nSTOP\n</｜｜DSML｜｜ calls>\n(+ 1 1)\n") catch ResponseReadError $err/.message))
+    ($assert ($str/contains? marked "code after the last block: (+ 1 1)") marked))
 
   (it "refuses a bare value, a bare name or prose after the last block" []
     # Each of these is a valid Gene form, so dropping it could drop the intended result.
@@ -91,12 +88,10 @@
     (let both (split_response "<<<a END\n1\nEND\n<<<b END\n2\nEND\nEND\n"))
     (assert_equal (both/attachments .get "b") "2\n"))
 
-  (it "names the refused line after the last block" []
-    (let message (try (split_response "<<<x END\nbody\nEND\nGenerate the deliverable now.\n") catch ResponseReadError $err/.message))
-    ($assert ($str/contains? message "expected an attachment or patch after response code, found: Generate the deliverable now.") message)
-    # Code below ignorable markup is still code.
-    (let parsed (split_response "<<<x STOP\na\nSTOP\n</｜｜DSML｜｜ calls>\n(+ 1 1)\n"))
-    (assert_equal parsed/forms/.size 1))
+  (it "still refuses code-like lines after the last block, even below ignorable text" []
+    (assert_raises
+      (fn [] (split_response "<<<x STOP\na\nSTOP\n</｜｜DSML｜｜ calls>\n(Outcome ^^done ^reply \"x\")\n"))
+      ResponseReadError))
 
   (it "accepts patch-only responses with either a newline or EOF terminator" []
     (for suffix in ["\n" ""]

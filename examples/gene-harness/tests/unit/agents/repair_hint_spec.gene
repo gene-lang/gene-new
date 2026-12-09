@@ -266,6 +266,12 @@
     ($assert ($str/contains? hint "extra terminator") hint)
     ($assert (! ($str/contains? hint "Never put code after a block")) hint)))
 
+(describe "Response repair hints: code below a block"
+  (it "says the Outcome goes above the blocks, not that the attachment is wrong" []
+    (let hint (response_repair_hint "response:259: code after the last block: (Outcome ^prompt \"x\")"))
+    ($assert ($str/contains? hint "including the final (Outcome ...)") hint)
+    ($assert ($str/contains? hint "the attachment text does not change") hint)))
+
 (describe "Response repair hints: mkdir"
   (it "names make_dir and the directory-creating write for a guessed mkdir" []
     (let hint (response_repair_hint "cannot call $fs/mkdir: gene/fs/mkdir is not defined here"))
