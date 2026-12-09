@@ -35,6 +35,10 @@
              (attempts .set (+ attempts/.get 1))
              (if (== mode/.get "send_error")
                (fail (Error ^_msg "provider failed")))
+             (if (&& (== mode/.get "transient") (== attempts/.get 1))
+               (fail (Error ^_msg "net/http_client: Failure when receiving data from the peer")))
+             (if (== mode/.get "transient_always")
+               (fail (Error ^_msg "net/http_client: Failure when receiving data from the peer")))
              (if (== mode/.get "large_error")
                (let pieces [])
                (repeat 400
@@ -407,6 +411,39 @@
           (let endings (event_payloads runtime "turn/end"))
           ($assert (== endings/.size 2)
             "failure finalization duplicated a turn end")
+        ensure
+          (close_round_controller controller)
+          (close_runtime runtime)))))
+
+  (it "retries a dropped connection and gives up after three attempts" []
+    (isolated this_mod/.path "retries a dropped connection and gives up after three attempts"
+      (fn [workspace]
+        (let mode ($cell "transient"))
+        (let attempts ($cell 0))
+        (let runtime (open_runtime workspace "default"
+          (probe_profile mode attempts ($cell false))))
+        (let controller (test_controller runtime nil))
+        (try
+          (let first (submit_round controller "default" "first" 1 "go"))
+          ((/watcher (controller/rounds/.get .get "default")) .join)
+          (let first_receipt (round_receipt controller "default" first/id))
+          ($assert (== first_receipt/state "done") "one dropped connection ended the round")
+          (let results (event_payloads runtime "model/result"))
+          ($assert (== results/.size 2) "the retry did not record both attempts")
+          ($assert (&& (== results/0/outcome "error") (! results/0/final)) "the failed attempt must not be final")
+          ($assert (&& (== results/1/outcome "ok") results/1/final) "the retry did not succeed")
+          ($assert (== results/0/call results/1/call) "retry did not retain one logical call id")
+          ($assert (== attempts/.get 2) "the provider was called the wrong number of times")
+          (attempts .set 0)
+          (mode .set "transient_always")
+          (let second (submit_round controller "default" "second" 2 "again"))
+          ((/watcher (controller/rounds/.get .get "default")) .join)
+          (let second_receipt (round_receipt controller "default" second/id))
+          ($assert (== second_receipt/state "failed") "a connection that never recovers must fail the round")
+          ($assert (== attempts/.get 3) "the loop made the wrong number of attempts")
+          (let all (event_payloads runtime "model/result"))
+          ($assert (== (- all/.size results/.size) 3) "three attempts were not recorded")
+          ($assert (&& (! all/2/final) (! all/3/final) all/4/final) "only the last failure is final")
         ensure
           (close_round_controller controller)
           (close_runtime runtime)))))

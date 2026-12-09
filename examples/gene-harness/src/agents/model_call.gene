@@ -81,12 +81,16 @@
   (let prepared ($freeze input))
   (let call_id (?? supplied_call_id ($crypto/random_hex 16)))
   (let recorded_request (record_request runtime request call_id selected prepared ^inventory inventory))
-  (let attempts (if retry_timeouts 2 else 1))
+  (let timeout_attempts (if retry_timeouts 2 else 1))
+  # A dropped connection or a 429/5xx is retried too. Nothing has run yet, so a retry
+  # replays no work, and one network blip ended a 19-turn round.
+  (let attempts (if retry_timeouts 3 else 1))
   (repeat attempt in attempts
     (let started ($os/monotonic_ms))
     (let number (+ attempt 1))
     (var result nil)
     (let returned ($cell false))
+    (let retrying ($cell false))
     (try
       (set result (selected/row/send prepared))
       (returned .set true)
@@ -103,33 +107,45 @@
           (let catalog (row runtime/h "seams" "models/catalog"))
           (if ($present? catalog) (catalog/value/failed selected/name 401 selected/selection/transport))
         catch Error nil))
-      (let message (if inventory/.empty?
-        ($to_str failure/.message)
-        elif (|| ($absent? recorded_request) ($present? recorded_request/harness_prepared_omitted)) $"${selected/name} image-input request failed; opaque provider detail was omitted."
-        else (safe_error ($to_str failure/.message) inventory)))
-      (record_result runtime request call_id number "error" true
-        (- ($os/monotonic_ms) started) ^error message ^inventory inventory)
-      (if_not inventory/.empty? (fail (HarnessError ^_msg message)))
-      (fail failure)
+      (let status (?? failure/status nil))
+      (let transient
+        (&& retry_timeouts inventory/.empty? (< number attempts)
+            (|| (&& ($present? status) (|| (== status 429) (>= status 500)))
+                (&& ($absent? status) ($str/contains? ($to_str failure/.message) "net/http_client")))))
+      (if transient
+        (record_result runtime request call_id number "error" false
+          (- ($os/monotonic_ms) started) ^error ($to_str failure/.message) ^inventory inventory)
+        (retrying .set true)
+        ($sleep (* 1000 number))
+        else
+        (let message (if inventory/.empty?
+          ($to_str failure/.message)
+          elif (|| ($absent? recorded_request) ($present? recorded_request/harness_prepared_omitted)) $"${selected/name} image-input request failed; opaque provider detail was omitted."
+          else (safe_error ($to_str failure/.message) inventory)))
+        (record_result runtime request call_id number "error" true
+          (- ($os/monotonic_ms) started) ^error message ^inventory inventory)
+        (if_not inventory/.empty? (fail (HarnessError ^_msg message)))
+        (fail failure))
     ensure
       (if_not returned/.get
         (record_result runtime request call_id number "cancelled" true
           (- ($os/monotonic_ms) started) ^inventory inventory)))
-    (let elapsed (- ($os/monotonic_ms) started))
-    (if (== result/timeout true)
-      (record_result runtime request call_id number "timeout" (== number attempts)
-          elapsed ^usage result/usage ^inventory inventory)
-        (if (== number attempts)
-          (fail (HarnessError ^_msg
-            $"${selected/name} model provider request exceeded ${(/ selected/settings/timeout_ms 1000.0)} s (${attempts} attempts). Send a continuation message or increase provider_timeout_ms.")))
-      else
-        (if_not (== ($head result/text) Str)
-          (record_result runtime request call_id number "error" true elapsed
-            ^error "provider returned invalid text content" ^inventory inventory)
-          (fail (HarnessError ^_msg
-            $"${selected/name} provider returned invalid text content")))
-        (record_result runtime request call_id number "ok" true elapsed
-          ^output result/text ^usage result/usage ^inventory inventory)
-        (return {^text result/text ^safe_text (redact_image_text result/text inventory) ^usage result/usage
-          ^call_id call_id ^provider selected/name})))
+    (if_not retrying/.get
+      (let elapsed (- ($os/monotonic_ms) started))
+      (if (== result/timeout true)
+        (record_result runtime request call_id number "timeout" (>= number timeout_attempts)
+            elapsed ^usage result/usage ^inventory inventory)
+          (if (>= number timeout_attempts)
+            (fail (HarnessError ^_msg
+              $"${selected/name} model provider request exceeded ${(/ selected/settings/timeout_ms 1000.0)} s (${timeout_attempts} attempts). Send a continuation message or increase provider_timeout_ms.")))
+        else
+          (if_not (== ($head result/text) Str)
+            (record_result runtime request call_id number "error" true elapsed
+              ^error "provider returned invalid text content" ^inventory inventory)
+            (fail (HarnessError ^_msg
+              $"${selected/name} provider returned invalid text content")))
+          (record_result runtime request call_id number "ok" true elapsed
+            ^output result/text ^usage result/usage ^inventory inventory)
+          (return {^text result/text ^safe_text (redact_image_text result/text inventory) ^usage result/usage
+            ^call_id call_id ^provider selected/name}))))
   (fail (HarnessError ^_msg "provider returned no result")))
