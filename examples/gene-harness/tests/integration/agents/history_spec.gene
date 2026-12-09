@@ -45,6 +45,9 @@
           ($assert (< ($str/byte_size requests/full) 16384) "large item was not shortened")
           ($assert ($str/starts_with? requests/full "[1.large]") "item header was lost")
           ($assert ($str/contains? requests/full "recall \"1.large\"") "elision omitted recall")
+          # A cut never splits a character, so the offset is the kept head's byte size.
+          ($assert ($str/contains? requests/full "($str/slice_bytes (recall \"1.large\") 6141 7720)")
+            "the marker must name the slice to read, since appending the whole body shortens it again")
           ($assert
             (== (recall_body runtime "default" "1.large") original)
             "recall changed Unicode bytes")

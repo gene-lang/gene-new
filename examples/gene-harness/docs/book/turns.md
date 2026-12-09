@@ -75,7 +75,7 @@ report written; smoke output above
 
 A header from code reads `line L: <form>` with the form cut to 100 characters; an item appended by a plugin function reads `fn <name>`. A string value is sent verbatim, anything else is printed as Gene data. A repeated label gets `#2`.
 
-Sizes are bounded: an item over 16 KiB keeps its first and last 6 KiB with an `[elided N bytes; (recall "id")]` marker, and a request holds at most 64 KiB, after which later items become one-line stubs. `(recall "id")` returns the whole body ([History and recall](#history-and-recall)).
+Sizes are bounded: an item over 16 KiB keeps its first and last 6 KiB with an `[elided N bytes at offset 6144; read them with (append_prompt "label" ($str/slice_bytes (recall "id") 6144 12000)) ...]` marker that names the slice to read, and a request holds at most 64 KiB, after which later items become one-line stubs. `(recall "id")` returns the whole body ([History and recall](#history-and-recall)).
 
 ## Response evaluation
 

@@ -149,7 +149,7 @@ END
 - `(attachment "report")` returns the body as a string. The body is kept byte for byte, including its trailing newline. An unknown name raises `unknown attachment report`.
 - A header `<<<report` defaults to `END`. Write the terminator explicitly when the body contains a line equal to `END`. A closing marker is required in either form.
 - A block starts only where the text before it reads as complete Gene forms, so `<<<` inside a string does not start one. Only blank lines may separate blocks.
-- The code that reads an attachment comes before the block. Never put code after the first block.
+- The code that reads an attachment comes before the block. Write all code above the first block. Forms that follow the last block still run, after the code above it, so a repeated `(Outcome ...)` at the end is not an error; text that is not code is.
 - After the last attachment, one repeated terminator line is dropped, as are blank lines and comments. A second repeat fails with `stray END after the last block`; delete the extra line.
 - Attachments exist for the turn that carries them. Write the body to a file if a later turn needs it.
 
@@ -238,7 +238,8 @@ Errors: `questions must be a batch of 1–8 items`, `a question requires a non-e
 ```
 
 - Ids are the item ids you saw: `57.tests` for an `append_prompt "tests"` item, `57.attachment.report` for an attachment you sent, `57.patch_body` for a patch you sent.
-- A shortened item keeps its first and last 6 KiB and marks the cut with `… [elided N bytes; (recall "57.tests")] …`.
+- A shortened item keeps its first and last 6 KiB and marks the cut with `… [elided N bytes at offset 6144; read them with (append_prompt "label" ($str/slice_bytes (recall "57.tests") 6144 12000)), at most about 12000 bytes per call] …`.
+- Appending the whole recalled text does not help: an item over 16 KiB is shortened again. Slice the part you need, as the marker shows.
 - Recall works across restarts. An unknown or expired id fails with `unknown or expired recall id 3.x`.
 
 How and when history shortens content is in [Turns and rounds](turns.md#history-and-recall).
@@ -363,6 +364,6 @@ When a turn fails, the next request carries `[N.error]` with the message, then a
 
 > **Watch out:** `(try expr catch Error ...)` does not catch a wrong type, an unbound name or division by zero. These are faults, so a probe written with `catch Error` still ends the turn with `into expects a List or Map target`, `undefined symbol: ...` or `division by zero`. Probe with `(try expr catch Fault "failed")`. When the response contains `catch Error` and fails with one of these messages, the hint adds this note.
 
-Block errors name the response line, for example `response:5: expected an attachment or patch after response code`, `response:9: stray END after the last block: each block is closed by exactly one END`, `response:2: unterminated attachment a`, `response:5: duplicate attachment a`, `response:6: a response may contain at most one patch`, `response:3: unterminated patch`, and `invalid attachment name or terminator`. A prose first line adds the sentence about stopping at the symbol shown earlier.
+Block errors name the response line, for example `response:5: expected an attachment or patch after response code, found: Generate the deliverable now.`, `response:9: stray END after the last block: each block is closed by exactly one END`, `response:2: unterminated attachment a`, `response:5: duplicate attachment a`, `response:6: a response may contain at most one patch`, `response:3: unterminated patch`, and `invalid attachment name or terminator`. A prose first line adds the sentence about stopping at the symbol shown earlier.
 
 Three failed turns in a row stop the round ([Turns and rounds](turns.md#consecutive-errors)).

@@ -22,6 +22,8 @@
           ($assert ($str/contains? (doc runtime/h "book/turns/the_loop") "Harness fixture section"))
           ($assert ($str/contains? (doc runtime/h "lib/src/api/media/media_list") "Harness fixture entry"))
           ($assert ($str/contains? (doc runtime/h "harness/objects") "workspace"))
+          # `harness/<chapter>/<section>` is how an agent spells a section of the Harness book.
+          ($assert ($str/contains? (doc runtime/h "harness/turns/the_loop") "Harness fixture section"))
           (let missing (try (doc runtime/h "book/turns/no_such_section") catch Error $err/.message))
           ($assert ($str/contains? missing "unknown documentation book/turns/no_such_section"))
           ($assert ($str/contains? missing "(doc \"index\")"))

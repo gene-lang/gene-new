@@ -125,6 +125,13 @@
       (fail (HarnessError ^code "docs_unavailable" ^_msg "The documentation corpus is not available in this host.")))
     (let corpus (resolve h "docs/corpus"))
     (return (corpus/page name)))
+  # A registered chapter is `harness/<chapter>`, and its sections are book pages. An
+  # agent reaches for `harness/<chapter>/<section>`, which is `book/<chapter>/<section>`.
+  (let parts ($str/split name "/"))
+  (if (&& (== parts/.size 3) (== parts/0 "harness") (seam_bound h "docs/corpus"))
+    (let corpus (resolve h "docs/corpus"))
+    (let section (try (corpus/page ($to_str "book/" parts/1 "/" parts/2)) catch Error nil))
+    (if ($present? section) (return section)))
   (let listed ($str/join names ", "))
   (let near (nearest_names names name))
   (let suggestion (if near/.empty? "" else ($to_str "; did you mean " ($str/join near ", "))))

@@ -160,20 +160,19 @@
   $"elided ${size} bytes; (recall \"${id}\")")
 
 (fn shorten_item [id : Str, value : Str] : Str
+  # The cut keeps the first and last 6 KiB. `(recall id)` returns the whole text, but
+  # appending all of it just shortens it again, so the marker names the slice to
+  # append: a model that read it re-loaded the same 20 KiB chapter four times.
   (let size ($str/byte_size value))
   (if (<= size 16384) (return value))
   (let first (byte_prefix value 6144))
   (let last (byte_suffix value 6144))
-  (let removed (- size (+ ($str/byte_size first) ($str/byte_size last))))
+  (let head_size ($str/byte_size first))
+  (let removed (- size (+ head_size ($str/byte_size last))))
+  (let piece (if (< removed 12000) removed else 12000))
   ($to_str
     first
-    """
-… [elided """
-    removed
-    " bytes; (recall \""
-    id
-    """")] …
-"""
+    "\n… [elided " removed " bytes at offset " head_size "; read them with (append_prompt \"label\" ($str/slice_bytes (recall \"" id "\") " head_size " " piece ")), at most about 12000 bytes per call] …\n"
     last))
 
 (fn item_text [item, body : Str] : Str
