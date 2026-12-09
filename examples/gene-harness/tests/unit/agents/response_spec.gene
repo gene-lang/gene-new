@@ -65,6 +65,17 @@
     (let marked (try (split_response "<<<x STOP\na\nSTOP\n</｜｜DSML｜｜ calls>\n(+ 1 1)\n") catch ResponseReadError $err/.message))
     ($assert ($str/contains? marked "code after the last block: (+ 1 1)") marked))
 
+  (it "ignores a code fence, EOF or an unclosed closing tag after the last block" []
+    # The ways a shell-heredoc habit closes a response. None can be a form that was meant to run.
+    (for tail in ["```" "EOF" "EOF</｜｜DSML｜｜ parameter>" "```\nEOF" "</plugin END" "```</｜｜DSML｜｜ calls>"]
+      (let parsed (split_response $"(let s (attachment \"x\"))\n<<<x END\nbody\nEND\n${tail}\n"))
+      (assert_equal (parsed/attachments .get "x") "body\n")
+      (assert_equal parsed/forms/.size 1))
+    # Real text after them is still refused, and EOF inside a body is just body.
+    (assert_raises (fn [] (split_response "<<<x END\nbody\nEND\nEOF\nvalue\n")) ResponseReadError)
+    (let body (split_response "<<<x END\nbefore\nEOF\nafter\nEND\n"))
+    (assert_equal (body/attachments .get "x") "before\nEOF\nafter\n"))
+
   (it "refuses a bare value, a bare name or prose after the last block" []
     # Each of these is a valid Gene form, so dropping it could drop the intended result.
     (for tail in ["42" "value" "\"text\"" "Generate the deliverable now." "nil"]

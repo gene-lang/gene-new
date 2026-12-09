@@ -72,9 +72,20 @@
   # even a bare number or name, is a valid Gene form, and dropping it unseen could drop
   # the form that was meant to be the result.
   (let trimmed ($str/trim (structural_line line)))
-  (|| (== trimmed "")
-      ($str/starts_with? trimmed "#")
-      ($present? (#"^</?[^\s<>]+[^<>]*>$" .match trimmed))))
+  # Models that write shell heredocs sometimes close the response the same way: a
+  # code fence or `EOF` after the last block, with or without a leaked tag. Neither
+  # can be a form that was meant to run.
+  (let residue
+    (if ($str/starts_with? trimmed "```")
+      ($str/trim ($str/slice_bytes trimmed 3 (- ($str/byte_size trimmed) 3)))
+      elif (== trimmed "EOF") ""
+      elif ($str/starts_with? trimmed "EOF<")
+      ($str/slice_bytes trimmed 3 (- ($str/byte_size trimmed) 3))
+      else trimmed))
+  (|| (== residue "")
+      ($str/starts_with? residue "#")
+      ($str/starts_with? residue "</")
+      ($present? (#"^</?[^\s<>]+[^<>]*>$" .match residue))))
 
 (fn plain_text_response? [text : Str] : Bool
   (if (|| ($str/contains? text "(Outcome")

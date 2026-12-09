@@ -78,7 +78,10 @@
           (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir linked_root))
           (for id in ["book/overview" "index"]
             (let escaped (try (doc runtime/h id) catch Error $err/.message))
-            ($assert ($str/contains? escaped "unknown documentation") $"${id} followed a link out of the corpus: ${escaped}")
+            # The link is refused. `book/overview` then falls through to the Gene docs, which
+            # hold a page of that id; that is the Gene page, never the linked file.
+            ($assert (|| ($str/contains? escaped "unknown documentation") ($str/contains? escaped "This page is in the Gene docs"))
+              $"${id} followed a link out of the corpus: ${escaped}")
             ($assert (! ($str/contains? escaped "OUTSIDE")) $"${id} leaked ${escaped}"))
           (withdraw_seam runtime/h "core" "docs/corpus")
           (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir corpus))
@@ -96,8 +99,9 @@
           (withdraw_seam runtime/h "core" "docs/corpus")
           (provide runtime/h "core" "docs/corpus" (open_docs_corpus runtime/state_root ^dir narrow))
           (let gene_page (try (doc runtime/h "book/overview") catch Error $err/.message))
-          ($assert ($str/contains? gene_page "That page is in the Gene docs") $"no pointer to $docs/show: ${gene_page}")
+          ($assert ($str/contains? gene_page "This page is in the Gene docs") $"no pointer to $docs/show: ${gene_page}")
           ($assert ($str/contains? gene_page "($docs/show \"book/overview\")") gene_page)
+          ($assert ($str/contains? gene_page "fixture corpus") "the Gene page text was not returned")
           # An id that exists nowhere gets no such pointer.
           (let nowhere (try (doc runtime/h "book/no_such_chapter_anywhere") catch Error $err/.message))
           ($assert (! ($str/contains? nowhere "Gene docs")) nowhere)

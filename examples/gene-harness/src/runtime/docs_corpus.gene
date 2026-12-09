@@ -192,15 +192,23 @@
     ^_msg ($to_str "unknown documentation " id "." near gene_page
       " Use (doc \"index\") to list the book chapters and the reference, then (doc \"book/<chapter>/<section>\") or (doc \"lib/<module>/<name>\")."))))
 
+(fn missing_page [dir : Str, id : Str] : Str
+  # A page the Harness corpus lacks but the Gene docs have is returned, with a note on the
+  # accessor to use next time. An agent asked for one of these in nearly every session and
+  # lost a turn to the pointer; an id that exists nowhere still fails.
+  (if (&& (page_id_safe? id) (gene_page? id))
+    (return ($to_str "(This page is in the Gene docs; read it with ($docs/show \"" id "\") next time.)\n\n" ($docs/show id))))
+  (unknown_page dir id))
+
 (fn corpus_page [state, id : Str] : Str
   (let dir (ensure_corpus state))
   (if (== id "index")
     (let index (page_path dir id))
-    (if (! (resolved_inside? dir index)) (unknown_page dir id))
+    (if (! (resolved_inside? dir index)) (return (missing_page dir id)))
     (return ($fs/read_text index)))
-  (if (! (page_id_safe? id)) (unknown_page dir id))
+  (if (! (page_id_safe? id)) (return (missing_page dir id)))
   (let path (page_path dir id))
-  (if (|| (! ($fs/exists? path)) (! (page_inside? dir path))) (unknown_page dir id))
+  (if (|| (! ($fs/exists? path)) (! (page_inside? dir path))) (return (missing_page dir id)))
   ($fs/read_text path))
 
 (fn manifest_entries [state]
