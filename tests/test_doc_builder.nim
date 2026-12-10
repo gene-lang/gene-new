@@ -1112,9 +1112,9 @@ suite "doc builder — no VM linked":
     # Type messages, spellings, paging, imported-selection credit, and the
     # index target.
     check fileExists(root / "build" / "docs" / "md" / "lib" / "gene" /
-                     "List" / "push.md")
+                     storageId("List") / "push.md")
     let listPage = readFile(root / "build" / "docs" / "md" / "lib" / "gene" /
-                            "List.md")
+                            storageId("List") & ".md")
     check "## Messages" in listPage
     check "List.push" in listPage
     check fileExists(root / "build" / "docs" / "md" / "lib" / "gene" / "@2.md")
@@ -1156,14 +1156,14 @@ suite "doc builder — no VM linked":
     check "{^spelling \"csv/IoResource:close\" ^id \"lib/gene/csv/IoResource:close\"" in names
     check "{^spelling \"csv.IoResource:close\"" notin names
     let requirement = readFile(root / "build" / "docs" / "md" / "lib" / "gene" /
-                               "csv" / "IoResource:close.md")
+                               "csv" / storageId("IoResource:close") & ".md")
     check requirement.startsWith("# $csv/IoResource:close\n")
     # A re-exported protocol's requirements alias the canonical declaration's.
     check "**Alias of:** [`$io/IoResource:close`]" in requirement
     # A message signature leaves out the receiver, and an inherited message
     # points at the type that declares it.
     let inherited = readFile(root / "build" / "docs" / "md" / "lib" / "gene" /
-                             "ActorClosed" / "message.md")
+                             storageId("ActorClosed") / "message.md")
     check "ActorClosed.message [] : Str" in inherited
     check "**Inherited from:** [`Throwable.message`](../Throwable/message.md)" in inherited
     # The canonical entry names its receiver forms.
@@ -1173,17 +1173,17 @@ suite "doc builder — no VM linked":
     # reflected name nothing declares has no source line.
     let lib = root / "build" / "docs" / "md" / "lib" / "gene"
     check "$channel [^capacity = nil]" in readFile(lib / "channel.md")
-    check "List.push [item]" in readFile(lib / "List" / "push.md")
+    check "List.push [item]" in readFile(lib / storageId("List") / "push.md")
     let parse = readFile(lib / "json" / "parse.md")
     check "$json/parse [text : Str ^strict = nil ^max_depth = nil]" in parse
     check "**Errors:** JsonError" in parse
     check "**Source:** `src/gene/lib/json.doc.gene:" in parse
     check "**Source:**" notin readFile(lib / "last.md")
-    check "**Source:** `src/gene/lib/str.doc.gene:81`" in readFile(lib / "str" / "trim.md")
+    check "**Source:** `src/gene/lib/str.doc.gene:130`" in readFile(lib / "str" / "trim.md")
     # An alias carries its canonical entry's summary.
     check "[List.size](List/size.md) — Alias of `$size`: Returns the number" in listPage
     check "[ActorClosed.message](ActorClosed/message.md) — Inherited from `Throwable.message`." in
-      readFile(root / "build" / "docs" / "md" / "lib" / "gene" / "ActorClosed.md")
+      readFile(root / "build" / "docs" / "md" / "lib" / "gene" / storageId("ActorClosed") & ".md")
     # The paged namespace says which page holds which names.
     check "Pages: page 1 (this page): `$" in rootNs
     check "[page 2](gene/@2.md): `" in rootNs
@@ -1388,7 +1388,7 @@ suite "doc builder — no VM linked":
     declare("[]", "Str")
     docTestRunGenerator(copyRoot)
     check "The message." in readFile(copyRoot / "build" / "docs" / "md" / "lib" /
-                                     "gene" / "Throwable" / "message.md")
+                                     "gene" / storageId("Throwable") / "message.md")
     declare("[x : Int]", "Int")
     var failed = false
     try:
@@ -1418,7 +1418,7 @@ suite "doc builder — no VM linked":
       " ^entries [{^for \"gene/List/push\" ^doc \"Appends an item.\" ^errors [\"Oops\"]}]}\n")
     docTestRunGenerator(copyRoot)
     let push = readFile(copyRoot / "build" / "docs" / "md" / "lib" / "gene" /
-                        "List" / "push.md")
+                        storageId("List") / "push.md")
     check "Appends an item." in push
     check "**Errors:** Oops" in push
     check "# bit — Bits." in readFile(copyRoot / "build" / "docs" / "md" / "lib" /
@@ -1576,7 +1576,7 @@ suite "doc builder — package corpora":
     let harness = docTestRepoRoot() / "examples/gene-harness"
     docTestBuildPackage(harness)
     let plugin = readFile(harness / "build" / "docs" / "md" / "lib" / "src" /
-                          "plugin_api" / "Plugin.md")
+                          "plugin_api" / storageId("Plugin") & ".md")
     check "**Status:**" notin plugin
     for path in walkDirRec(harness / "build" / "docs" / "md"):
       if path.endsWith(".md"):

@@ -1036,6 +1036,8 @@ proc callValue(analysis: ErrorAnalysis, callee: AbstractValue,
                                   resultType: newSym("Any"))
   of "parse_int":
     result.errors = oneError("ParseError")
+    if namedCount > 0: # a bad ^radix is a RuntimeFault
+      result.errors.mergeErrors(oneError("RuntimeFault"))
     result.value = scalarValue("Int")
   of "size", "empty?":
     if args[0].kind notin {avList, avMap}: result.errors.open = true

@@ -9,6 +9,25 @@ import ./[types, value_graph]
 
 proc print*(v: Value): string
 
+# Set by printSurface: diagnostics show a form the way it was written, without
+# reader location meta (@source @line @col) and with paths as `a/b/0`.
+var printSurfaceMode {.threadvar.}: bool
+
+proc surfacePath(v: Value): string =
+  ## `a/b/0` or `$ns/name` for a static reader path, else "".
+  if v.head.kind != vkSymbol or v.head.symVal != "path" or v.body.len == 0 or
+      v.props.len > 0:
+    return ""
+  var parts: seq[string]
+  for part in v.body:
+    case part.kind
+    of vkSymbol: parts.add part.symVal
+    of vkInt: parts.add part.intToString
+    else: return ""
+  if parts[0] == "gene" and parts.len > 1:
+    return "$" & parts[1 .. ^1].join("/")
+  parts.join("/")
+
 proc escapeStr(s: string): string =
   result = "\""
   for ch in s:
@@ -139,6 +158,8 @@ proc propKeyText*(k: string): string =
   if propKeyNeedsQuote(k): print(newStr(k)) else: k
 
 proc printProps(sb: var string, props: PropTable, sigil: string) =
+  if printSurfaceMode and sigil == "@":
+    return
   for rawKey, val in props:
     # Only `^` props have a quoted-key spelling; `@` meta keys print as is.
     let k = if sigil == "^": propKeyText(rawKey) else: rawKey
@@ -328,6 +349,16 @@ proc printTopContainer(v: Value): string =
     printPath = initHashSet[uint64]()
     printSeen = initHashSet[uint64]()
 
+proc printSurface*(v: Value): string =
+  ## The form as a diagnostic should quote it: no reader location meta, and
+  ## static paths spelled `m/groups/0` or `$math/min` rather than `(path …)`.
+  let saved = printSurfaceMode
+  printSurfaceMode = true
+  try:
+    result = print(v)
+  finally:
+    printSurfaceMode = saved
+
 proc print*(v: Value): string =
   if v.isNil or v.kind notin graphContainerKinds:
     return printBody(v)
@@ -431,6 +462,10 @@ proc printBody(v: Value): string =
     sb.add "}}"
     sb
   of vkNode:
+    if printSurfaceMode:
+      let surface = surfacePath(v)
+      if surface.len > 0:
+        return surface
     if v.head.kind == vkSymbol and v.head.symVal == "#Ref" and
         v.props.len == 0 and v.meta.len == 0 and
         v.body.len == 2 and v.body[0].kind == vkSymbol:

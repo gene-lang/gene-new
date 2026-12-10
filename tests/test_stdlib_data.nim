@@ -59,7 +59,8 @@ suite "string and list receiver methods":
       let scope = newGlobalScope(newApplication(getCurrentDir()))
       let strType = run(compileSource("Str"), scope)
       for name in ["split", "trim", "lower", "upper", "empty?", "byte_size",
-                   "slice_bytes", "to_utf8", "starts_with?", "ends_with?", "contains?"]:
+                   "slice_bytes", "to_utf8", "starts_with?", "ends_with?", "contains?",
+                   "pad_start", "pad_end", "repeat", "index_of", "slice", "replace"]:
         check typeDirectMessage(strType, name).bits ==
           run(compileSource("$str/" & name), scope).bits
       check typeDirectMessage(run(compileSource("List"), scope), "join").bits ==
@@ -76,6 +77,98 @@ suite "string and list receiver methods":
         ("(\"é\" .slice_bytes 1 1)", "start must be a UTF-8 boundary"),
         ("(\"x\" .get 0)", "no message 'get' on Str")]:
       check message in dataError(source)
+
+suite "text, radix, modulo, map, and environment helpers":
+  test "pad, repeat, index_of, slice, and replace count characters":
+    check evalData("""
+      [($str/pad_start "f" 2 "0") ($str/pad_start "7" 3) ($str/pad_end "ab" 4 ".")
+       ($str/pad_start "héllo" 3 "0") ($str/pad_start "é" 3 "·") ("x" .pad_end 2 "-")]
+    """).print() == """["0f" "  7" "ab.." "héllo" "··é" "x-"]"""
+    check evalData("""
+      [($str/repeat "ab" 3) ($str/repeat "x" 0) ("-" .repeat 2)]
+    """).print() == """["ababab" "" "--"]"""
+    check evalData("""
+      [($str/index_of "héllo" "l") ($str/index_of "abc" "z") ($str/index_of "abc" "")
+       ("a🙂b" .index_of "b")]
+    """).print() == "[2 nil 0 2]"
+    check evalData("""
+      [($str/slice "héllo" 1 3) ($str/slice "abc" 1 10) ($str/slice "abc" 5 9)
+       ($str/slice "abc" 2 2) ("a🙂b" .slice 1 2)
+       ($str/slice "héllo" ($str/index_of "héllo" "l") 5)]
+    """).print() == """["él" "bc" "" "" "🙂" "llo"]"""
+    check evalData("""
+      [($str/replace "a.b.c" "." "::") ($str/replace "aaa" "aa" "b")
+       ($str/replace "abc" "z" "y") ("x+y" .replace "+" "")]
+    """).print() == """["a::b::c" "ba" "abc" "xy"]"""
+    for (source, message) in [
+        ("($str/pad_start \"f\" 2 \"00\")", "fill must be a one-character Str"),
+        ("($str/pad_start \"f\" -1)", "width must be non-negative"),
+        ("($str/repeat \"a\" -1)", "count must be non-negative"),
+        ("($str/slice \"abc\" 2 1)", "start must not exceed end"),
+        ("($str/slice \"abc\" -1 1)", "must be non-negative"),
+        ("($str/replace \"abc\" \"\" \"x\")", "old must not be empty"),
+        ("($str/index_of \"abc\" 1)", "needle expects a Str")]:
+      check message in dataError(source)
+
+  test "parse_int and from_int take an optional ^radix":
+    check evalData("""
+      [($parse/parse_int "ff" ^radix 16) ($parse/parse_int "-1010" ^radix 2)
+       ($parse/parse_int " Zz " ^radix 36) ($parse/parse_int "42" ^radix 10)
+       ($parse/parse_int "42") ($parse/parse_int "-8000000000000000" ^radix 16)]
+    """).print() == "[255 -10 1295 42 42 -9223372036854775808]"
+    check evalData("""
+      [($str/from_int 255 ^radix 16) ($str/from_int -10 ^radix 2) ($str/from_int 0 ^radix 7)
+       ($str/from_int 1295 ^radix 36) ($str/from_int 42) ($str/from_int -42 ^radix 10)
+       ($str/from_int -9223372036854775808 ^radix 16)
+       ($str/from_int 99999999999999999999 ^radix 16)
+       ($str/pad_start ($str/from_int 10 ^radix 16) 2 "0")]
+    """).print() == """["ff" "-1010" "0" "zz" "42" "-42" "-8000000000000000" "56bc75e2d630fffff" "0a"]"""
+    check evalData("""
+      [(try ($parse/parse_int "fg" ^radix 16) catch ParseError $err/.message)
+       (try ($parse/parse_int "8000000000000000" ^radix 16) catch ParseError "overflow")
+       (try ($parse/parse_int "" ^radix 2) catch ParseError "empty")
+       (try ($parse/parse_int "0x1f" ^radix 16) catch ParseError "prefix")]
+    """).print() == """["parse_int: invalid integer: fg" "overflow" "empty" "prefix"]"""
+    for (source, message) in [
+        ("($parse/parse_int \"1\" ^radix 1)", "^radix must be an Int in 2..36"),
+        ("($parse/parse_int \"1\" ^radix 37)", "^radix must be an Int in 2..36"),
+        ("($parse/parse_int \"1\" ^base 16)", "accepts only ^radix"),
+        ("($str/from_int 1 ^radix 40)", "^radix must be an Int in 2..36"),
+        ("($str/from_int 1.5)", "str/from_int expects an Int")]:
+      check message in dataError(source)
+
+  test "math/mod is floor modulo; // stays the truncating remainder":
+    check evalData("""
+      [($math/mod -30 360) ($math/mod 7 3) ($math/mod -7 3) ($math/mod 7 -3)
+       ($math/mod 6 3) ($math/mod -7.5 2) ($math/mod 7 2.0) (// -30 360)
+       ($math/mod 99999999999999999999 7)]
+    """).print() == "[330 1 2 -2 0 0.5 1.0 -30 1]"
+    check "division by zero" in dataError("($math/mod 1 0)")
+    check "division by zero" in dataError("($math/mod 1.5 0.0)")
+    check "expects a number" in dataError("($math/mod \"1\" 2)")
+
+  test "map_keys and map_values follow iteration order":
+    check evalData("""
+      (var m {^b 1 ^a 2})
+      (m .put "c" 3)
+      [($map_keys m) ($map_values m) (m .keys) (m .values) ($map_keys {})
+       ($map_keys `(f ^x 1 y)) ($map_values `(f ^x 1 y))
+       ((m .keys) .map (fn [k] (m .get k)))]
+    """).print() == """[["b" "a" "c"] [1 2 3] ["b" "a" "c"] [1 2 3] [] ["x"] [1] [1 2 3]]"""
+    check "map_keys expects a Map or a node, got List" in dataError("($map_keys [1])")
+
+  test "os/set_env sets and removes a process variable":
+    check evalData("""
+      [($os/set_env "GENE_STDLIB_DATA_SET_ENV" "v1")
+       ($os/env? "GENE_STDLIB_DATA_SET_ENV")
+       ($os/set_env "GENE_STDLIB_DATA_SET_ENV" nil)
+       ($os/env? "GENE_STDLIB_DATA_SET_ENV")
+       ($os/set_env "GENE_STDLIB_DATA_SET_ENV" nil)]
+    """).print() == """[nil "v1" nil nil nil]"""
+    check not existsEnv("GENE_STDLIB_DATA_SET_ENV")
+    check "must be non-empty" in dataError("($os/set_env \"A=B\" \"x\")")
+    check "expects a Str or nil" in dataError("($os/set_env \"X\" 1)")
+    check "expects 2 arguments" in dataError("($os/set_env \"X\")")
 
 suite "owned byte slices":
   test "preserves binary bytes, empty boundaries, and source lifetime":

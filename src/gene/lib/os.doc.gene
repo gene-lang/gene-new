@@ -14,6 +14,13 @@
   @for "gene/os/exec_async"
   nil)
 
+(fn set_env [name : Str, value] : Nil
+  ^errors [OsError]
+  @doc "Sets the environment variable `name` of this process to the Str `value`, or removes it when `value` is `nil`, and returns `nil`. Example: `($os/set_env \"MODE\" \"test\")` then `($os/env? \"MODE\")` is `\"test\"`. Programs started afterwards inherit the change. A name that is empty or contains `=`, or a value that is not a Str or `nil`, is a fault."
+  @see ["book/io/the_environment_and_standard_input"]
+  @for "gene/os/set_env"
+  nil)
+
 (fn read_line [] : Str?
   ^errors []
   @doc "Reads one line of standard input without its newline, or returns `nil` at the end of input."

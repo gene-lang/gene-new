@@ -29,6 +29,20 @@
 (fn fail_pipeline [message]
   (fail (DocsError ^_msg message)))
 
+# The file that stores a page under `md/`. A capital letter is written as `^`
+# and the lowercase letter, so `lib/gene/Map` (the type) and `lib/gene/map`
+# (the function) stay two files on a case-insensitive filesystem, and the
+# `Str/` and `str/` directories stay apart. `^` never occurs in an id. Ids and
+# the links inside pages keep the plain spelling; src/gene/docs_lookup.nim and
+# the Harness docs corpus apply the same mapping when they read a page.
+(fn storage_id [id]
+  (let out [])
+  (for g in ($graphemes id)
+    (if (&& (!= g (lower g)) (== g (upper g)))
+      (do (out .push "^") (out .push (lower g)))
+      else (out .push g)))
+  (join out ""))
+
 (let re_not_word #"[^a-z0-9]+")
 (let re_edge_us #"(^_+|_+$)")
 (let re_link_target #"\]\([^)]*\)")

@@ -45,6 +45,8 @@ proc nativeErrorAcceptsCall*(metadata: NativeErrorMetadata,
     return positionalCount == 1 and namedCount <= 2
   if metadata.identity == "gene/noop":
     return true
+  if metadata.identity == "gene/parse_int":
+    return positionalCount == 1 and namedCount <= 1 # optional ^radix
   if namedCount != 0: return false
   case metadata.identity
   of "gene/assert": positionalCount in 1..2

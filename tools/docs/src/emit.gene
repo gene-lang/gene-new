@@ -6,7 +6,7 @@
 (import $fs/[exists? make_dir remove_dir remove read_text write_text walk])
 (import $order/[sort sort_by])
 (import $db/sqlite/[Db open])
-(import fail_pipeline corpus_dir in? format_size short_summary first_sentence word_cut str_or_empty ^from "./util")
+(import fail_pipeline corpus_dir storage_id in? format_size short_summary first_sentence word_cut str_or_empty ^from "./util")
 (import exemptions ^from "./exemptions")
 (import load_index load_coverage load_modules load_heads load_macros load_content load_package load_packages read_one ^from "./data")
 (import read_book ^from "./book")
@@ -58,7 +58,7 @@
   ($fs/write_text path text))
 
 (fn md_path [root id]
-  ($path/join (corpus_dir root) $"md/${id}.md"))
+  ($path/join (corpus_dir root) $"md/${(storage_id id)}.md"))
 
 (fn write_pages [root pages]
   (let md_dir ($path/join (corpus_dir root) "md"))

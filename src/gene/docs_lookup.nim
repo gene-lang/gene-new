@@ -177,10 +177,22 @@ proc nearestIds*(corpus: DocsCorpus, query: string, limit = 5): seq[string] =
     if result.len >= limit: break
     result.add item.id
 
+proc storageId*(id: string): string =
+  ## The file name of a page under `md/`: each capital letter is written as
+  ## `^` and the lowercase letter, so a type page (`lib/gene/Map`) and a
+  ## function page (`lib/gene/map`) stay apart on a case-insensitive
+  ## filesystem. Mirrors `storage_id` in tools/docs/src/util.gene.
+  for ch in id:
+    if ch in {'A' .. 'Z'}:
+      result.add '^'
+      result.add toLowerAscii(ch)
+    else:
+      result.add ch
+
 proc showText*(corpus: DocsCorpus, query: string): string =
   let id = corpus.pageIdFor(query)
   if id.len > 0:
-    let path = corpus.root / "md" / (id & ".md")
+    let path = corpus.root / "md" / (storageId(id) & ".md")
     if fileExists(path):
       return readFile(path)
   let nearest = corpus.nearestIds(query)

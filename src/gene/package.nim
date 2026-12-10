@@ -3730,10 +3730,13 @@ proc writeResolutionLock*(resolution: Resolution, path = ""): string =
   let source = resolutionLockText(resolution)
   let forms = readPackageData(source, result)
   resolution.lockDigest = canonicalDigest(forms[0])
-  createDir(parentDir(result))
-  let temp = result & ".tmp"
-  writeFile(temp, source)
-  moveFile(temp, result)
+  # Several processes that start from one package resolve it at once (one host
+  # per workspace), so an unchanged lock is left alone and a changed one is
+  # written through a per-process temporary: a shared `.tmp` name let one
+  # process rename the file another was still writing.
+  if fileExists(result) and readFile(result) == source:
+    return
+  atomicPackageWrite(result, source)
 
 proc lockNode(value: Value, head, context: string): Value =
   if value.kind != vkNode or value.head.kind != vkSymbol or

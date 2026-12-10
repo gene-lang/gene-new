@@ -6975,6 +6975,35 @@ proc biMapEmpty(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.}
     "map_empty? expects a Map or a node, got " &
     receiverDisplayType(resolved.source))
 
+proc mapKeysOrValues(args: openArray[Value], call: ptr NativeCall,
+                     name: string, keys: bool): Value =
+  ## A List of a Map's keys or values in its iteration order. A property-map
+  ## key is a Str here (the form `.get` accepts); a HashMap key is itself.
+  requireOne(name, args)
+  let scope {.cursor.} = if call == nil: nil else: call.dispatchScope
+  let resolved = resolveMapFamily(name, args[0], [], scope)
+  if resolved.handled: return resolved.value
+  let source = resolved.source
+  var items: seq[Value]
+  case source.kind
+  of vkMap:
+    items = newSeqOfCap[Value](source.mapEntries.len)
+    for key, value in source.mapEntries:
+      items.add(if keys: newStr(key) else: value)
+  of vkHashMap:
+    items = newSeqOfCap[Value](source.hashMapEntries.len)
+    for entry in source.hashMapEntries:
+      items.add(if keys: entry.key else: entry.val)
+  else: raise newException(GeneError,
+    name & " expects a Map or a node, got " & receiverDisplayType(source))
+  newList(items)
+
+proc biMapKeys(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
+  mapKeysOrValues(args, call, "map_keys", true)
+
+proc biMapValues(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
+  mapKeysOrValues(args, call, "map_values", false)
+
 proc mapEntryCollection(args: openArray[Value], call: ptr NativeCall,
                         name, baseOperation: string, dropNil: bool): Value =
   let scope {.cursor.} = if call == nil: nil else: call.dispatchScope
@@ -11146,6 +11175,12 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
     builtinNativeCallFn("map_filter", biMapFilter, acceptsNamed = false))
   let mapEachFn = sharedBuiltinNative("map_each",
     builtinNativeCallFn("map_each", biMapEach, acceptsNamed = false))
+  let mapKeysFn = sharedBuiltinNative("map_keys",
+    builtinNativeCallFn("map_keys", biMapKeys, acceptsNamed = false,
+      acceptsOnePositional = true))
+  let mapValuesFn = sharedBuiltinNative("map_values",
+    builtinNativeCallFn("map_values", biMapValues, acceptsNamed = false,
+      acceptsOnePositional = true))
   let takeFn = sharedBuiltinNative("take",
     builtinNativeCallFn("take", biTake, acceptsNamed = false))
   let reverseFn = sharedBuiltinNative("reverse",
@@ -11169,6 +11204,8 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
   result.define("map_filter", mapFilterFn)
   result.define("map_filter_map", mapFilterMapFn)
   result.define("map_each", mapEachFn)
+  result.define("map_keys", mapKeysFn)
+  result.define("map_values", mapValuesFn)
   result.define("leaf?", builtinNativeFn("leaf?", biIsLeaf))
   result.define("absent?", builtinNativeFn("absent?", biIsAbsent))
   result.define("present?", builtinNativeFn("present?", biIsPresent))
@@ -11213,10 +11250,14 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
     "empty?": mapEmptyFn,
     "map_size": mapSizeFn,
     "map_empty?": mapEmptyFn,
+    "keys": mapKeysFn,
+    "values": mapValuesFn,
     "map_map": mapMapFn,
     "map_filter": mapFilterFn,
     "map_filter_map": mapFilterMapFn,
     "map_each": mapEachFn,
+    "map_keys": mapKeysFn,
+    "map_values": mapValuesFn,
     "to_pairs_stream": toPairsStreamFn})
   gScalarTypes[vkHashMap] = mapType
   # `Node` carries the mutators and the four anatomy projections. The
@@ -11244,6 +11285,8 @@ proc buildBuiltins(app: Application): Scope {.startupRegistration.} =
     "map_filter": mapFilterFn,
     "map_filter_map": mapFilterMapFn,
     "map_each": mapEachFn,
+    "map_keys": mapKeysFn,
+    "map_values": mapValuesFn,
     "to_pairs_stream": toPairsStreamFn})
   result.defineBuiltinType(vkBuffer, "Buffer", {
     "len": builtinNativeFn("Buffer/len", biBufferLen, acceptsOnePositional = true),
@@ -36194,7 +36237,7 @@ proc notCallableMessage(callee, site: Value, scope: Scope): string =
   if site.kind != vkNode:
     return "value is not callable: " & $callee.kind
   let head = site.head
-  var label = head.print()
+  var label = head.printSurface()
   if head.kind == vkNode and head.head.isSymbol("path") and head.body.len > 0:
     var parts: seq[string]
     for part in head.body:

@@ -126,6 +126,13 @@
   @for "gene/map_filter"
   nil)
 
+(fn map_keys [map] : List
+  ^errors []
+  @doc "Returns a List of the keys of a Map, or of the property names of a node, in iteration order. Example: `($map_keys {^a 1 ^b 2})` is `[\"a\" \"b\"]`. A property key is returned as a Str, the form `.get` accepts; `(m .keys)` is the same call."
+  @see ["book/collections/maps"]
+  @for "gene/map_keys"
+  nil)
+
 (fn map_map [map, f]
   ^errors []
   @doc "Returns a new Map with the function applied to each value."
@@ -180,6 +187,13 @@
   @doc "Returns the number of entries in a Map, or of properties on a node."
   @see ["book/collections/nodes_as_data"]
   @for "gene/map_size"
+  nil)
+
+(fn map_values [map] : List
+  ^errors []
+  @doc "Returns a List of the values of a Map, or of the property values of a node, in the same order as `$map_keys`. Example: `($map_values {^a 1 ^b 2})` is `[1 2]`; `(m .values)` is the same call."
+  @see ["book/collections/maps"]
+  @for "gene/map_values"
   nil)
 
 (fn panic [value = nil]
@@ -301,10 +315,20 @@
     @doc "Returns the value at a key, or `nil` when the key is absent."
     @for "gene/Map/get"
     nil)
+  (message keys [] : List
+    ^errors []
+    @doc "Returns a List of the Map's keys in iteration order, property keys as Str; the same function as `$map_keys`."
+    @for "gene/Map/keys"
+    nil)
   (message put [key, value]
     ^errors []
     @doc "Sets a key in a mutable Map and returns the value."
     @for "gene/Map/put"
+    nil)
+  (message values [] : List
+    ^errors []
+    @doc "Returns a List of the Map's values in the same order as `.keys`; the same function as `$map_values`."
+    @for "gene/Map/values"
     nil))
 
 (type Node

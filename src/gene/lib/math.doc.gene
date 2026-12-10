@@ -112,6 +112,13 @@
   @for "gene/math/min"
   nil)
 
+(fn mod [a, b]
+  ^errors []
+  @doc "Returns the floor modulo of `a` by `b`: the remainder after rounding the quotient down, so the result has the sign of `b`. Example: `($math/mod -30 360)` is `330` and `($math/mod 7 3)` is `1`. Two Ints give an Int, and a Float argument gives a Float. A zero `b` is a fault, as with `//`, which is the truncating remainder (`(// -30 360)` is `-30`)."
+  @see ["book/values/numbers"]
+  @for "gene/math/mod"
+  nil)
+
 (fn pow [base, exponent]
   ^errors []
   @doc "Returns `base` raised to `exponent`, as a Float. Example: `($math/pow 2 10)` is `1024.0` and `($math/pow 2 -1)` is `0.5`. A zero base with a negative exponent gives infinity, not a fault."

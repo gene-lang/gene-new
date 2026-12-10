@@ -1,5 +1,5 @@
 (mod str
-  @doc "String operations: searching, comparing, splitting and joining, trimming, case conversion, byte sizes and slices, and UTF-8 buffer conversion.")
+  @doc "String operations: searching, comparing, splitting and joining, replacing, trimming, padding, case conversion, character and byte slices, radix formatting, and UTF-8 buffer conversion.")
 
 (fn byte_size [text : Str] : Int
   ^errors []
@@ -29,11 +29,25 @@
   @for "gene/str/ends_with?"
   nil)
 
+(fn from_int [n : Int ^radix : Int = 10] : Str
+  ^errors []
+  @doc "Returns the digits of `n` in base `^radix` (2..36, default 10), with lowercase letters for digits above 9 and a leading `-` for a negative number. Example: `($str/from_int 255 ^radix 16)` is `\"ff\"`. A radix outside 2..36 fails; `$parse/parse_int` reads the digits back."
+  @see ["gene/parse/parse_int"]
+  @for "gene/str/from_int"
+  nil)
+
 (fn from_utf8 [bytes : (Buffer U8)] : Str
   ^errors []
   @doc "Returns a Str whose bytes are copied from `bytes`. The copy does not validate UTF-8, so malformed input is preserved as-is."
   @see ["gene/str/to_utf8"]
   @for "gene/str/from_utf8"
+  nil)
+
+(fn index_of [text : Str, needle : Str] : Int?
+  ^errors []
+  @doc "Returns the character (code point) index of the first occurrence of `needle` in `text`, or `nil` when it does not occur. Example: `($str/index_of \"héllo\" \"l\")` is `2`. The index counts characters, as `$str/slice` does, not bytes; the empty string is found at 0."
+  @see ["gene/str/slice"]
+  @for "gene/str/index_of"
   nil)
 
 (fn join [items : (List Str), separator : Str = ""] : Str
@@ -48,6 +62,41 @@
   @doc "Returns `text` with its ASCII letters in lower case. Characters outside ASCII are left unchanged."
   @see ["book/values/text"]
   @for "gene/str/lower"
+  nil)
+
+(fn pad_end [text : Str, width : Int, fill : Str = " "] : Str
+  ^errors []
+  @doc "Returns `text` followed by copies of `fill` until it is `width` characters long. Example: `($str/pad_end \"ab\" 4 \".\")` is `\"ab..\"`. `fill` defaults to a space and must be one character; text already `width` characters or longer is returned unchanged, and a negative width fails."
+  @see ["gene/str/pad_start"]
+  @for "gene/str/pad_end"
+  nil)
+
+(fn pad_start [text : Str, width : Int, fill : Str = " "] : Str
+  ^errors []
+  @doc "Returns `text` preceded by copies of `fill` until it is `width` characters long. Example: `($str/pad_start \"f\" 2 \"0\")` is `\"0f\"`. `fill` defaults to a space and must be one character; text already `width` characters or longer is returned unchanged, and a negative width fails."
+  @see ["gene/str/pad_end" "gene/str/from_int"]
+  @for "gene/str/pad_start"
+  nil)
+
+(fn repeat [text : Str, count : Int] : Str
+  ^errors []
+  @doc "Returns `text` repeated `count` times. Example: `($str/repeat \"ab\" 3)` is `\"ababab\"`. A count of 0 gives the empty string, and a negative count fails."
+  @see ["book/values/text"]
+  @for "gene/str/repeat"
+  nil)
+
+(fn replace [text : Str, old : Str, new : Str] : Str
+  ^errors []
+  @doc "Returns `text` with every occurrence of `old` replaced by `new`, matching `old` literally (not as a pattern) from left to right. Example: `($str/replace \"a.b.c\" \".\" \"-\")` is `\"a-b-c\"`. An empty `old` fails."
+  @see ["book/values/text"]
+  @for "gene/str/replace"
+  nil)
+
+(fn slice [text : Str, start : Int, end : Int] : Str
+  ^errors []
+  @doc "Returns the characters (code points) of `text` from index `start` up to, but not including, index `end`. Example: `($str/slice \"héllo\" 1 3)` is `\"él\"`. An index past the last character is clamped to the length, so a `start` past it gives the empty string; a negative index, or a `start` greater than `end`, fails. `$str/index_of` returns indexes in the same units; `$str/slice_bytes` is the byte-based form."
+  @see ["gene/str/index_of" "gene/str/slice_bytes"]
+  @for "gene/str/slice"
   nil)
 
 (fn slice_bytes [text : Str, start : Int, max_bytes : Int] : Str

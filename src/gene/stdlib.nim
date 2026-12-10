@@ -797,6 +797,26 @@ proc biMathClamp(args: openArray[Value]): Value {.nimcall.} =
   let x = args[0].toFloat
   if x < lo: args[1] elif x > hi: args[2] else: args[0]
 
+proc biMathMod(args: openArray[Value]): Value {.nimcall.} =
+  ## Floor modulo: the result has the divisor's sign, so `($math/mod -30 360)`
+  ## is 330. `//` stays the truncating remainder.
+  requireNumTwo("math/mod", args)
+  let a = args[0]
+  let b = args[1]
+  if a.kind == vkInt and b.kind == vkInt:
+    if b.intIsZero: raise newException(GeneError, "division by zero")
+    var r = intSub(a, intMul(intDiv(a, b), b))
+    if not r.intIsZero and
+        (intCompareToInt64(r, 0) < 0) != (intCompareToInt64(b, 0) < 0):
+      r = intAdd(r, b)
+    return r
+  let bf = b.toFloat
+  if bf == 0.0: raise newException(GeneError, "division by zero")
+  var r = a.toFloat mod bf
+  if r != 0.0 and (r < 0.0) != (bf < 0.0):
+    r += bf
+  newFloat(r)
+
 proc biStrJoin(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
   if args.len notin 1..2:
     raise newException(GeneError, "str/join expects 1..2 arguments, got " & $args.len)
@@ -963,6 +983,185 @@ proc biStrContains(args: openArray[Value]): Value {.nimcall.} =
   requireStr("str/contains? needle", args[1])
   if args[0].strVal.contains(args[1].strVal): TRUE else: FALSE
 
+# --- character-based text helpers ---------------------------------------------
+#
+# `pad_start`, `pad_end`, `index_of`, and `slice` count characters (code
+# points), not bytes, so they pair with each other and with `$chars`;
+# `byte_size` and `slice_bytes` remain the byte-level pair.
+
+proc strPad(name: string, args: openArray[Value], atStart: bool): Value =
+  if args.len notin 2..3:
+    raise newException(GeneError,
+      name & " expects 2..3 arguments, got " & $args.len)
+  requireStr(name, args[0])
+  let width = requireInt64(name & " width", args[1])
+  var fill = " "
+  if args.len == 3:
+    requireStr(name & " fill", args[2])
+    fill = args[2].strVal
+    if fill.runeLen != 1:
+      raise newException(GeneError,
+        name & " fill must be a one-character Str, got " & $fill.runeLen &
+        " characters")
+  if width < 0:
+    raise newException(GeneError, name & " width must be non-negative")
+  let text = args[0].strVal
+  let length = text.runeLen
+  if int64(length) >= width:
+    return args[0]
+  let padding = strutils.repeat(fill, int(width) - length)
+  if atStart: newStr(padding & text) else: newStr(text & padding)
+
+proc biStrPadStart(args: openArray[Value]): Value {.nimcall.} =
+  strPad("str/pad_start", args, true)
+
+proc biStrPadEnd(args: openArray[Value]): Value {.nimcall.} =
+  strPad("str/pad_end", args, false)
+
+proc biStrRepeat(args: openArray[Value]): Value {.nimcall.} =
+  if args.len != 2:
+    raise newException(GeneError,
+      "str/repeat expects 2 arguments, got " & $args.len)
+  requireStr("str/repeat", args[0])
+  let count = requireInt64("str/repeat count", args[1])
+  if count < 0:
+    raise newException(GeneError, "str/repeat count must be non-negative")
+  let text = args[0].strVal
+  if text.len > 0 and count > int64(high(int) div text.len):
+    raise newException(GeneError, "str/repeat result is too large")
+  newStr(strutils.repeat(text, int(count)))
+
+proc biStrIndexOf(args: openArray[Value]): Value {.nimcall.} =
+  if args.len != 2:
+    raise newException(GeneError,
+      "str/index_of expects 2 arguments, got " & $args.len)
+  requireStr("str/index_of", args[0])
+  requireStr("str/index_of needle", args[1])
+  let text = args[0].strVal
+  let at = strutils.find(text, args[1].strVal)
+  if at < 0: NIL
+  elif at == 0: newInt(0)
+  else: newInt(text[0 ..< at].runeLen)
+
+proc biStrSlice(args: openArray[Value]): Value {.nimcall.} =
+  if args.len != 3:
+    raise newException(GeneError,
+      "str/slice expects 3 arguments, got " & $args.len)
+  requireStr("str/slice", args[0])
+  let first = requireInt64("str/slice start", args[1])
+  let stop = requireInt64("str/slice end", args[2])
+  if first < 0 or stop < 0:
+    raise newException(GeneError,
+      "str/slice start and end must be non-negative")
+  if first > stop:
+    raise newException(GeneError, "str/slice start must not exceed end")
+  let text = args[0].strVal
+  if first >= int64(text.len):
+    return newStr("")
+  let startByte = runeOffset(text, int(first))
+  if startByte < 0:
+    return newStr("")
+  var stopByte =
+    if stop >= int64(text.len): -1
+    else: runeOffset(text, int(stop))
+  if stopByte < 0: stopByte = text.len
+  newStr(text[startByte ..< stopByte])
+
+proc biStrReplace(args: openArray[Value]): Value {.nimcall.} =
+  if args.len != 3:
+    raise newException(GeneError,
+      "str/replace expects 3 arguments, got " & $args.len)
+  requireStr("str/replace", args[0])
+  requireStr("str/replace old", args[1])
+  requireStr("str/replace new", args[2])
+  if args[1].strVal.len == 0:
+    raise newException(GeneError, "str/replace old must not be empty")
+  newStr(strutils.replace(args[0].strVal, args[1].strVal, args[2].strVal))
+
+# --- radix conversion -----------------------------------------------------------
+
+proc radixArgument(name: string, call: ptr NativeCall): int =
+  ## The optional `^radix` of `parse_int` and `str/from_int`: 2..36, default 10.
+  result = 10
+  if call == nil: return
+  for index, key in call.namedNames:
+    if key != "radix":
+      raise newException(GeneError,
+        name & " accepts only ^radix as a named argument, got ^" & key)
+    let value = call.namedValues[index]
+    var radix: int64
+    if value.kind != vkInt or not value.tryIntVal(radix) or
+        radix < 2 or radix > 36:
+      raise newException(GeneError,
+        name & " ^radix must be an Int in 2..36, got " & value.print())
+    result = int(radix)
+
+const radixDigits = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+proc parseRadixInt(text: string, radix: int, value: var int64): bool =
+  ## Optional sign then at least one digit of `radix`, either letter case;
+  ## false on any other character or on int64 overflow.
+  var i = 0
+  var negative = false
+  if text.len > 0 and text[0] in {'+', '-'}:
+    negative = text[0] == '-'
+    inc i
+  if i >= text.len: return false
+  let limit = if negative: uint64(high(int64)) + 1 else: uint64(high(int64))
+  var magnitude = 0'u64
+  while i < text.len:
+    let c = text[i]
+    let digit =
+      case c
+      of '0'..'9': ord(c) - ord('0')
+      of 'a'..'z': ord(c) - ord('a') + 10
+      of 'A'..'Z': ord(c) - ord('A') + 10
+      else: 99
+    if digit >= radix: return false
+    if magnitude > (limit - uint64(digit)) div uint64(radix): return false
+    magnitude = magnitude * uint64(radix) + uint64(digit)
+    inc i
+  value =
+    if not negative: int64(magnitude)
+    elif magnitude == uint64(high(int64)) + 1: low(int64)
+    else: -int64(magnitude)
+  true
+
+proc biStrFromInt(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
+  requireOne("str/from_int", args)
+  let radix = radixArgument("str/from_int", call)
+  let n = args[0]
+  if n.kind != vkInt:
+    raise newException(GeneError, "str/from_int expects an Int")
+  if radix == 10:
+    return newStr(intToString(n))
+  var digits = ""
+  var small: int64
+  var negative: bool
+  if n.tryIntVal(small):
+    negative = small < 0
+    var magnitude =
+      if negative: uint64(-(small + 1)) + 1 else: uint64(small)
+    while true:
+      digits.add radixDigits[int(magnitude mod uint64(radix))]
+      magnitude = magnitude div uint64(radix)
+      if magnitude == 0: break
+  else:
+    # An Int beyond int64 range: divide with the overflow-safe Int ops.
+    negative = intCompareToInt64(n, 0) < 0
+    var rest = if negative: intSub(newInt(0), n) else: n
+    let base = newInt(radix)
+    while not rest.intIsZero:
+      let quotient = intDiv(rest, base)
+      let digit = intSub(rest, intMul(quotient, base))
+      digits.add radixDigits[int(digit.intVal)]
+      rest = quotient
+  if negative: digits.add '-'
+  var text = newString(digits.len)
+  for i in 0 ..< digits.len:
+    text[i] = digits[digits.high - i]
+  newStr(text)
+
 proc strReceiverNatives(): seq[(string, Value)] =
   ## A namespace function and its receiver message share one function value,
   ## just as the collection operations do. Keep both registrations together.
@@ -983,14 +1182,27 @@ proc strReceiverNatives(): seq[(string, Value)] =
       acceptsOnePositional = true))),
     ("starts_with?", sharedBuiltinNative("str/starts_with?", builtinNativeFn("str/starts_with?", biStrStartsWith))),
     ("ends_with?", sharedBuiltinNative("str/ends_with?", builtinNativeFn("str/ends_with?", biStrEndsWith))),
-    ("contains?", sharedBuiltinNative("str/contains?", builtinNativeFn("str/contains?", biStrContains)))]
+    ("contains?", sharedBuiltinNative("str/contains?", builtinNativeFn("str/contains?", biStrContains))),
+    ("pad_start", sharedBuiltinNative("str/pad_start", builtinNativeFn("str/pad_start", biStrPadStart))),
+    ("pad_end", sharedBuiltinNative("str/pad_end", builtinNativeFn("str/pad_end", biStrPadEnd))),
+    ("repeat", sharedBuiltinNative("str/repeat", builtinNativeFn("str/repeat", biStrRepeat))),
+    ("index_of", sharedBuiltinNative("str/index_of", builtinNativeFn("str/index_of", biStrIndexOf))),
+    ("slice", sharedBuiltinNative("str/slice", builtinNativeFn("str/slice", biStrSlice))),
+    ("replace", sharedBuiltinNative("str/replace", builtinNativeFn("str/replace", biStrReplace)))]
 
 proc biParseInt(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
   requireOne("parse_int", args)
   let scope {.cursor.} = if call == nil: nil else: call.dispatchScope
+  let radix = radixArgument("parse_int", call)
   if args[0].kind != vkString:
     raiseReaderError("parse_int", "expects a Str", "ParseError", scope)
   let s = args[0].strVal.strip()
+  if radix != 10:
+    var parsed: int64
+    if not parseRadixInt(s, radix, parsed):
+      raiseReaderError("parse_int", "invalid integer: " & args[0].strVal,
+                       "ParseError", scope)
+    return newInt(parsed)
   try:
     newInt(parseBiggestInt(s))
   except ValueError:
@@ -2354,6 +2566,34 @@ proc biOsEnvOpt(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.}
     raise newException(GeneError, "os/env? expects (name)")
   requireStr("os/env? name", args[0])
   if existsEnv(args[0].strVal): newStr(getEnv(args[0].strVal)) else: NIL
+
+proc biOsSetEnv(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
+  ## Sets a process environment variable, or removes it when `value` is nil.
+  if args.len != 2:
+    raise newException(GeneError,
+      "os/set_env expects 2 arguments, got " & $args.len)
+  let scope {.cursor.} = if call == nil: nil else: call[].dispatchScope
+  requireStr("os/set_env name", args[0])
+  let name = args[0].strVal
+  if name.len == 0 or '=' in name or '\0' in name:
+    raise newException(GeneError,
+      "os/set_env name must be non-empty and contain no '=' or NUL")
+  case args[1].kind
+  of vkNil:
+    try:
+      delEnv(name)
+    except OSError as e:
+      raiseOsError("os/set_env: " & e.msg, scope)
+  of vkString:
+    if '\0' in args[1].strVal:
+      raise newException(GeneError, "os/set_env value must not contain NUL")
+    try:
+      putEnv(name, args[1].strVal)
+    except OSError as e:
+      raiseOsError("os/set_env: " & e.msg, scope)
+  else:
+    raise newException(GeneError, "os/set_env value expects a Str or nil")
+  NIL
 
 proc biOsExecutablePath(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
   if args.len != 0:
@@ -10887,8 +11127,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   stdNodeScope.define("declarations",
                       builtinNativeFn("declarations", biDeclarations))
   let stdParseScope = newScope(root)
-  stdParseScope.define("parse_int", builtinNativeCallFn("parse_int", biParseInt,
-                                                    acceptsNamed = false))
+  stdParseScope.define("parse_int", builtinNativeCallFn("parse_int", biParseInt))
   stdParseScope.define("read_all",
                        builtinNativeCallFn("parse/read_all", biParseReadAll))
   stdParseScope.define("incomplete?", builtinNativeFn("parse/incomplete?", biReadIncomplete))
@@ -11000,6 +11239,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   mathScope.define("min", builtinNativeFn("math/min", biMathMin))
   mathScope.define("max", builtinNativeFn("math/max", biMathMax))
   mathScope.define("clamp", builtinNativeFn("math/clamp", biMathClamp))
+  mathScope.define("mod", builtinNativeFn("math/mod", biMathMod))
   mathScope.define("pi", newFloat(PI))
   mathScope.define("e", newFloat(E))
   mathScope.define("tau", newFloat(TAU))
@@ -11011,6 +11251,7 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   for (name, native) in strReceiverNatives():
     strScope.define(name, native)
   strScope.define("from_utf8", builtinNativeFn("str/from_utf8", biStrFromUtf8))
+  strScope.define("from_int", builtinNativeCallFn("str/from_int", biStrFromInt))
   root.define("str", newNamespace("str", strScope))
   let aotScope = newScope(root)
   aotScope.define("load", builtinNativeCallFn("aot/load", biAotLoad,
@@ -11915,6 +12156,8 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   osScope.define("get_env", builtinNativeCallFn("os/get_env", biOsGetEnv,
                  acceptsNamed = false))
   osScope.define("env?", builtinNativeCallFn("os/env?", biOsEnvOpt,
+                 acceptsNamed = false))
+  osScope.define("set_env", builtinNativeCallFn("os/set_env", biOsSetEnv,
                  acceptsNamed = false))
   osScope.define("executable_path",
                  builtinNativeCallFn("os/executable_path", biOsExecutablePath,

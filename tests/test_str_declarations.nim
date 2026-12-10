@@ -19,7 +19,7 @@ proc strDeclRepoRoot(): string =
 const
   strDeclPath = parentDir(currentSourcePath()) / ".." /
     "src/gene/lib/str.doc.gene"
-  strDeclExpectedNatives = 13
+  strDeclExpectedNatives = 20
 
 type
   StrDecl = object
@@ -30,6 +30,7 @@ type
     required: int
     optional: int
     params: int
+    named: int
     typedParams: int
     hasReturn: bool
     errorsLen: int
@@ -77,8 +78,9 @@ proc strDeclArityRejection(message: string, got: var int): bool =
 proc strDeclReadParams(params: Value, label: string, table: var StrDeclTable,
                        decl: var StrDecl) =
   ## Walks a declaration's parameter vector the way the compiler reads it:
-  ## `name [: Type] [= default]`, separated by optional commas. The sidecar
-  ## uses only positional parameters, which this asserts.
+  ## `name [: Type] [= default]`, separated by optional commas. A named
+  ## parameter (`^radix : Int = 10`) is counted apart from the positional
+  ## ones; a rest parameter is not used by the sidecar, which this asserts.
   if params.kind != vkList:
     table.strDeclProblem(label, "parameter list is not a List")
     return
@@ -92,25 +94,35 @@ proc strDeclReadParams(params: Value, label: string, table: var StrDeclTable,
     if item.kind != vkSymbol:
       table.strDeclProblem(label, "parameter is not a symbol")
       return
-    if item.symVal in ["^", "^^"] or item.symVal.endsWith("..."):
-      table.strDeclProblem(label, "str declarations use only positional parameters")
+    if item.symVal == "^^" or item.symVal.endsWith("..."):
+      table.strDeclProblem(label, "str declarations use no rest parameters")
       return
+    let named = item.symVal == "^"
+    if named:
+      inc i
+      if i >= items.len or items[i].kind != vkSymbol:
+        table.strDeclProblem(label, "named parameter has no name")
+        return
+      inc decl.named
     inc i
-    inc decl.params
+    if not named: inc decl.params
     if i < items.len and items[i].kind == vkSymbol and items[i].symVal == ":":
-      inc decl.typedParams
+      if not named: inc decl.typedParams
       inc i
       if i >= items.len:
         table.strDeclProblem(label, "parameter type annotation is missing")
         return
       inc i
     if i < items.len and items[i].kind == vkSymbol and items[i].symVal == "=":
-      inc decl.optional
+      if not named: inc decl.optional
       inc i
       if i >= items.len:
         table.strDeclProblem(label, "parameter default is missing")
         return
       inc i
+    elif named:
+      table.strDeclProblem(label, "a named str parameter needs a default")
+      return
     else:
       inc decl.required
 
@@ -214,9 +226,16 @@ let strDeclDummyArgs = {
   "contains?": @["\"abc\"", "\"b\"", "\"c\""],
   "empty?": @["\"\"", "\"x\""],
   "ends_with?": @["\"abc\"", "\"bc\"", "\"c\""],
+  "from_int": @["255", "\"x\""],
   "from_utf8": @["($str/to_utf8 \"x\")", "($str/to_utf8 \"y\")"],
+  "index_of": @["\"héllo\"", "\"l\"", "\"x\""],
   "join": @["[\"a\" \"b\"]", "\"-\"", "\"!\""],
   "lower": @["\"AbC\"", "\"x\""],
+  "pad_end": @["\"ab\"", "4", "\".\"", "\"x\""],
+  "pad_start": @["\"f\"", "2", "\"0\"", "\"x\""],
+  "repeat": @["\"ab\"", "3", "\"x\""],
+  "replace": @["\"a.b\"", "\".\"", "\"-\"", "\"x\""],
+  "slice": @["\"héllo\"", "1", "3", "\"x\""],
   "slice_bytes": @["\"Aé🙂Z\"", "1", "4", "2"],
   "split": @["\"a,b\"", "\",\"", "\"b\""],
   "starts_with?": @["\"abc\"", "\"ab\"", "\"a\""],
@@ -347,7 +366,6 @@ suite "str declarations":
       checkpoint "entry: " & entry.id
       check entry.id == "lib/gene/str/" & entry.name
       check entry.forName == "gene/str/" & entry.name
-      check entry.named.len == 0
       check entry.errors.len == 0
       check entry.doc.len > 0
       var declared: StrDecl
@@ -359,6 +377,9 @@ suite "str declarations":
       check found
       if found:
         check entry.positional.len == declared.params
+        check entry.named.len == declared.named
+        for param in entry.named:
+          check not param.required
         var required = 0
         for param in entry.positional:
           if param.required: inc required
