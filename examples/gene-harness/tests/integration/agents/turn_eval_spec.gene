@@ -123,14 +123,14 @@
         # The probe a model writes to find out whether a call works.
         (let wrong (evaluate_turn 1 root "(append_prompt \"probe\" (try ($into [] 1) catch Error \"failed\"))\n(Outcome ^prompt \"Read the probe.\")"))
         ($assert (== wrong/kind "error") "catch Error does not catch a type fault, so the turn fails")
-        ($assert ($str/contains? wrong/request "catch Fault") wrong/request)
+        ($assert ($str/contains? wrong/request "catch Throwable") wrong/request)
         ($assert ($str/contains? wrong/request "($docs/search \"into\")") wrong/request)
         (let right (evaluate_turn 2 root "(append_prompt \"probe\" (try ($into [] 1) catch Fault \"failed\"))\n(Outcome ^prompt \"Read the probe.\")"))
         ($assert (== right/kind "continue") $"the catch Fault probe did not run: ${right/error}")
         ($assert ($str/contains? right/request "failed") right/request)
         # An unbound name inside a catch Error probe gets the same note.
         (let unbound (evaluate_turn 3 root "(append_prompt \"probe\" (try (nope_not_bound 1) catch Error \"failed\"))\n(Outcome ^prompt \"Read the probe.\")"))
-        ($assert ($str/contains? unbound/request "catch Fault") unbound/request)
+        ($assert ($str/contains? unbound/request "catch Throwable") unbound/request)
         # A syntax error in the response's own form is the response's mistake, not called code's.
         (let syntax (evaluate_turn 5 root "(append_prompt \"x\" (let a 1 2))\n(Outcome ^prompt \"p\")"))
         ($assert (== syntax/kind "error") syntax/request)
@@ -146,9 +146,16 @@
         ($assert (! ($str/contains? appended/request "console_not_shown")) appended/request)
         (let silent (evaluate_turn 8 root "(Outcome ^prompt \"Nothing printed.\")"))
         ($assert (! ($str/contains? silent/request "console_not_shown")) silent/request)
+        # A bare read that is not the last form is discarded; the next request says which.
+        (let dropped (evaluate_turn 10 root "($fs/list_dir \".\")\n(append_prompt \"seen\" 1)\n(Outcome ^prompt \"Read it.\")"))
+        ($assert (== dropped/kind "continue") dropped/request)
+        ($assert ($str/contains? dropped/request "10.discarded_reads") dropped/request)
+        ($assert ($str/contains? dropped/request "The read on line 1") dropped/request)
+        (let kept (evaluate_turn 11 root "(append_prompt \"files\" ($fs/list_dir \".\"))\n(Outcome ^prompt \"Read it.\")"))
+        ($assert (! ($str/contains? kept/request "discarded_reads")) kept/request)
         # Without a catch Error there is no note.
         (let plain (evaluate_turn 4 root "(Outcome ^prompt ($into [] 1))"))
-        ($assert (! ($str/contains? plain/request "catch Fault")) plain/request))))
+        ($assert (! ($str/contains? plain/request "catch Throwable")) plain/request))))
 
   (it "rejects copied history attachment placeholders before file writes" []
     (isolated this_mod/.path "rejects copied history attachment placeholders before file writes"

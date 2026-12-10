@@ -72,7 +72,7 @@ The value of the last form is the outcome. Build it with `Outcome`, which the Ha
 
 `(Outcome ^prompt "text" ^reply "progress")` shows `progress` beside the turn heading; give every non-final outcome a short plain-text `^reply`.
 
-Only the last value counts. An `Outcome` built earlier is an ordinary value and has no effect.
+Only the last value counts. An `Outcome` built earlier is an ordinary value and has no effect, and so is any other value a form returns. A read written as a bare form that is not the last, such as `(doc "harness/ui")` followed by more code, is discarded: the next request carries a `[N.discarded_reads]` item naming its line. Wrap each read you want to see in `append_prompt`.
 
 > **Why:** a plain value continues rather than fails so that a response such as `($fs/read_text "notes.txt")` is a complete, useful turn.
 
@@ -283,7 +283,7 @@ This ends the round with that sentence as the reply. A single non-symbol value s
 
 ## Gene idioms for responses
 
-Gene is not Lisp, Python or JavaScript, and the names a model reaches for from those languages are mostly absent. Each row below is evaluated by the test suite, so the result is what the code gives. When you need a list, map, text or number operation, copy a row instead of guessing a name, and search for anything else with `($docs/search "name")`.
+Gene is not Lisp, Python or JavaScript, and the names a model reaches for from those languages are mostly absent. The system prompt carries a shorter, also tested, Gene working sheet (`src/builtin/gene_reference/sheet.gene`); this table is the longer list. Each row below is evaluated by the test suite, so the result is what the code gives. When you need a list, map, text or number operation, copy a row instead of guessing a name, and search for anything else with `($docs/search "name")`.
 
 | To | Write | Gives |
 | --- | --- | --- |
@@ -317,7 +317,14 @@ Gene is not Lisp, Python or JavaScript, and the names a model reaches for from t
 | Number to text | `($to_str 3.0)` | `"3.0"` |
 | Choose among several values | `(let n 0) (if (> n 0) "positive" elif (== n 0) "zero" else "negative")` | `"zero"` |
 | Larger of two numbers | `($math/max 3 5)` | `5` |
-| Probe a call that may fail | `(try ($into [] 1) catch Fault "failed")` | `"failed"` |
+| Count items by key | `(let counts {}) (for w in ["a" "b" "a"] (counts .put w (+ 1 (?? (counts .get w) 0)))) counts` | `{^a 2 ^b 1}` |
+| Item at a computed position | `(let xs [10 20]) (let i 1) (xs .get i)` | `20` |
+| A map's keys | `($map_keys {^a 1 ^b 2})` | `["a" "b"]` |
+| Remainder and modulo | `[(// 7 3) ($math/mod -30 360)]` | `[1 330]` |
+| Sort by count, then name | `($order/sort [["b" 2] ["a" 2] ["c" 5]] ^compare (fn [x y] (if (!= x/1 y/1) ($order/compare y/1 x/1) else ($order/compare x/0 y/0))))` | `[["c" 5] ["a" 2] ["b" 2]]` |
+| Replace literal text | `($str/replace "a-b" "-" "+")` | `"a+b"` |
+| Hex text and back | `[($parse/parse_int "ff" ^radix 16) ($str/from_int 255 ^radix 16)]` | `[255 "ff"]` |
+| Probe a call that may fail | `(try ($parse/parse_int "x") catch Throwable "failed")` | `"failed"` |
 
 Rules that a table cannot show:
 
@@ -345,7 +352,9 @@ When a turn fails, the next request carries `[N.error]` with the message, then a
 | contains `a path cannot follow` | Bind the call first, `(let result (f))`, then write `result/tasks`. Count a returned collection with `($size (f))`. |
 | starts with `View not found:` | Register the plugin, wait for `[N.plugins]` to report `active`, then configure or preview. Discover exact view names with `(discover "" ^kind "web_components")`. |
 | `fs/list_dir path expects a Str` or a printed map passed as a directory | List the project with `($fs/list_dir workspace/root)`. Append session records or plugin metadata directly to inspect them. |
-| contains `unclosed` or `unexpected closing delimiter` | A form is not balanced; the message says where it opened. Write long source as an attachment, read it with `(attachment "plugin")` and run `(check_source text)` before registering; it names the line. |
+| contains `unclosed` or `unexpected closing delimiter` | Quotes the line of the innermost open form and names the closer to add, such as ``add ')' before that ']'``. Write long source as an attachment, read it with `(attachment "plugin")` and run `(check_source text)` before registering; it names the line. |
+| starts with `append_prompt takes exactly one value after its label` | Bind a value with `let` on its own line first, or wrap several forms in `(do ...)`. |
+| starts with `Outcome takes only ^name value fields` | A `^reply` string ended early at an unescaped double quote; write `\"` inside a string, or pass a long reply as `^reply (attachment "reply")`. |
 | contains `append_prompt requires a literal label` | The label is a string literal written in the call, matching `[a-z0-9_]+`, followed by exactly one value; several forms go in `(do ...)`. |
 | contains `unexpected named argument` | The function has no such option; options are the `^names` in its signature, and a plain parameter is positional, as in `(ui_preview "name" {^filter "open"})`. |
 | starts with `for requires` | A loop is `(for item in items body...)`; a map's entries are `(map_for [key value] in map body...)`. |
@@ -357,13 +366,14 @@ When a turn fails, the next request carries `[N.error]` with the message, then a
 | contains `argument(s), got`, raised in the response | The call has the wrong number of arguments; options are `^name value` or `^^flag`, never a map. |
 | starts with `unknown attachment` | `(attachment "name")` reads a `<<<name END` block that follows all of the code. |
 | starts with `read_all:`, or contains `character literal`, `ParseError` or `unexpected token` | The response was not readable Gene; return only forms and `#` comments. |
-| `undefined symbol: NAME` or `cannot call NAME:`, raised in the response | The whole name is matched, so `stream` is not `str`. Known spellings: `println` is `($println value)`; `str` is `($to_str value)`; `count`, `len`, `length` and `$len` are `($size items)`; `$fs/exists` is `($fs/exists? path)`; `concat` and `append` are `[a... b...]` or `(items .push item)`; `push` is the message `(items .push item)`; `path` is the `$path` namespace; `$str/length` is `($str/byte_size text)`; `$floor`, `$round`, `$max` and the like are in `$math`; `$parse/parse_float` is `($parse/read_all text)`; `$reduce`, `$fold` and `$sum` are a `var` and a loop; `$str/replace` is a regex `.replace_all`; `_` is not a placeholder, so name the parameter. `^wait all` and `^wait any` are `^wait "all"` and `^wait "any"` when the response wrote them as bare symbols. For other unbound names, check active Harness functions with `(discover "NAME" ^kind "functions")` and Gene names with `($docs/search "NAME")`. |
+| `undefined symbol: NAME` or `cannot call NAME:`, raised in the response | The whole name is matched, so `stream` is not `str`. Known spellings: `println` is `($println value)`; `str` is `($to_str value)`; `count`, `len`, `length` and `$len` are `($size items)`; `$fs/exists` is `($fs/exists? path)`; `concat` and `append` are `[a... b...]` or `(items .push item)`; `push` is the message `(items .push item)`; `path` is the `$path` namespace; `$str/length` is `($str/byte_size text)`; `$floor`, `$round`, `$max` and the like are in `$math`; `$parse/parse_float` is `($parse/read_all text)`; `$reduce`, `$fold` and `$sum` are a `var` and a loop; `$replace` is `($str/replace text old new)` or a regex `.replace_all`; `%` (read as `unquote`) is not modulo: the remainder is `(// a b)` and the modulo `($math/mod a b)`; `$get` is `(items .get i)` or `(m .get key)`; `$keys` is `($map_keys m)`; `sort` is `($order/sort items)`; a doc name such as `Map.put` is a message, `(m .put key value)`; `_` is not a placeholder, so name the parameter. `^wait all` and `^wait any` are `^wait "all"` and `^wait "any"` when the response wrote them as bare symbols. For other unbound names, check active Harness functions with `(discover "NAME" ^kind "functions")` and Gene names with `($docs/search "NAME")`. |
 | `FUNCTION expects …`, raised in the response | `FUNCTION` was given a value of the wrong type; look up its signature with `($docs/search "FUNCTION")` and print the argument's type with `($head value)`. `+` adds numbers only. |
 | any of the name, type and argument-count rows above, raised inside code the response called | The response's own forms are not the problem; no spelling is taught. |
 | contains `not callable` with `session/` or `workspace/` | Property paths are values, not calls. |
+| `cannot call X: value is T, which is not callable`, raised in the response | `X` is already a value; drop the parentheses around it: `m/groups/0`, not `(m/groups/0)`, and `($math/min a b)`, not `(($math/min a b))`. The message quotes `X` as written. |
 | contains `expected Str` with `got Nil` | A required value was nil; use `(?? map/key default)` or check `($present? value)`. |
 
-> **Watch out:** `(try expr catch Error ...)` does not catch a wrong type, an unbound name or division by zero. These are faults, so a probe written with `catch Error` still ends the turn with `into expects a List or Map target`, `undefined symbol: ...` or `division by zero`. Probe with `(try expr catch Fault "failed")`. When the response contains `catch Error` and fails with one of these messages, the hint adds this note.
+> **Watch out:** a `catch` clause catches only its own branch. `(try expr catch Error ...)` does not catch a wrong type, an unbound name or division by zero, which are faults; `(try expr catch Fault ...)` does not catch an error such as the `ParseError` that `($parse/parse_int "ff")` raises. Probe with `(try expr catch Throwable "failed")`, which catches both. When the response contains `catch Error` and fails with a fault, or contains `catch Fault` and fails with an error, the hint adds this note.
 
 Block errors name the response line, for example `response:5: expected an attachment or patch after response code, found: Generate the deliverable now.`, `response:9: code after the last block: (Outcome ^prompt "x")`, `response:9: stray END after the last block: each block is closed by exactly one END`, `response:2: unterminated attachment a`, `response:5: duplicate attachment a`, `response:6: a response may contain at most one patch`, `response:3: unterminated patch`, and `invalid attachment name or terminator`. A prose first line adds the sentence about stopping at the symbol shown earlier.
 

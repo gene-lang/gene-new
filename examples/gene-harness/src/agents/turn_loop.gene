@@ -648,10 +648,13 @@
     (if ($present? failure)
       (let failed
         {^state "failed" ^message failure/.message ^stage stage ^turn_count count ^last_turn number})
-      # A transport refusal happened before a model call. Preserve its
-      # pending input for deliberate resumption; never replay uncertain work.
-      (if (&& (operator_round? round) (== failure/code "connection_changed") (["readiness" "provider/select"] .contains? stage) ($present? round/request_items_ref))
-        (failed .put "reason" "connection_changed")
+      # A transport refusal happened before a model call, or the provider never
+      # answered it. Preserve the pending input for deliberate resumption: no
+      # response ran, so continuing replays nothing uncertain.
+      (if (&& (operator_round? round) ($present? round/request_items_ref)
+              (|| (&& (== failure/code "connection_changed") (["readiness" "provider/select"] .contains? stage))
+                  (&& (== failure/code "provider_timeout") (== stage "model/call"))))
+        (failed .put "reason" failure/code)
         (failed .put "continuation_mode" "manual")
         (failed .put
           "continuation"
@@ -705,7 +708,12 @@
     # a short repair window instead of retrying forever. A check-in that just
     # paused the round (an unchanged failure loop at its boundary) already
     # stopped it, with the evidence, so it takes precedence.
-    (if (== result/kind "error")
+    # A turn whose own check failed, (fail "...") in the response's forms, is the model
+    # testing its work: it neither counts toward the stop nor resets it. The turn budget
+    # and check-ins still bound a round that keeps failing its own check.
+    (if (== result/own_check true)
+      nil
+    elif (== result/kind "error")
       (let signature (error_signature result/error))
       (set consecutive_errors (+ consecutive_errors 1))
       (set repeated_errors (if (== signature last_signature) (+ repeated_errors 1) else 1))

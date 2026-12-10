@@ -1,0 +1,29 @@
+# Every row of the Gene working sheet in the system prompt is evaluated in a
+# response's environment, so the sheet cannot teach a name or a result this Gene
+# does not give. A model copies a row literally; a wrong row is a wrong answer.
+(import $test/[describe it run])
+(import evaluate_response ^from "../../../src/agents/eval_site")
+(import sheet_rows sheet_rules gene_sheet_text ^from "../../../src/builtin/gene_reference/sheet")
+
+(fn evaluate_text [text : Str]
+  (let forms (($parse/read_all text) -> $into []))
+  (evaluate_response `(scope %forms...) (env)))
+
+(describe "Gene working sheet"
+  (it "gives the result each row shows" []
+    ($assert (> sheet_rows/.size 30) $"only ${sheet_rows/.size} rows")
+    (for row in sheet_rows
+      (let got (try (evaluate_text row/code) catch Throwable $"raised: ${$err/.message}"))
+      (let want (evaluate_text row/result))
+      ($assert (== got want) $"${row/to}: ${row/code} gave ${($to_str got)}, the sheet says ${row/result}")))
+
+  (it "renders one line per row and rule, within the prompt budget" []
+    (let text (gene_sheet_text))
+    (let lines ($str/split text "\n"))
+    ($assert (== lines/.size (+ 1 sheet_rows/.size sheet_rules/.size)) $"${lines/.size} lines")
+    # About 2,000 tokens; the sheet replaces turns of doc reading, not the docs.
+    ($assert (< ($str/byte_size text) 9000) $"${($str/byte_size text)} bytes")
+    ($assert ($str/contains? text "($math/mod -30 360)") text)))
+
+(fn main [args] : Int
+  (run args))

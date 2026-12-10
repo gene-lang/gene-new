@@ -109,6 +109,35 @@
     (if (< out/.size 3) (out .push item/name)))
   out)
 
+# A request item over 16 KiB keeps only its head and tail, so a whole chapter
+# loaded at once hides its middle, and agents recalled and sliced it by bytes to
+# find a section. Over this size a registered book chapter answers with its
+# sections as doc ids; each section is small.
+(const whole_chapter_limit 12288)
+
+(fn ^^private chapter_outline [h : Harness, chapter, text : Str]
+  (if (|| (< ($str/byte_size text) whole_chapter_limit) ($present? chapter/section)
+          ($absent? chapter/path) (! (seam_bound h "docs/corpus")))
+    (return nil))
+  (let file (#"docs/book/([a-z0-9_]+)[.]md$" .match chapter/path))
+  (if ($absent? file) (return nil))
+  (let book_id ($to_str "book/" file/groups/0))
+  (let corpus (resolve h "docs/corpus"))
+  (let page (try (corpus/page book_id) catch Error nil))
+  (if ($absent? page) (return nil))
+  (let lines [])
+  (var sections 0)
+  (for line in ($str/split page "\n")
+    (let row (#"^- \[([^]]+)\]\(([a-z0-9_]+)/([a-z0-9_]+)[.]md\)(.*)$" .match line))
+    (if ($present? row)
+      (do
+        (set sections (+ sections 1))
+        (lines .push ($to_str "- (doc \"book/" row/groups/1 "/" row/groups/2 "\") " row/groups/0 row/groups/3)))
+      else (lines .push line)))
+  (if (== sections 0) (return nil))
+  ($to_str "[" chapter/name " is " (/ ($str/byte_size text) 1024) " KB, longer than one request item shows, so here are its sections. Load the ones you need, several in one response: (append_prompt \"forms\" (doc \"book/<chapter>/<section>\")).]\n\n"
+    ($str/join lines "\n")))
+
 (fn doc [h : Harness, name : Str, ^snapshot snapshot = nil] : Str
   (let chapters
     (if ($absent? snapshot)
@@ -118,7 +147,8 @@
   (for chapter in chapters
     (if (== chapter/name name)
       (if ($present? chapter/text) (return chapter/text))
-      (return ($fs/read_text chapter/path)))
+      (let text ($fs/read_text chapter/path))
+      (return (?? (chapter_outline h chapter text) text)))
     (names .push chapter/name))
   (if (corpus_page? name)
     (if (! (seam_bound h "docs/corpus"))

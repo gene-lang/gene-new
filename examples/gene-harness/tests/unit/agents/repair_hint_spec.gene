@@ -129,15 +129,20 @@
     ($assert (! ($str/contains? hint "string conversion")) hint)))
 
 (describe "Response repair hints for runtime failures"
-  (it "tell a probe written with catch Error to use catch Fault" []
+  (it "tell a probe written with catch Error or catch Fault to use catch Throwable" []
     (let probe "(append_prompt \"into\" (try ($into [] 1) catch Error \"failed\"))")
     (for message in ["into expects a List or Map target" "undefined symbol: nope" "division by zero"
                      "cannot call $push: gene/push is not defined here" "+ expects numbers, got vkList"]
       (let hint (response_repair_hint message ^code probe))
-      ($assert ($str/contains? hint "catch Fault") $"${message}: ${hint}")
+      ($assert ($str/contains? hint "catch Throwable") $"${message}: ${hint}")
       ($assert ($str/contains? hint "does not catch") $"${message}: ${hint}"))
     # Only when the response has a catch Error, and only for an error of the response's own.
-    ($assert (! ($str/contains? (response_repair_hint "into expects a List or Map target" ^code "($into [] 1)") "catch Fault")))
+    ($assert (! ($str/contains? (response_repair_hint "into expects a List or Map target" ^code "($into [] 1)") "catch Throwable")))
+    # catch Fault misses an Error such as the ParseError parse_int raises.
+    (let fault_probe (response_repair_hint "parse_int: invalid integer: ff"
+      ^code "(append_prompt \"n\" (try ($parse/parse_int \"ff\") catch Fault \"failed\"))"))
+    ($assert ($str/contains? fault_probe "catch Fault does not catch an error") fault_probe)
+    ($assert ($str/contains? fault_probe "catch Throwable") fault_probe)
     ($assert (! ($str/contains? (response_repair_hint "division by zero" ^code "($into [] 1)") "catch Fault")))
     ($assert (! ($str/contains? (response_repair_hint "into expects a List or Map target" ^code probe ^in_response false) "catch Fault")))
     # A general error that has no hint of its own still gets the note, with a page to read.
@@ -170,7 +175,7 @@
 
   (it "explain unbalanced forms, append_prompt labels and missing attachments" []
     (let open (response_repair_hint "read_all: unexpected EOF: unclosed '('\n  while reading '(' opened at response:2:1; expected ')'"))
-    ($assert ($str/contains? open "write it as an attachment") open)
+    ($assert ($str/contains? open "write long source as an attachment") open)
     ($assert ($str/contains? open "(check_source text)") open)
     ($assert ($str/contains? open "names the line") open)
     ($assert (! ($str/contains? open "Markdown")) open)
@@ -188,7 +193,7 @@
                   ["$floor" "($math/floor x)"] ["$round" "($math/round x)"] ["$max" "($math/max a b)"]
                   ["$parse/parse_float" "($parse/read_all text)"] ["$parse/float" "($parse/read_all text)"]
                   ["$reduce" "(var total 0)"] ["$sum" "(var total 0)"] ["$fold" "(var total 0)"]
-                  ["$str/replace" ".replace_all"] ["$replace" ".replace_all"]]
+                  ["$replace" ".replace_all"] ["$replace" "($str/replace text"]]
       (let hint (response_repair_hint $"cannot call ${(case .get 0)}: gene/x is not defined here"))
       ($assert ($str/contains? hint (case .get 1)) $"${(case .get 0)}: ${hint}")
       ($assert ($str/contains? hint "gene_idioms_for_responses") $"${(case .get 0)} did not point at the idioms page: ${hint}")))
@@ -280,3 +285,47 @@
 
 (fn main [args] : Int
   (run args))
+
+(describe "Response repair hints: values in call position and misread spellings"
+  (it "tell a called value to drop its parentheses instead of looking up a name" []
+    (for message in ["cannot call m/groups/0: value is Str, which is not callable"
+                     "cannot call ($math/min 1200 ($str/byte_size sample)): value is Int, which is not callable"]
+      (let hint (response_repair_hint message))
+      ($assert ($str/contains? hint "Drop the parentheses") $"${message}: ${hint}")
+      ($assert (! ($str/contains? hint "is not bound")) $"${message}: ${hint}")
+      ($assert (! ($str/contains? hint "(discover")) $"${message}: ${hint}"))
+    (let session_path (response_repair_hint "cannot call session/id: value is Str, which is not callable"))
+    ($assert ($str/contains? session_path "Property paths are values") session_path))
+
+  (it "name the remainder, the get messages, map keys and Type.msg doc spellings" []
+    (for case in [["undefined symbol: unquote" "(// a b)"]
+               ["cannot call $get: gene/get is not defined here" "(items .get i)"]
+               ["cannot call $keys: gene/keys is not defined here" "($map_keys m)"]
+               ["undefined symbol: Map.put" "(m .put key value)"]
+               ["undefined symbol: sort" "$order/sort"]]
+      (let hint (response_repair_hint case/0))
+      ($assert ($str/contains? hint case/1) $"${case/0}: ${hint}")))
+
+  (it "explain an append_prompt with several values and an Outcome with positional values" []
+    (let several (response_repair_hint "append_prompt takes exactly one value after its label; this call has 2"))
+    ($assert ($str/contains? several "Bind a value with let") several)
+    (let positional (response_repair_hint "Outcome takes only ^name value fields, but it was given 3 positional value(s), starting with piece"))
+    ($assert ($str/contains? positional "(attachment \"reply\")") positional)))
+
+(describe "Response repair hints: delimiter counts"
+  (it "quote the line and name the closer for a short unbalanced form" []
+    (let code "(let lines [])\n(let tally ($map [\"a\"] (fn [m] [m ($size ($filter lines (fn [l] ($str/contains? l m)))])))")
+    (let message "read_all: unexpected closing delimiter ']'\n  while reading '(' opened at response:2:37; expected ')'\n  while reading '[' opened at response:2:34; expected ']'")
+    (let hint (response_repair_hint message ^code code))
+    ($assert ($str/starts_with? hint "Line 2: (let tally") hint)
+    ($assert ($str/contains? hint "add ')' before that ']'") hint)
+    (let unclosed (response_repair_hint "read_all: unexpected EOF: unclosed '('\n  while reading '(' opened at response:1:1; expected ')'" ^code "(let x (+ 1 2)"))
+    ($assert ($str/contains? unclosed "is never closed: add ')'") unclosed)))
+
+(describe "Response repair hints: imports and symbol keys"
+  (it "explain importing names and converting symbol keys" []
+    (let imported (response_repair_hint "collection: module/namespace has no export: text_stats"))
+    ($assert ($str/contains? imported "(import word_counts top_words ^from") imported)
+    ($assert ($str/contains? imported "(import *:ts ^from") imported)
+    (let ordering (response_repair_hint "values have no common default ordering: vkSymbol and vkSymbol"))
+    ($assert ($str/contains? ordering "($to_str k)") ordering)))

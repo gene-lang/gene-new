@@ -130,7 +130,8 @@
                            (let retained [])
                            (for message in context/messages
                              (if (== message/content "Pinned decision.") (retained .push message/round)))
-                           {^trigger_bytes 14500 ^target_bytes 12500 ^retain_rounds retained
+                           # The instructions count toward the context; they carry the Gene working sheet.
+                           {^trigger_bytes 22500 ^target_bytes 20500 ^retain_rounds retained
                             ^!elide_assistant ^summary_instructions "Keep deployment decisions."})})))))))
             (let old_policy (history_policy runtime lease/snapshot
               {^session "default" ^window_tokens 1000}))

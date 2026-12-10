@@ -8,6 +8,7 @@
 (import call_model load_part store_part ^from "../../../src/agents/model_call")
 (import append_message collect_unreferenced_bodies ^from "../../../src/agents/history")
 (import scripted_profile ^from "../../../src/profiles/scripted")
+(import continuable_round? ^from "../../../src/runtime/round_policy")
 (import history_basic ^from "../../../src/builtin/history_basic")
 (import cancel_round close_round_controller round_receipt submit_round
   ^from "../../../src/runtime/round_controller")
@@ -46,6 +47,10 @@
                (fail (ProviderError ^_msg ($str/join pieces ""))))
              (if (== mode/.get "timeout")
                (return {^^timeout}))
+             (if (== mode/.get "continue_then_timeout")
+               (if (== attempts/.get 1)
+                 (return {^text "(Outcome ^prompt \"next\" ^reply \"step one\")"})
+                 else (return {^^timeout})))
              (if (== mode/.get "cancel")
                (entered .set true)
                ($sleep 5000))
@@ -400,6 +405,8 @@
           (let second_receipt (round_receipt controller "default" second/id))
           ($assert (== second_receipt/state "failed")
             "two timeouts did not fail the round")
+          # Nothing in a response ran, so the operator can continue with the same request.
+          ($assert ($str/contains? second_receipt/message "Continue the round") ($to_str second_receipt))
           (let results (event_payloads runtime "model/result"))
           ($assert (== results/.size 3) "retry did not record both attempts")
           ($assert (&& (== results/1/outcome "timeout") (! results/1/final)
@@ -411,6 +418,27 @@
           (let endings (event_payloads runtime "turn/end"))
           ($assert (== endings/.size 2)
             "failure finalization duplicated a turn end")
+        ensure
+          (close_round_controller controller)
+          (close_runtime runtime)))))
+
+  (it "keeps the unsent request of a round whose later model call timed out" []
+    (isolated this_mod/.path "keeps the unsent request of a round whose later model call timed out"
+      (fn [workspace]
+        (let mode ($cell "continue_then_timeout"))
+        (let attempts ($cell 0))
+        (let runtime (open_runtime workspace "default"
+          (probe_profile mode attempts ($cell false))))
+        (let controller (test_controller runtime nil))
+        (try
+          (let admitted (submit_round controller "default" "stalled" 1 "go"))
+          ((/watcher (controller/rounds/.get .get "default")) .join)
+          (let receipt (round_receipt controller "default" admitted/id))
+          ($assert (== receipt/state "failed") ($to_str receipt))
+          # The provider never answered turn 2; nothing ran, so the round can continue.
+          ($assert (== receipt/reason "provider_timeout") ($to_str receipt))
+          ($assert ($present? receipt/continuation) ($to_str receipt))
+          ($assert (continuable_round? receipt) ($to_str receipt))
         ensure
           (close_round_controller controller)
           (close_runtime runtime)))))

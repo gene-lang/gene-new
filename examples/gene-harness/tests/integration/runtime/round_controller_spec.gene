@@ -101,6 +101,30 @@
           (close_round_controller controller)
           (close_runtime runtime)))))
 
+  (it "does not count a response's own failed check toward the error stop" []
+    (isolated this_mod/.path "does not count a response's own failed check toward the error stop"
+      (fn [workspace]
+        (let runtime (open_runtime workspace "default" (baseline_profile)))
+        (let calls ($cell 0))
+        (let controller
+          (test_controller runtime
+            (fn [request]
+              (calls .set (+ calls/.get 1))
+              # Seven turns of a model testing its own work, then a finish.
+              (if (<= calls/.get 7)
+                "(fail \"lock did not engage\")"
+                else "(Outcome ^^done ^reply \"fixed\")"))))
+        (try
+          (create_session runtime/sessions ^id "checks")
+          (let admitted (submit_round controller "checks" "checks" 1 "go"))
+          ((/watcher (controller/rounds/.get .get "checks")) .join)
+          (let receipt (round_receipt controller "checks" admitted/id))
+          ($assert (== receipt/state "done") ($to_str receipt))
+          ($assert (== calls/.get 8) $"expected 8 calls, saw ${calls/.get}")
+        ensure
+          (close_round_controller controller)
+          (close_runtime runtime)))))
+
   (it "does not mistake names that differ only by a digit for one repeated failure" []
     (isolated this_mod/.path "does not mistake names that differ only by a digit for one repeated failure"
       (fn [workspace]

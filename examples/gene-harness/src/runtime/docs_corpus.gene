@@ -14,7 +14,7 @@
 
 # Bump when the layout of a built corpus changes (pages, manifest or search
 # index), so an older build is not served as the current one.
-(const corpus_format 1)
+(const corpus_format 2)
 
 (fn content_identity [path : Str, size : Int] : Str
   # A same-size edit must change the key, so the key reads the content, not
@@ -111,11 +111,33 @@
   (state/dir .set target)
   target)
 
+# A page file spells each capital letter as `^` and the lowercase letter, so
+# `lib/gene/Map` and `lib/gene/map` stay apart on a case-insensitive filesystem.
+# The docs generator (tools/docs/src/util.gene storage_id) writes this spelling.
+(fn storage_id [id : Str] : Str
+  (let out [])
+  (for g in ($graphemes id)
+    (if (&& (!= g ($str/lower g)) (== g ($str/upper g)))
+      (do (out .push "^") (out .push ($str/lower g)))
+      else (out .push g)))
+  ($str/join out ""))
+
+(fn page_id_of [relative : Str] : Str
+  (let out [])
+  (var upper_next false)
+  (for g in ($graphemes relative)
+    (if (== g "^")
+      (set upper_next true)
+      elif upper_next
+        (do (out .push ($str/upper g)) (set upper_next false))
+      else (out .push g)))
+  ($str/join out ""))
+
 (fn page_path [dir : Str, id : Str] : Str
   (if (== id "index")
     ($path/join dir "llms.txt")
     else
-    ($path/join dir "md" $"${id}.md")))
+    ($path/join dir "md" $"${(storage_id id)}.md")))
 
 (fn page_id_safe? [id : Str] : Bool
   # A page id is slash-separated names. An empty, `.` or `..` segment or a
@@ -141,7 +163,7 @@
   (if ($fs/exists? md)
     (for entry in ($fs/walk md)
       (if (&& (== entry/kind "file") ($str/ends_with? entry/relative_path ".md"))
-        (ids .push ($str/slice_bytes entry/relative_path 0 (- ($str/byte_size entry/relative_path) 3))))))
+        (ids .push (page_id_of ($str/slice_bytes entry/relative_path 0 (- ($str/byte_size entry/relative_path) 3)))))))
   ids)
 
 (fn page_score [wanted : (List Str), candidate : Str] : Int
@@ -241,11 +263,51 @@
   (state/entries .set entries)
   entries)
 
+# The Gene book and library reference that `$docs` serves come from the corpus
+# built beside the Gene binary (`build/docs` in a checkout), which is only as
+# new as its last `gene doc build`. A stale corpus documents names the binary
+# lacks and misses new ones, so a model trusts a page and the call fails. In a
+# source checkout the host builds the corpus of the Gene it runs into its state
+# directory, keyed by the doc sources and the binary, and points $docs at it
+# through GENE_DOCS_ROOT. An operator who set GENE_DOCS_ROOT keeps that corpus.
+(fn gene_checkout_root [] : (| Str Nil)
+  (let root ($path/parent ($path/parent (builder_program))))
+  (if (&& ($fs/exists? ($path/join root "tools/docs/src"))
+          ($fs/exists? ($path/join root "src/gene/lib")))
+    root
+    else nil))
+
+(fn gene_corpus_key [gene_root : Str] : Str
+  (let builder (builder_program))
+  (let parts [$"format:${corpus_format}" gene_root $"builder:${builder}:${(file_identity builder)}"])
+  (for part in ["docs/book" "src/gene/lib" "tools/docs/src"]
+    (let top ($path/join gene_root part))
+    (if ($fs/exists? top)
+      (for entry in ($fs/walk top)
+        (if (== entry/kind "file")
+          (parts .push $"${part}/${entry/relative_path}:${entry/size}:${(content_identity ($path/join top entry/relative_path) entry/size)}")))))
+  ($str/slice_bytes ($crypto/sha256 ($str/join ($order/sort parts) "\n")) 0 16))
+
+(fn ensure_gene_corpus [state_root : Str] : (| Str Nil)
+  (if ($present? ($os/env? "GENE_DOCS_ROOT")) (return nil))
+  (let gene_root (gene_checkout_root))
+  (if ($absent? gene_root) (return nil))
+  (let parent ($path/join state_root "gene-docs"))
+  (let target ($path/join parent (gene_corpus_key gene_root)))
+  (if_not (corpus_ready? target) (build_corpus gene_root target))
+  ($os/set_env "GENE_DOCS_ROOT" target)
+  # Older builds belong to an earlier binary or book; keep only this one.
+  (for name in ($fs/list_dir parent)
+    (let path ($path/join parent name))
+    (if (&& (!= path target) (corpus_ready? path))
+      (try (remove_tree path) catch Error nil)))
+  target)
+
 (fn open_docs_corpus [state_root : Str, ^package_root package_root = nil, ^dir dir = nil]
   # `^dir` names an existing corpus to serve as it is; tests use it so that
   # they do not run a build.
   (let state {^state_root state_root ^package_root (?? package_root this_pkg/root)
-              ^dir ($cell dir) ^task ($cell nil) ^entries ($cell nil)})
+              ^dir ($cell dir) ^task ($cell nil) ^entries ($cell nil) ^gene_task ($cell nil)})
   {^page (fn [id : Str] (corpus_page state id))
    ^entries (fn [] (manifest_entries state))
    ^prepare (fn []
@@ -256,8 +318,15 @@
          catch Error
            (log_event "docs/corpus_failed" $"Documentation corpus: ${$err/.message}"
              ^target {^state_root state_root} ^data {^error $err/.message}))))
+     (if (&& ($absent? dir) ($absent? state/gene_task/.get))
+       (state/gene_task .set
+         (spawn ^lane root
+           (try (ensure_gene_corpus state_root)
+           catch Error
+             (log_event "docs/corpus_failed" $"Gene documentation corpus: ${$err/.message}"
+               ^target {^state_root state_root} ^data {^error $err/.message})))))
      nil)
    ^close (fn []
-     (let task state/task/.get)
-     (if ($present? task) task/.cancel (try task/.join catch Error nil))
+     (for task in [state/task/.get state/gene_task/.get]
+       (if ($present? task) task/.cancel (try task/.join catch Error nil)))
      nil)})

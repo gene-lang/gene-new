@@ -290,7 +290,9 @@ Profile: """
               options
               ["kind" "status" "attention" "trigger" "q" "since" "until" "after"])))))
     (if (== words/1 "create")
-      (return (api client "POST" "/sessions" {^title (?? options/title "New conversation")})))
+      # Plain output is the id alone, so `id=$(gene-harness sessions create)` works.
+      (let created (api client "POST" "/sessions" {^title (?? options/title "New conversation")}))
+      (return (if (|| (== options/json true) ($absent? created/id)) created else created/id)))
     (problem "Use sessions [list|create --title TITLE]."))
   (if (== action "triggers")
     (let sub (?? words/1 "list"))

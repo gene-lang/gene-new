@@ -9,5 +9,5 @@
 (fn continuable_round? [round]
   (&& (operator_round? round)
     (|| (== round/state "paused")
-        (&& (== round/state "failed") (== round/reason "connection_changed")
+        (&& (== round/state "failed") (["connection_changed" "provider_timeout"] .contains? round/reason)
             ($present? round/continuation)))))

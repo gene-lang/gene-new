@@ -22,6 +22,11 @@
           ($assert ($str/contains? (doc runtime/h "book/turns/the_loop") "Harness fixture section"))
           ($assert ($str/contains? (doc runtime/h "lib/src/api/media/media_list") "Harness fixture entry"))
           ($assert ($str/contains? (doc runtime/h "harness/objects") "workspace"))
+          # A registered chapter too long for one request item answers with its sections.
+          (let outline (doc runtime/h "harness/web_components"))
+          ($assert ($str/contains? outline "here are its sections") outline)
+          ($assert ($str/contains? outline "- (doc \"book/web_components/add_css\") Add CSS") outline)
+          ($assert (< ($str/byte_size outline) 4096) outline)
           # `harness/<chapter>/<section>` is how an agent spells a section of the Harness book.
           ($assert ($str/contains? (doc runtime/h "harness/turns/the_loop") "Harness fixture section"))
           (let missing (try (doc runtime/h "book/turns/no_such_section") catch Error $err/.message))

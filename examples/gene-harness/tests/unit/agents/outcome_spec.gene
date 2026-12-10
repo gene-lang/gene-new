@@ -130,7 +130,26 @@ next"""))
   (it
     "rejects dynamic output labels"
     []
-    (assert_raises (fn [] (rewrite_prompt_calls [(quote (append_prompt label 1))])) OutcomeError)))
+    (assert_raises (fn [] (rewrite_prompt_calls [(quote (append_prompt label 1))])) OutcomeError))
+
+  (it
+    "names the count when append_prompt gets several values"
+    []
+    (let message
+      (try (rewrite_prompt_calls [(quote (append_prompt "tests" (let r 1) r))]) ""
+      catch OutcomeError $err/.message))
+    (assert_equal message "append_prompt takes exactly one value after its label; this call has 2"))
+
+  (it
+    "explains positional Outcome values as a string that ended early"
+    []
+    # ^reply "with (!= piece "")" ends the string at the inner quote.
+    (let forms ($parse/read_all "(Outcome ^^done ^reply \"fixed with (!= piece \"\") and more\")"))
+    (let message
+      (try (rewrite_prompt_calls (forms -> $into [])) ""
+      catch OutcomeError $err/.message))
+    ($assert ($str/starts_with? message "Outcome takes only ^name value fields") message)
+    ($assert ($str/contains? message "write it as \\\"") message)))
 
 (describe "Harness card call sites"
   (it "quotes literal card functions and rejects computed ones" []

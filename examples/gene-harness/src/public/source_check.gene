@@ -1,7 +1,7 @@
 # Find where Gene source stops reading, without running it.
 (mod source_check)
 
-(fn opener_line [message : Str] : Int
+(fn ^^private opener_line [message : Str] : Int
   # The line of the innermost form the reader reports as still open, or 0.
   (let rest (?? (($str/split message "opened at ") .get 1) ""))
   (let head (?? (($str/split rest ":") .get 0) ""))
@@ -10,13 +10,13 @@
   catch Throwable
     0))
 
-(fn problem_line [failure, message : Str] : Int
+(fn ^^private problem_line [failure, message : Str] : Int
   # The reader names the position of a stray closing delimiter itself. An unclosed form
   # is reported by where it opened, which the message carries.
   (if ($str/contains? message "unexpected closing delimiter") (return (?? failure/line 0)))
   (opener_line message))
 
-(fn context_lines [lines : List, line : Int] : Str
+(fn ^^private context_lines [lines : List, line : Int] : Str
   # Up to two lines either side, numbered, with `>` on the one that is named.
   (let first ($math/max 1 (- line 2)))
   (let last ($math/min lines/.size (+ line 2)))

@@ -35,12 +35,12 @@ Turn numbers are per session and keep counting across rounds. A request item is 
 The system message is rebuilt for every turn from `prompt` rows, ordered by priority, then joined with a blank line:
 
 1. The response grammar (`core_response_format`, priority -100).
-2. Plugin orientation from active plugins: language orientation, working preferences, delegation and similar short sections. Rows marked pull-only are not included; their content is loaded with `doc`.
+2. Plugin orientation from active plugins: language orientation, the Gene working sheet, working preferences, delegation and similar short sections. Rows marked pull-only are not included; their content is loaded with `doc`.
 3. The context row (`core_context`, priority 100): the workspace root, the session kind, a `Current model:` line, and the lines about `discover`, `doc` and the global objects.
 
 The model line names the provider, model, label and effort that serve this turn, so the model can answer "which model are you" directly.
 
-> **Why:** manuals are not in the prompt. The prompt carries rules and orientation; `(discover "topic")` and `(doc "chapter/name")` load the rest on demand, which keeps every request small and cache-friendly. Prompt rows are a registry contribution: see [Registries](registries.md).
+> **Why:** manuals are not in the prompt. The prompt carries rules and orientation; `(discover "topic")` and `(doc "chapter/name")` load the rest on demand, which keeps every request small and cache-friendly. Prompt rows are a registry contribution: see [Registries](registries.md). The one exception is the Gene working sheet (`gene_sheet`, from the `gene_reference` plugin): about forty tested examples of lists, maps, text, numbers, files and tests. A model that was not trained on Gene needs those spellings in every turn, and looking each one up cost it a full turn, so a flash model used to spend most of a round reading docs before it wrote a file. The sheet's rows are evaluated by the test suite, so it cannot teach a name this Gene lacks.
 
 ## What the model receives
 
@@ -159,9 +159,9 @@ Stopped after 3 consecutive failed turns. Last error: <message> Send a continuat
 
 The number is the count of consecutive error turns when the round stopped.
 
-An error turn is one whose response could not be read or evaluated, whose patch failed, or whose outcome was rejected. The next request carries `[N.error]`, so the model usually fixes the problem on the first retry. Any other kind resets the count.
+An error turn is one whose response could not be read or evaluated, whose patch failed, or whose outcome was rejected. A turn that fails on the response's own check, a `(fail "...")` raised in its own forms, is a model testing its work: it neither counts toward the stop nor resets it, and the turn budget and check-ins still bound a round that keeps failing it. The next request carries `[N.error]`, so the model usually fixes the problem on the first retry. Any other kind resets the count.
 
-Pipeline failures are different and stop the round at once, with the stage that failed (`readiness`, `provider/select`, `instructions`, `history/compact`, `history/summary`, `model/call`, `response/evaluate`, `participants/...`). A provider that times out is called twice; after that the round fails with `<provider> model provider request exceeded N s (2 attempts). Send a continuation message or increase provider_timeout_ms.`
+Pipeline failures are different and stop the round at once, with the stage that failed (`readiness`, `provider/select`, `instructions`, `history/compact`, `history/summary`, `model/call`, `response/evaluate`, `participants/...`). A provider that times out is called twice; after that the round fails with `<provider> model provider request exceeded N s (2 attempts). Continue the round to retry the same request, or increase provider_timeout_ms.` No response ran, so an operator round past its first turn keeps its unsent request (reason `provider_timeout`) and **Continue** resends exactly that request; a timeout on a round's first turn is resent as a new message.
 
 ## Cancel a turn
 

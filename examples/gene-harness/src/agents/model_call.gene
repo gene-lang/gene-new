@@ -136,8 +136,10 @@
         (record_result runtime request call_id number "timeout" (>= number timeout_attempts)
             elapsed ^usage result/usage ^inventory inventory)
           (if (>= number timeout_attempts)
-            (fail (HarnessError ^_msg
-              $"${selected/name} model provider request exceeded ${(/ selected/settings/timeout_ms 1000.0)} s (${timeout_attempts} attempts). Send a continuation message or increase provider_timeout_ms.")))
+            # The code lets an operator round keep its unsent request: nothing in the
+            # response ran, so continuing replays the same request.
+            (fail (HarnessError ^code "provider_timeout" ^_msg
+              $"${selected/name} model provider request exceeded ${(/ selected/settings/timeout_ms 1000.0)} s (${timeout_attempts} attempts). Continue the round to retry the same request, or increase provider_timeout_ms.")))
         else
           (if_not (== ($head result/text) Str)
             (record_result runtime request call_id number "error" true elapsed

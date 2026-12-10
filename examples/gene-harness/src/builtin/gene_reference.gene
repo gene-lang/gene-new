@@ -1,14 +1,20 @@
 (mod gene_reference)
 (import Plugin PluginHost ^from "../plugin_api")
 (import contribute_doc ^from "../public/documentation")
+(import gene_sheet_text ^from "./gene_reference/sheet")
 
 (fn gene_reference [] : Plugin
   (Plugin ^id "gene_reference"
-    ^provides [["prompt" "gene_reference"] ["docs" "harness/ui/quickstart"]]
+    ^provides [["prompt" "gene_reference"] ["prompt" "gene_sheet"] ["docs" "harness/ui/quickstart"]]
     ^activate (fn [host]
       (host .PluginHost:contribute "prompt"
         {^name "gene_reference"
-         ^text "Write Gene using documented patterns and verify the working implementation with focused tests. Probe specific blocking uncertainties. The language overview is gene/overview; load book chapters with $docs and the index with $docs/index. A complete tested UI starter is harness/ui/quickstart. Focused chapters are discoverable by topic."})
+         ^text "Write Gene with the working sheet below. Verify code you deliver with focused tests; answer a question about data by computing it in a response, without building a module for it. For anything the sheet lacks, the Gene book and library reference are ($docs/index), ($docs/search \"name\") and ($docs/show \"book/<chapter>\"). A complete tested UI starter is harness/ui/quickstart. Focused chapters are discoverable by topic."})
+      # The language a model needs every turn sits in the prompt; manuals stay on demand.
+      (host .PluginHost:contribute "prompt"
+        {^name "gene_sheet" ^text (gene_sheet_text)
+         ^summary "Tested Gene spellings for lists, maps, text, numbers, files and tests."
+         ^tags ["language" "Gene" "idioms" "prompt"]})
       (contribute_doc host "gene/overview"
         "The language overview: how the book is organized and how to load it."
         "tools/gene-lang-skill/SKILL.md" ^tags ["language" "Gene" "syntax" "tooling"]

@@ -93,7 +93,7 @@
   (if ($absent? turn/recall) (fail (OutcomeError ^_msg $"unknown or expired recall id ${id}")))
   (turn/recall id))
 
-(fn text_value? [value] : Bool
+(fn ^^private text_value? [value] : Bool
   # `$head` of the type `Str` is `Str` too, so the head alone cannot tell a
   # string from that type; a string is never its own head.
   (&& (== ($head value) Str) (!= value ($head value))))
@@ -204,9 +204,13 @@
       (if (== head (quote append_prompt))
         (let meta ($node/meta form))
         (let line (?? meta/line 1))
-        (if (|| (!= body/.size 2) (!= ($head body/0) Str))
+        (if (|| (== body/.size 0) (!= ($head body/0) Str))
           (fail
             (OutcomeError ^response_line line ^_msg "append_prompt requires a literal label and a value")))
+        (if (!= body/.size 2)
+          (fail
+            (OutcomeError ^response_line line
+              ^_msg $"append_prompt takes exactly one value after its label; this call has ${(- body/.size 1)}")))
         (if ($absent? (#"^[a-z0-9_]+$" .match body/0))
           (fail
             (OutcomeError ^response_line line ^_msg "append_prompt label must match [a-z0-9_]+")))
@@ -246,9 +250,19 @@
 
 # An Outcome's ^memory is data, not code: it is quoted so that nothing inside it
 # runs, then wrapped so the turn can tell it came from this literal call.
-(fn rewrite_outcome_form [form]
+(fn ^^private rewrite_outcome_form [form]
   (let meta ($node/meta form))
   (let line (?? meta/line 1))
+  # Every Outcome field is ^name value. A positional value is almost always the
+  # tail of a ^reply string that ended early at an unescaped double quote.
+  (let positional ($node/body form))
+  (if_not positional/.empty?
+    (fail
+      (OutcomeError ^response_line line
+        ^_msg ($to_str "Outcome takes only ^name value fields, but it was given "
+                positional/.size " positional value(s), starting with "
+                (abbreviated_form positional/0)
+                ". If a ^reply string contains a double quote, write it as \\\"; otherwise the string ends there and the rest of the text becomes positional values."))))
   (let props {})
   (map_for [key value] in ($node/props form)
     (if (== ($to_str key) "memory")
