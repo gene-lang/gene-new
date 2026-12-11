@@ -547,6 +547,14 @@
 (fn notice [client : Client, text : Str, ^key key : Str = "feedback", ^scope scope : Str = "", ^sticky sticky : Bool = false, ^severity severity : Str = "info"] : Nil
   (put_notice client/notices client/notice "host" scope key text severity sticky {^session scope}))
 
+# A restarted host says so to every new connection, and every conversation
+# stream sees its new epoch, so switching conversations or reloading would
+# repeat it. Say it once per host epoch in this browser tab.
+(fn restart_notice [client : Client, epoch : Str] : Nil
+  (if (== (storage_get "gene-harness/restart-noticed") epoch) (return))
+  (storage_set "gene-harness/restart-noticed" epoch)
+  (notice client "Harness restarted."))
+
 (fn set_hidden [id : Str, hidden : Bool] : Nil
   (var element ($dom/element id))
   (set element/hidden hidden))
@@ -2250,7 +2258,7 @@
         (notice ^key "connection" ^^sticky client stopped_message)
         (controls client)
       elif (== kind "restarted")
-        (notice client "Harness restarted.")
+        (restart_notice client client/epoch)
       elif (== kind "error")
         (show_error client data)
       elif (== kind "resync")
@@ -2397,7 +2405,7 @@
     (if (! (output_epoch output_store server_epoch)) (return))
     (if (!= previous_output_epoch server_epoch) (schedule_live_output client))
     (if (&& (!= tab/server_epoch "") (!= tab/server_epoch server_epoch) (== tab/id client/selected))
-      (notice client "Harness restarted."))
+      (restart_notice client server_epoch))
     (set tab/server_epoch server_epoch)
     (var kind : Str message/type)
     (var session : Str message/session)
