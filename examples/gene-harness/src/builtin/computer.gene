@@ -11,7 +11,7 @@
       computer/.ComputerHost:start
       (host .PluginHost:contribute "prompt"
         {^name "computer"
-         ^text "Browser or desktop verification needs a target the operator granted to this conversation. Before you plan to verify in a browser, call (computer_targets). If it is empty, say so in your first reply, verify with ui_preview and focused tests, and state in the final reply that the browser was not checked. The operator grants a target with /computer."})
+         ^text "Browser or desktop verification needs a target the operator granted to this conversation: check (computer_targets) before planning it. Without one, verify with previews and tests, and say in the final reply that the browser was not checked. The operator grants a target with /computer."})
       (host .PluginHost:contribute "commands"
         {^name "computer" ^usage "/computer windows | allow PID WINDOW | browser PID WINDOW | close"
          ^doc "Select computer-use targets for this conversation or release them."

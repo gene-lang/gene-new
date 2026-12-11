@@ -269,6 +269,17 @@ A name outside this list is undefined (`undefined symbol: println` for a bare `p
 
 Each response has a runaway limit (by default 600 seconds and 1024 MB, setting `response_budget`). Past it the turn fails with `response budget timed out`.
 
+## Slips the reader tolerates
+
+The reader is strict, and it tolerates exactly these slips, each of which removes only text that cannot be a form meant to run:
+
+1. One Markdown fence around the whole response is removed.
+2. After the last block, blank lines, comments, a closing fence, `EOF`, and a leaked markup tag such as `</tool_call>` are ignored.
+3. One repeated terminator line after the last block is dropped; a second fails with `stray END after the last block`.
+4. A response with no code at all is the final reply ([Plain text is a final reply](#plain-text-is-a-final-reply)).
+
+Anything else, such as prose before the code, code after a block, or a fence around part of the response, is an error with a repair hint. A new tolerance is added to this list, not to a hint.
+
 ## Plain text is a final reply
 
 A response with no code at all is taken as the final reply, `(Outcome ^^done ^reply text)`. The rule applies when the text contains none of `(Outcome`, `(append_prompt`, `*** Begin Patch` or `<<`, and no line starts with `(`, `` `( ``, `[`, `{` or `<<`, and either the reader rejects it or it reads as several bare words:
@@ -283,48 +294,50 @@ This ends the round with that sentence as the reply. A single non-symbol value s
 
 ## Gene idioms for responses
 
-Gene is not Lisp, Python or JavaScript, and the names a model reaches for from those languages are mostly absent. The system prompt carries a shorter, also tested, Gene working sheet (`src/builtin/gene_reference/sheet.gene`); this table is the longer list. Each row below is evaluated by the test suite, so the result is what the code gives. When you need a list, map, text or number operation, copy a row instead of guessing a name, and search for anything else with `($docs/search "name")`.
+Gene is not Lisp, Python or JavaScript, and the names a model reaches for from those languages are mostly absent. The table below is the Gene working sheet that every system prompt carries; it is generated from `src/builtin/gene_reference/sheet.gene`, and the test suite evaluates every row and checks that this table matches the sheet, so the result is what the code gives. When you need a list, map, text or number operation, copy a row instead of guessing a name, and search for anything else with `($docs/search "name")`.
 
 | To | Write | Gives |
 | --- | --- | --- |
 | Choose between two values | `(if (> 2 1) "big" else "small")` | `"big"` |
-| See why `else` matters: without it a false condition is nil | `(if false "big" "small")` | `nil` |
-| Change a name's value | `(do (var n 1) (set n 2) n)` | `2` |
-| Add up numbers | `(do (var total 0) (for x in [1 2 3] (set total (+ total x))) total)` | `6` |
-| Count a list or a map | `(let xs [1 2 3]) ($size xs)` | `3` |
-| Size of text in bytes | `($str/byte_size "hello")` | `5` |
-| Join two lists | `(let a [1]) (let b [2]) [a... b...]` | `[1 2]` |
-| Add an item to a list | `(let xs [1]) (xs .push 2) xs` | `[1 2]` |
-| Item by position | `(let xs [10 20]) xs/1` | `20` |
-| Transform each item | `($map [1 2] (fn [x] (* x 2)))` | `[2 4]` |
-| Keep matching items | `($filter [1 2 3] (fn [x] (> x 1)))` | `[2 3]` |
-| Sort | `($order/sort [3 1 2])` | `[1 2 3]` |
-| Test membership | `([1 2] .contains? 2)` | `true` |
-| Read a map key, with a default | `(let m {^a 1}) (?? m/b 0)` | `0` |
-| Add or replace a map key | `(let m {^a 1}) (m .assoc "b" 2)` | `{^a 1 ^b 2}` |
-| Join pieces of text | `($to_str "a" 1 "b")` | `"a1b"` |
-| Put a value in text | `(let t "x") $"v=${t}"` | `"v=x"` |
-| Join a list of text | `($str/join ["a" "b"] ",")` | `"a,b"` |
-| Split text | `($str/split "a,b" ",")` | `["a" "b"]` |
-| Trim and change case | `($str/upper ($str/trim " ab "))` | `"AB"` |
-| Replace text | `(#"-" .replace_all "a-b" "+")` | `"a+b"` |
-| Whole number from text | `($parse/parse_int "12")` | `12` |
-| Decimal from text | `(let forms (($parse/read_all "1.5") -> $into [])) forms/0` | `1.5` |
-| Round down | `($math/floor 3.7)` | `3.0` |
-| Round to the nearest | `($math/round 3.5)` | `4.0` |
-| Divide whole numbers | `(/ 7 2)` | `3` |
-| Divide with a decimal | `(/ 7.0 2)` | `3.5` |
-| Number to text | `($to_str 3.0)` | `"3.0"` |
-| Choose among several values | `(let n 0) (if (> n 0) "positive" elif (== n 0) "zero" else "negative")` | `"zero"` |
-| Larger of two numbers | `($math/max 3 5)` | `5` |
-| Count items by key | `(let counts {}) (for w in ["a" "b" "a"] (counts .put w (+ 1 (?? (counts .get w) 0)))) counts` | `{^a 2 ^b 1}` |
-| Item at a computed position | `(let xs [10 20]) (let i 1) (xs .get i)` | `20` |
-| A map's keys | `($map_keys {^a 1 ^b 2})` | `["a" "b"]` |
-| Remainder and modulo | `[(// 7 3) ($math/mod -30 360)]` | `[1 330]` |
-| Sort by count, then name | `($order/sort [["b" 2] ["a" 2] ["c" 5]] ^compare (fn [x y] (if (!= x/1 y/1) ($order/compare y/1 x/1) else ($order/compare x/0 y/0))))` | `[["c" 5] ["a" 2] ["b" 2]]` |
-| Replace literal text | `($str/replace "a-b" "-" "+")` | `"a+b"` |
-| Hex text and back | `[($parse/parse_int "ff" ^radix 16) ($str/from_int 255 ^radix 16)]` | `[255 "ff"]` |
+| Without else a false if gives nil | `(if false "big" "small")` | `nil` |
+| Choose among several | `(let n 0) (if (> n 0) "pos" elif (== n 0) "zero" else "neg")` | `"zero"` |
+| Change a value | `(var n 1) (set n (+ n 1)) n` | `2` |
+| Loop over a list | `(var total 0) (for x in [1 2 3] (set total (+ total x))) total` | `6` |
+| Loop over numbers | `(var out []) (for i in ($range 0 3) (out .push i)) out` | `[0 1 2]` |
+| Loop over a map's entries; keys are symbols, so $to_str them | `(var out []) (map_for [k v] in {^a 1} (out .push [($to_str k) v])) out` | `[["a" 1]]` |
+| Define and call a function | `(fn area [w h] (* w h)) (area 2 3)` | `6` |
+| Match a value | `(match 2 when 1 "one" when 2 "two" else "other")` | `"two"` |
+| Logic | `[(&& true false) (\|\| false true) (! true)]` | `[false true false]` |
 | Probe a call that may fail | `(try ($parse/parse_int "x") catch Throwable "failed")` | `"failed"` |
+| Divide, remainder, modulo | `[(/ 7 2) (/ 7.0 2) (// 7 3) ($math/mod -30 360)]` | `[3 3.5 1 330]` |
+| Round and convert numbers | `[($math/round 3.5) ($math/floor 3.7) ($to_int 2.7) ($to_float 3)]` | `[4.0 3.0 2 3.0]` |
+| Round to two places | `(/ ($math/round (* 3.14159 100)) 100.0)` | `3.14` |
+| Max, absolute value, clamp | `[($math/max 3 5) ($math/abs -2) ($math/clamp 300 0 255)]` | `[5 2 255]` |
+| Text to a whole number | `[($parse/parse_int "12") ($parse/parse_int "ff" ^radix 16)]` | `[12 255]` |
+| Number to text | `[($to_str 42) ($str/from_int 255 ^radix 16) ($str/pad_start "f" 2 "0")]` | `["42" "ff" "0f"]` |
+| Decimal from text | `(let forms (($parse/read_all "1.5") -> $into [])) forms/0` | `1.5` |
+| Split and join text | `[($str/split "a,b" ",") ($str/join ["a" "b"] "-")]` | `[["a" "b"] "a-b"]` |
+| Build text | `(let t "x") [($to_str "n=" 1) $"v=${t}"]` | `["n=1" "v=x"]` |
+| Change case, trim | `[($str/lower "Ab") ($str/upper "ab") ($str/trim " a ")]` | `["ab" "AB" "a"]` |
+| Test text | `[($str/contains? "abc" "b") ($str/starts_with? "abc" "a") ($str/ends_with? "abc" "c")]` | `[true true true]` |
+| Size of text | `[($size ($chars "héllo")) ($str/byte_size "héllo")]` | `[5 6]` |
+| Slice text: end index, or bytes from a start | `[($str/slice "hello" 1 3) ($str/slice_bytes "hello" 1 3)]` | `["el" "ell"]` |
+| Find and replace text | `[($str/index_of "abc" "c") ($str/index_of "abc" "z") ($str/replace "a-b-c" "-" "+")]` | `[2 nil "a+b+c"]` |
+| Characters as text | `($graphemes "ab")` | `["a" "b"]` |
+| Split on a pattern | `(#"[^a-z]+" .split "hi, there")` | `["hi" "there"]` |
+| Replace with a pattern | `(#"-+" .replace_all "a--b-c" "+")` | `"a+b+c"` |
+| Capture with a pattern; no match is nil | `(let m (#"id=([0-9]+)" .match "user id=42")) [m/groups/0 (#"q" .match "abc")]` | `["42" nil]` |
+| Read list items | `(let xs [10 20 30]) (let i 2) [xs/0 (xs .get i) ($first xs) ($last xs) ($size xs)]` | `[10 30 10 30 3]` |
+| Add to and join lists | `(let a [1]) (a .push 2) (let b [3]) [a... b...]` | `[1 2 3]` |
+| Transform and keep items | `[($map [1 2] (fn [x] (* x 2))) ($filter [1 2 3] (fn [x] (> x 1)))]` | `[[2 4] [2 3]]` |
+| Membership, first items | `[([1 2] .contains? 2) ($take [1 2 3] 2)]` | `[true [1 2]]` |
+| Sort: returns a new list, bind it | `(let xs [3 1 2]) (let sorted ($order/sort xs)) [sorted xs]` | `[[1 2 3] [3 1 2]]` |
+| Sort by a key, descending | `($order/sort_by [1 3 2] (fn [x] (- 0 x)))` | `[3 2 1]` |
+| Sort by two keys with ^compare | `($order/sort [{^n "b" ^y 1} {^n "a" ^y 1} {^n "c" ^y 0}] ^compare (fn [p q] (if (!= p/y q/y) ($order/compare p/y q/y) else ($order/compare p/n q/n))))` | `[{^n "c" ^y 0} {^n "a" ^y 1} {^n "b" ^y 1}]` |
+| Read map keys | `(let m {^a 1}) (let k "a") [m/a (m .get k) (m .get "b") (?? (m .get "b") 0)]` | `[1 1 nil 0]` |
+| Count by key | `(let counts {}) (for w in ["a" "b" "a"] (counts .put w (+ 1 (?? (counts .get w) 0)))) counts` | `{^a 2 ^b 1}` |
+| Keys, values, size | `(let m {^a 1 ^b 2}) [($map_keys m) ($map_values m) ($map_size m)]` | `[["a" "b"] [1 2] 2]` |
+| A new map with one more key | `({^a 1} .assoc "b" 2)` | `{^a 1 ^b 2}` |
 
 Rules that a table cannot show:
 
@@ -344,34 +357,20 @@ Rules that a table cannot show:
 
 When a turn fails, the next request carries `[N.error]` with the message, then a `[repair]` block when the Harness has a hint for that message. Each hint ends with `Read (doc "<id>").`, naming the section of this book that explains the rule. The first rule that matches wins:
 
-| Message | `[repair]` says |
+Hints come in classes. Most are built from what the runtime and the docs actually hold rather than from a list of known mistakes, so a spelling no one has tried before still gets an answer:
+
+| Failure | `[repair]` says |
 | --- | --- |
-| contains `code after the last block` | The shown line sits below a block, so move it above the first block; the attachment text does not change. |
-| contains `after the last block: each block is closed by exactly one` | Delete the extra terminator line at the end; the blocks were read. |
-| contains `attachment header`, `unterminated attachment` or `expected an attachment or patch` | Put every form above the first block; the header is exactly `<<<name END`; never put code after a block. |
-| contains `a path cannot follow` | Bind the call first, `(let result (f))`, then write `result/tasks`. Count a returned collection with `($size (f))`. |
-| starts with `View not found:` | Register the plugin, wait for `[N.plugins]` to report `active`, then configure or preview. Discover exact view names with `(discover "" ^kind "web_components")`. |
-| `fs/list_dir path expects a Str` or a printed map passed as a directory | List the project with `($fs/list_dir workspace/root)`. Append session records or plugin metadata directly to inspect them. |
-| contains `unclosed` or `unexpected closing delimiter` | Quotes the line of the innermost open form and names the closer to add, such as ``add ')' before that ']'``. Write long source as an attachment, read it with `(attachment "plugin")` and run `(check_source text)` before registering; it names the line. |
-| starts with `append_prompt takes exactly one value after its label` | Bind a value with `let` on its own line first, or wrap several forms in `(do ...)`. |
-| starts with `Outcome takes only ^name value fields` | A `^reply` string ended early at an unescaped double quote; write `\"` inside a string, or pass a long reply as `^reply (attachment "reply")`. |
-| contains `append_prompt requires a literal label` | The label is a string literal written in the call, matching `[a-z0-9_]+`, followed by exactly one value; several forms go in `(do ...)`. |
-| contains `unexpected named argument` | The function has no such option; options are the `^names` in its signature, and a plain parameter is positional, as in `(ui_preview "name" {^filter "open"})`. |
-| starts with `for requires` | A loop is `(for item in items body...)`; a map's entries are `(map_for [key value] in map body...)`. |
-| starts with `no message` and ends with `on Nil` | A value is nil because a path named a key that is not there; append the whole value with `append_prompt` to see its keys. |
-| starts with `unknown or expired recall id` | `recall` takes an id exactly as printed in an elided body, such as `(recall "4.attachment.todo")`. |
-| starts with `continuing Outcome requires` | A continuing Outcome needs `^prompt` text or `append_prompt` values; `($println ...)` is never shown to the model. |
-| starts with `duplicate binding:` | `let` binds a name once in a scope; use `var` and `set` for a value that changes. |
-| starts with `to_float expected` or `to_int expected` | These convert numbers, not text; read a whole number with `($parse/parse_int text)` and a decimal with `($parse/read_all text)`. |
-| contains `argument(s), got`, raised in the response | The call has the wrong number of arguments; options are `^name value` or `^^flag`, never a map. |
-| starts with `unknown attachment` | `(attachment "name")` reads a `<<<name END` block that follows all of the code. |
-| starts with `read_all:`, or contains `character literal`, `ParseError` or `unexpected token` | The response was not readable Gene; return only forms and `#` comments. |
-| `undefined symbol: NAME` or `cannot call NAME:`, raised in the response | The whole name is matched, so `stream` is not `str`. Known spellings: `println` is `($println value)`; `str` is `($to_str value)`; `count`, `len`, `length` and `$len` are `($size items)`; `$fs/exists` is `($fs/exists? path)`; `concat` and `append` are `[a... b...]` or `(items .push item)`; `push` is the message `(items .push item)`; `path` is the `$path` namespace; `$str/length` is `($str/byte_size text)`; `$floor`, `$round`, `$max` and the like are in `$math`; `$parse/parse_float` is `($parse/read_all text)`; `$reduce`, `$fold` and `$sum` are a `var` and a loop; `$replace` is `($str/replace text old new)` or a regex `.replace_all`; `%` (read as `unquote`) is not modulo: the remainder is `(// a b)` and the modulo `($math/mod a b)`; `$get` is `(items .get i)` or `(m .get key)`; `$keys` is `($map_keys m)`; `sort` is `($order/sort items)`; a doc name such as `Map.put` is a message, `(m .put key value)`; `_` is not a placeholder, so name the parameter. `^wait all` and `^wait any` are `^wait "all"` and `^wait "any"` when the response wrote them as bare symbols. For other unbound names, check active Harness functions with `(discover "NAME" ^kind "functions")` and Gene names with `($docs/search "NAME")`. |
-| `FUNCTION expects …`, raised in the response | `FUNCTION` was given a value of the wrong type; look up its signature with `($docs/search "FUNCTION")` and print the argument's type with `($head value)`. `+` adds numbers only. |
-| any of the name, type and argument-count rows above, raised inside code the response called | The response's own forms are not the problem; no spelling is taught. |
-| contains `not callable` with `session/` or `workspace/` | Property paths are values, not calls. |
-| `cannot call X: value is T, which is not callable`, raised in the response | `X` is already a value; drop the parentheses around it: `m/groups/0`, not `(m/groups/0)`, and `($math/min a b)`, not `(($math/min a b))`. The message quotes `X` as written. |
-| contains `expected Str` with `got Nil` | A required value was nil; use `(?? map/key default)` or check `($present? value)`. |
+| An unbound name, or `cannot call $ns/x` | What the runtime has: every namespace whose last segment matches (`$floor` is `$math/floor`, `println` is `$println`), the names the namespace really defines, or the closest namespaces and built-ins. Then where to search: `(discover "x" ^kind "functions")` and `($docs/search "x")`. |
+| `no message 'x' on T` | The messages `T` accepts, read from the runtime. A message on nil says that a path named a key that is not there. |
+| `F expects …` | `F`'s signature from the reference, and how to print the argument's type with `($head value)`. |
+| Wrong number of arguments | Options are `^name value` or `^^flag`, never a map. |
+| `cannot call X: value is T, which is not callable` | `X` is already a value: drop the parentheses (`m/groups/0`, not `(m/groups/0)`). Property paths such as `session/id` are values too. |
+| A reader error | Return only forms and `#` comments. For an unbalanced form, the line and the closer to add (``add ')' before that ']'``); long source belongs in an attachment checked with `(check_source text)`. |
+| A block-layout error | Where the line belongs: every form above the first block, one terminator per block, the header `<<<name END`. |
+| A Harness contract | The rule that was broken: `append_prompt`'s literal label and one value, a continuing Outcome's prompt, positional Outcome values from an unescaped quote in `^reply`, recall ids, `View not found` before publication, a printed map passed to `$fs/list_dir`. |
+| A Gene trap search cannot find | The language rule behind it: `%` is unquote (remainder `(// a b)`, modulo `($math/mod a b)`); a two-form `if` runs both forms; `let` binds once; `for` needs `in`; map keys are symbols, so sort them as text; text has no length (`($size ($chars text))`); there is no `reduce` or `sum`; `push` is a message; `and`, `or` and `nil?` are `&&`, `\|\|` and `$absent?`; an import names what it takes from a file; `$to_float` converts numbers, not text. |
+| Raised inside code the response called | The response's own forms are not the problem, and no spelling is taught. |
 
 > **Watch out:** a `catch` clause catches only its own branch. `(try expr catch Error ...)` does not catch a wrong type, an unbound name or division by zero, which are faults; `(try expr catch Fault ...)` does not catch an error such as the `ParseError` that `($parse/parse_int "ff")` raises. Probe with `(try expr catch Throwable "failed")`, which catches both. When the response contains `catch Error` and fails with a fault, or contains `catch Fault` and fails with an error, the hint adds this note.
 

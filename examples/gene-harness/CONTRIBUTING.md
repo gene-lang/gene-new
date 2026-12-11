@@ -41,6 +41,29 @@ teaches it, and a new public function, type or protocol gets an `@doc` in its
 without one). Completed rollout checklists, measurement logs and migration
 discussions belong in Git history rather than in the book.
 
+## Changing what the model sees
+
+Prompt rows, request items, repair hints and the response reader shape every
+session, so a change there is judged on tasks it was not written from:
+
+- Measure with the held-out evaluation, `probes/agent_eval.gene` (opt-in, billed;
+  see its header). Run the Harness before and after the change with `--harness`
+  and `--label`, then compare with `--report`. Use at least three runs per task;
+  single runs of one task varied by 2x.
+- Never write prompt text or a hint from a held-out task's transcript. Derive it
+  from other sessions, then check the held-out tasks did not regress.
+- Prefer a general mechanism to a spelling: a hint that reads the runtime (the
+  names a namespace defines, the messages a type accepts, a signature from the
+  reference) covers spellings no one has tried yet. Add a table entry only for a
+  semantic trap the runtime cannot explain, and only when at least two different
+  tasks hit it.
+- Give guidance one owner. Language spellings live in the Gene working sheet
+  (`src/builtin/gene_reference/sheet.gene`, every row tested), the response
+  grammar in `core_response_format`, UI workflow in the UI book, and a plugin's
+  rules in that plugin's prompt row. Do not restate a rule in a second row.
+- A tolerance in the response reader goes on the list in `src/agents/response.gene`
+  and in "Slips the reader tolerates" in the responses chapter.
+
 ## Tooling constraints
 
 The current Gene web builder flattens output modules by source basename.

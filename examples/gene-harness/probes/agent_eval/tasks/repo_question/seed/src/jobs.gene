@@ -1,0 +1,4 @@
+(import save_record ^from "./store")
+
+(fn nightly [items]
+  (for item in items (save_record item/id item)))

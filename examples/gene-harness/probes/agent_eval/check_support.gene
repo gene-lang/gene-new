@@ -1,0 +1,28 @@
+# Helpers for the task checks. A check is run as
+#   gene run tasks/<task>/check.gene WORKSPACE REPLY_FILE
+# and exits 0 when the workspace and the final reply satisfy the task.
+(mod check_support)
+
+(fn verdict [problems] : Int
+  (if problems/.empty?
+    (do ($println "pass") 0)
+    else (do ($println ($str/join problems "; ")) 1)))
+
+(fn reply_text [path : Str] : Str
+  (if ($fs/exists? path) ($fs/read_text path) else ""))
+
+(fn file_text [workspace : Str, relative : Str]
+  (let path ($path/join workspace relative))
+  (if ($fs/exists? path) ($fs/read_text path) else nil))
+
+(fn gene_test [workspace : Str]
+  # {^ok ^output}: the workspace's suite ran, found examples, and none failed.
+  (let result ($os/exec "gene" "test" ^dir workspace ^timeout_ms 300000))
+  (let output ($to_str result/stdout result/stderr))
+  {^ok (&& (== result/status 0) ($present? (#"[1-9][0-9]* passed, 0 failed, 0 errors" .match output)))
+   ^output output})
+
+(fn mentions_all [text : Str, words] : List
+  # The words the text lacks, compared case-insensitively.
+  (let lower ($str/lower text))
+  ($filter words (fn [word] (! ($str/contains? lower ($str/lower word))))))

@@ -1,0 +1,1 @@
+Create a Gene module users.gene with a function active_emails that takes the path of a JSON file shaped like users.json and returns the emails of the active users, sorted. Add tests in tests/users_spec.gene and make gene test pass.

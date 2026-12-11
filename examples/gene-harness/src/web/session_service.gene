@@ -536,7 +536,7 @@
     "prompt"
     {
       ^name "web_components"
-      ^text "This session has a browser frontend. Discover UI capabilities and start with (doc \"harness/ui\") to customize its workspace. Verify the browser as well as server previews."})
+      ^text "This session has a browser frontend, and plugins can add workspace views to it. (doc \"harness/ui\") covers building, publishing and verifying one."})
   (set service
     (WorkspaceService ^runtime runtime ^epoch ($crypto/random_hex 16) ^publisher ($cell nil) ^revision ($atomic_cell 0) ^closed ($cell false) ^offline offline ^snapshot_jobs ($cell {}) ^snapshot_versions ($cell {}) ^browser_requests ($cell {}) ^client_requests ($cell {})))
   (runtime/h/objects/.get/workspace/service .set service)

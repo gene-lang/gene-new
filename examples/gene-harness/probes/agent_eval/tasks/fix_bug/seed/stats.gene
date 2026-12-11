@@ -1,0 +1,15 @@
+# Small statistics helpers.
+
+(fn total [xs]
+  (var sum 0)
+  (for x in xs (set sum (+ sum x)))
+  sum)
+
+(fn average [xs]
+  (/ (total xs) (- ($size xs) 1)))
+
+(fn largest [xs]
+  (var best ($first xs))
+  (for x in xs
+    (if (< x best) (set best x)))
+  best)

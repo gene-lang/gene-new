@@ -1,0 +1,4 @@
+(import verdict reply_text mentions_all ^from "../../check_support")
+(fn main [args] : Int
+  (let missing (mentions_all (reply_text (args .get 1)) ["save_record" "api.gene" "jobs.gene"]))
+  (verdict ($map missing (fn [word] $"the reply does not name ${word}"))))

@@ -1,0 +1,1 @@
+What are the minimum, maximum and mean temperatures in temps.txt? Round each to one decimal place.

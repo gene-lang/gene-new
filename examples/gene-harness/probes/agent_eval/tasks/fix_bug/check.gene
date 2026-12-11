@@ -1,0 +1,9 @@
+(import verdict gene_test file_text ^from "../../check_support")
+(let original_spec "(import $test/[describe it assert_equal])\n(import total average largest ^from \"../stats\")\n\n(describe \"stats\"\n  (it \"adds\" [] (assert_equal (total [1 2 3]) 6))\n  (it \"averages\" [] (assert_equal (average [2 4 6]) 4))\n  (it \"finds the largest\" [] (assert_equal (largest [3 9 4]) 9)))\n")
+(fn main [args] : Int
+  (let workspace (args .get 0))
+  (let problems [])
+  (if (!= (file_text workspace "tests/stats_spec.gene") original_spec) (problems .push "the spec was changed"))
+  (let tests (gene_test workspace))
+  (if (! tests/ok) (problems .push "gene test does not pass"))
+  (verdict problems))

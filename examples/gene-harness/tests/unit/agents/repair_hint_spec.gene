@@ -89,17 +89,23 @@
     (let metadata (response_repair_hint "fs/list_dir: not a directory: {^id reading_queue}"))
     ($assert ($str/contains? metadata "(inspect_plugin \"id\") returns plugin metadata") metadata)
     ($assert ($str/contains? (response_repair_hint "cannot call $runtime/type: gene/runtime/type is not defined here") "($head value)"))
-    ($assert (== (response_repair_hint "fs/list_dir path expects a Str" ^in_response false) "")))
+    # Raised inside called code, the list_dir advice does not apply.
+    (let called (response_repair_hint "fs/list_dir path expects a Str" ^in_response false))
+    ($assert (! ($str/contains? called "workspace/root")) called))
 
   (it "name the Gene spelling for the names models bring from other languages" []
     (for name in ["count" "len" "length"]
       (let hint (response_repair_hint $"undefined symbol: ${name}"))
       ($assert ($str/contains? hint "$size") $"${name}: ${hint}"))
     (let exists (response_repair_hint "cannot call $fs/exists: gene/fs/exists is not defined here"))
-    ($assert ($str/contains? exists "($fs/exists? path)") exists)
+    # The runtime's own names answer it: $fs lists exists?.
+    ($assert ($str/contains? exists "exists?") exists)
     # A different unbound callee gets the general hint, not the exists hint.
     (let other (response_repair_hint "cannot call $fs/nope: gene/fs/nope is not defined here"))
-    ($assert (! ($str/contains? other "exists?")) other)
+    ($assert (! ($str/contains? other "($fs/exists? path)")) other)
+    # It lists the names $fs really has, so the model picks one instead of guessing again.
+    ($assert ($str/contains? other "$fs has") other)
+    ($assert ($str/contains? other "read_text") other)
     ($assert ($str/contains? other "$fs/nope is not bound in a response") other))
 
   (it "explain a path after a closing parenthesis before the general reader hint" []
@@ -152,10 +158,11 @@
   (it "name the function that got the wrong type and how to look it up" []
     (let into (response_repair_hint "into expects a List or Map target"))
     ($assert ($str/contains? into "into was given a value of the wrong type") into)
-    ($assert ($str/contains? into "($docs/search \"into\")") into)
+    # With a documentation corpus the hint quotes the signature; without one it says where to look.
+    ($assert (|| ($str/contains? into "Its signature is $into [") ($str/contains? into "($docs/search \"into\")")) into)
     ($assert ($str/contains? into "($head value)") into)
     (let sized (response_repair_hint "str/byte_size expects a Str"))
-    ($assert ($str/contains? sized "($docs/search \"byte_size\")") sized)
+    ($assert (|| ($str/contains? sized "Its signature is $str/byte_size") ($str/contains? sized "($docs/search \"byte_size\")")) sized)
     (let plus (response_repair_hint "+ expects numbers, got vkList"))
     ($assert ($str/contains? plus "[a... b...]") plus)
     ($assert (! ($str/contains? plus "($docs/search")) plus)
@@ -190,13 +197,25 @@
 (describe "Response repair hints for the gaps agents hit most"
   (it "name the Gene spelling for text, number, parse and fold helpers" []
     (for case in [["$str/length" "($str/byte_size text)"] ["$str/len" "($str/byte_size text)"]
-                  ["$floor" "($math/floor x)"] ["$round" "($math/round x)"] ["$max" "($math/max a b)"]
                   ["$parse/parse_float" "($parse/read_all text)"] ["$parse/float" "($parse/read_all text)"]
-                  ["$reduce" "(var total 0)"] ["$sum" "(var total 0)"] ["$fold" "(var total 0)"]
-                  ["$replace" ".replace_all"] ["$replace" "($str/replace text"]]
+                  ["$reduce" "(var total 0)"] ["$sum" "(var total 0)"] ["$fold" "(var total 0)"]]
       (let hint (response_repair_hint $"cannot call ${(case .get 0)}: gene/x is not defined here"))
       ($assert ($str/contains? hint (case .get 1)) $"${(case .get 0)}: ${hint}")
       ($assert ($str/contains? hint "gene_idioms_for_responses") $"${(case .get 0)} did not point at the idioms page: ${hint}")))
+
+  (it "find a misplaced name in the namespace that defines it" []
+    # No table entry: the hint reads the runtime's namespaces.
+    (for case in [["$floor" "$math/floor"] ["$max" "$math/max"] ["$replace" "$str/replace"]
+                  ["$sort" "$order/sort"] ["$str/chars" "$chars"]]
+      (let hint (response_repair_hint $"cannot call ${case/0}: gene/x is not defined here"))
+      ($assert ($str/contains? hint case/1) $"${case/0}: ${hint}"))
+    ($assert ($str/contains? (response_repair_hint "undefined symbol: println") "$println"))
+    (let typo (response_repair_hint "cannot call $strr/split: gene/strr is not defined here"))
+    ($assert ($str/contains? typo "Close namespaces: $str") typo)
+    (let listed (response_repair_hint "no message 'append' on List"))
+    ($assert ($str/contains? listed ".push") listed)
+    (let signature (response_repair_hint "str/join item expects a Str"))
+    ($assert ($str/contains? signature "str/join was given a value of the wrong type") signature))
 
   (it "explain an unexpected option, a for without in, nil receivers, recall ids and println" []
     (let named (response_repair_hint "function '' got unexpected named argument: state"))
@@ -324,8 +343,8 @@
 
 (describe "Response repair hints: imports and symbol keys"
   (it "explain importing names and converting symbol keys" []
-    (let imported (response_repair_hint "collection: module/namespace has no export: text_stats"))
-    ($assert ($str/contains? imported "(import word_counts top_words ^from") imported)
-    ($assert ($str/contains? imported "(import *:ts ^from") imported)
+    (let imported (response_repair_hint "collection: module/namespace has no export: geometry"))
+    ($assert ($str/contains? imported "(import area perimeter ^from") imported)
+    ($assert ($str/contains? imported "(import *:geo ^from") imported)
     (let ordering (response_repair_hint "values have no common default ordering: vkSymbol and vkSymbol"))
     ($assert ($str/contains? ordering "($to_str k)") ordering)))

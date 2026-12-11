@@ -1,4 +1,15 @@
 (mod response)
+# Splits a model response into code, attachments and a patch.
+#
+# The reader is strict, with one short list of tolerated slips. Each removes only text
+# that cannot be a form meant to run, and each is documented in docs/book/responses.md,
+# "Slips the reader tolerates", and tested in tests/unit/agents/response_spec.gene:
+#   1. one Markdown fence around the whole response (unwrap_code_fence);
+#   2. after the last block: blank lines, comments, a closing fence, `EOF`, or a
+#      leaked markup tag such as `</tool_call>` (ignorable_trailing_line?);
+#   3. one repeated terminator line after the last block;
+#   4. a response with no code at all is a final reply (plain_text_response?).
+# A new tolerance belongs on this list and in that section, not in a branch elsewhere.
 (import byte_prefix ^from "../public/text")
 
 (type ResponseReadError : Error ^props {^line Int ^response_line Int})

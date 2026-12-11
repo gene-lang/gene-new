@@ -1,0 +1,9 @@
+# Persistence for records.
+(fn record_path [id] $"records/${id}.gene")
+
+(fn save_record [id data]
+  ($fs/write_text (record_path id) ($to_str data))
+  id)
+
+(fn load_record [id]
+  ($fs/read_text (record_path id)))

@@ -1,0 +1,7 @@
+(import $test/[describe it assert_equal])
+(import total average largest ^from "../stats")
+
+(describe "stats"
+  (it "adds" [] (assert_equal (total [1 2 3]) 6))
+  (it "averages" [] (assert_equal (average [2 4 6]) 4))
+  (it "finds the largest" [] (assert_equal (largest [3 9 4]) 9)))

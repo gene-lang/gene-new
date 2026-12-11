@@ -24,8 +24,11 @@ Return only one JSON object with an integer score from 0 through 100, a nonempty
 
 (fn image [] : Plugin
   (Plugin ^id "image" ^requires ["image/runtime"]
-    ^provides [["functions" "image_generate"] ["docs" "image/usage"]]
+    ^provides [["functions" "image_generate"] ["docs" "image/usage"] ["prompt" "image"]]
     ^activate (fn [host]
+      (host .PluginHost:contribute "prompt"
+        {^name "image"
+         ^text "To deliver a generated image, embed it in the final reply as Markdown with the saved image descriptor's url and its actual id. Earlier previews are collapsed: select the deliverable from history or recall, and do not regenerate or media_show it only to display it."})
       (let images (host .PluginHost:resolve "image/runtime"))
       (host .PluginHost:contribute "functions"
         {^name "image_generate"

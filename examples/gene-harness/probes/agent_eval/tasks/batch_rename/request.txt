@@ -1,0 +1,1 @@
+Rename every file in photos/ to lower case with the prefix 2026-, so IMG_0001.JPG becomes 2026-img_0001.jpg. Write the old and new names, one rename per line, to renames.txt.

@@ -1,0 +1,3 @@
+(import load_record ^from "./store")
+
+(fn describe [id] ($to_str "record " id ": " (load_record id)))

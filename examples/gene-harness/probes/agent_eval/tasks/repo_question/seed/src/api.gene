@@ -1,0 +1,4 @@
+(import save_record load_record ^from "./store")
+
+(fn create [id data] (save_record id data))
+(fn show [id] (load_record id))

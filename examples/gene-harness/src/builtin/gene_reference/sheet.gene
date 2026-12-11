@@ -13,6 +13,7 @@
 
 (let sheet_rows
   [{^to "Choose between two values" ^code """(if (> 2 1) "big" else "small")""" ^result "\"big\""}
+   {^to "Without else a false if gives nil" ^code """(if false "big" "small")""" ^result "nil"}
    {^to "Choose among several" ^code """(let n 0) (if (> n 0) "pos" elif (== n 0) "zero" else "neg")""" ^result "\"zero\""}
    {^to "Change a value" ^code """(var n 1) (set n (+ n 1)) n""" ^result "2"}
    {^to "Loop over a list" ^code """(var total 0) (for x in [1 2 3] (set total (+ total x))) total""" ^result "6"}
@@ -38,6 +39,7 @@
    {^to "Find and replace text" ^code """[($str/index_of "abc" "c") ($str/index_of "abc" "z") ($str/replace "a-b-c" "-" "+")]""" ^result """[2 nil "a+b+c"]"""}
    {^to "Characters as text" ^code """($graphemes "ab")""" ^result """["a" "b"]"""}
    {^to "Split on a pattern" ^code """(#"[^a-z]+" .split "hi, there")""" ^result """["hi" "there"]"""}
+   {^to "Replace with a pattern" ^code """(#"-+" .replace_all "a--b-c" "+")""" ^result "\"a+b+c\""}
    {^to "Capture with a pattern; no match is nil" ^code """(let m (#"id=([0-9]+)" .match "user id=42")) [m/groups/0 (#"q" .match "abc")]""" ^result """["42" nil]"""}
    {^to "Read list items" ^code """(let xs [10 20 30]) (let i 2) [xs/0 (xs .get i) ($first xs) ($last xs) ($size xs)]""" ^result "[10 30 10 30 3]"}
    {^to "Add to and join lists" ^code """(let a [1]) (a .push 2) (let b [3]) [a... b...]""" ^result "[1 2 3]"}
@@ -45,7 +47,7 @@
    {^to "Membership, first items" ^code """[([1 2] .contains? 2) ($take [1 2 3] 2)]""" ^result "[true [1 2]]"}
    {^to "Sort: returns a new list, bind it" ^code """(let xs [3 1 2]) (let sorted ($order/sort xs)) [sorted xs]""" ^result "[[1 2 3] [3 1 2]]"}
    {^to "Sort by a key, descending" ^code """($order/sort_by [1 3 2] (fn [x] (- 0 x)))""" ^result "[3 2 1]"}
-   {^to "Sort by count descending, then name" ^code """($order/sort [["b" 2] ["a" 2] ["c" 5]] ^compare (fn [x y] (if (!= x/1 y/1) ($order/compare y/1 x/1) else ($order/compare x/0 y/0))))""" ^result """[["c" 5] ["a" 2] ["b" 2]]"""}
+   {^to "Sort by two keys with ^compare" ^code """($order/sort [{^n "b" ^y 1} {^n "a" ^y 1} {^n "c" ^y 0}] ^compare (fn [p q] (if (!= p/y q/y) ($order/compare p/y q/y) else ($order/compare p/n q/n))))""" ^result """[{^n "c" ^y 0} {^n "a" ^y 1} {^n "b" ^y 1}]"""}
    {^to "Read map keys" ^code """(let m {^a 1}) (let k "a") [m/a (m .get k) (m .get "b") (?? (m .get "b") 0)]""" ^result "[1 1 nil 0]"}
    {^to "Count by key" ^code """(let counts {}) (for w in ["a" "b" "a"] (counts .put w (+ 1 (?? (counts .get w) 0)))) counts""" ^result "{^a 2 ^b 1}"}
    {^to "Keys, values, size" ^code """(let m {^a 1 ^b 2}) [($map_keys m) ($map_values m) ($map_size m)]""" ^result """[["a" "b"] [1 2] 2]"""}
@@ -53,14 +55,26 @@
 
 (let sheet_rules
   ["Only append_prompt items and the final Outcome reach your next turn. A form that is not the last one and not appended is discarded, so wrap each read you want to see: (append_prompt \"ui\" (doc \"harness/ui\"))."
-   "A path is a value, never a call: write m/groups/0 or workspace/root, not (m/groups/0). Bind a call before reading a path from its result: (let r (f)) r/key."
+   "A path is a value, never a call: write m/groups/0, workspace/root or session/id, not (m/groups/0). A path cannot follow a close paren, so bind a call first: (let r (f)) r/key."
    "(if c a b) is not a choice: both a and b run when c holds. Write (if c a else b). let binds a name once; use var and set for a value that changes."
    "Not in Gene: % (it reads as unquote), when, cond, str, println, len, count, $sum, $reduce, $str/length. Built-ins carry $: ($println x), ($to_str x), ($size items)."
    "Files and processes, with paths relative to the workspace: ($fs/read_text \"a.txt\"), ($fs/write_text \"dir/a.txt\" text) creates the directories, ($fs/exists? p), ($fs/list_dir workspace/root), and ($os/exec \"gene\" \"test\"), which gives {^status ^stdout ^stderr}."
    "Map keys that map_for gives are symbols: a symbol never equals or sorts with text, so convert with ($to_str k) before comparing or sorting."
-   "A module is a file of top-level fns. Import its names, not the module: (import word_counts top_words ^from \"../text_stats\"), or the whole file as a namespace, (import *:ts ^from \"../text_stats\") then (ts/word_counts text). A spec is tests/<name>_spec.gene (gene test finds only that suffix) and imports $test too: (import $test/[describe it assert_equal]) (import word_counts ^from \"../text_stats\") (describe \"word_counts\" (it \"counts\" [] (assert_equal (word_counts \"a a\") {^a 2}))). Run it with (append_prompt \"tests\" ($os/exec \"gene\" \"test\"))."
+   "A module is a file of top-level fns. Import its names, not the module: (import area perimeter ^from \"../geometry\"), or the whole file as a namespace, (import *:geo ^from \"../geometry\") then (geo/area 2 3). A spec is tests/<name>_spec.gene (gene test finds only that suffix) and imports $test too: (import $test/[describe it assert_equal]) (import area ^from \"../geometry\") (describe \"area\" (it \"multiplies\" [] (assert_equal (area 2 3) 6))). Run it with (append_prompt \"tests\" ($os/exec \"gene\" \"test\"))."
    "Report a failed check with append_prompt and keep going; (fail \"...\") ends the turn as an error."
    "Inside a string a double quote is \\\". Put a long reply with quotes or code in an attachment: ^reply (attachment \"reply\")."])
+
+(fn ^^private markdown_cell [text : Str] : Str
+  # A pipe inside a table cell ends the cell, even in a code span.
+  ($str/replace text "|" "\\|"))
+
+(fn gene_sheet_markdown [] : Str
+  # The same rows as the "Gene idioms for responses" table in docs/book/responses.md;
+  # tests/unit/agents/idioms_spec.gene keeps the two identical.
+  (let lines ["| To | Write | Gives |" "| --- | --- | --- |"])
+  (for row in sheet_rows
+    (lines .push ($to_str "| " row/to " | `" (markdown_cell row/code) "` | `" (markdown_cell row/result) "` |")))
+  ($str/join lines "\n"))
 
 (fn gene_sheet_text [] : Str
   (let lines ["Gene working sheet. Each example runs in a response and gives the value after =>; it is tested against this Gene. Use these spellings without looking them up. Write real code in your first or second response, and look up only a name that is not here or one an error names."])

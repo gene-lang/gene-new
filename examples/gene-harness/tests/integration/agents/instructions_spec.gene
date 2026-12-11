@@ -25,7 +25,7 @@
           ($assert ($str/contains? initial $"Workspace: ${runtime/root}\nSession kind: interactive"))
           ($assert ($str/contains? initial "The response is read as one Gene source file"))
           ($assert ($str/contains? initial "Never put code after the first block"))
-          ($assert ($str/contains? initial "call (computer_targets)")
+          ($assert ($str/contains? initial "check (computer_targets)")
             "the prompt must say to check for a browser target before planning to verify in one")
           ($assert ($str/contains? initial "answer it with (Outcome ^^done ^reply"))
           (let modeled
@@ -50,9 +50,11 @@
             "reading the overview before any code cost flash models many turns")
           ($assert ($str/contains? initial "($docs/search \"name\")"))
           ($assert ($str/contains? initial "(discover \"name\" ^kind \"functions\")"))
-          ($assert ($str/contains? initial "call register_plugin first and end that response with (Outcome ^prompt \"Check publication.\")"))
-          ($assert ($str/contains? initial "[N.plugins] to say active"))
-          ($assert ($str/contains? initial "(discover \"\" ^kind \"web_components\")"))
+          # The view-publishing workflow belongs to the UI book, not to every session's prompt.
+          ($assert (! ($str/contains? initial "Check publication.")) "the core prompt must not carry the UI workflow")
+          ($assert (! ($str/contains? initial "ID counters")) "the core prompt must not carry the UI workflow")
+          ($assert ($str/contains? ($fs/read_text ($path/join this_pkg/root "docs/book/ui.md")) "(discover \"\" ^kind \"web_components\")")
+            "the UI book must still say how to find published views")
           ($assert ($str/contains? initial "never guess them"))
           ($assert ($str/contains? initial "catch Throwable") "the prompt must teach probing with catch Throwable")
           ($assert ($str/contains? initial "catch Error does not catch") "the prompt must say why catch Error is not enough")
@@ -61,7 +63,7 @@
           ($assert ($str/contains? initial "gene_idioms_for_responses") "the prompt must point at the idioms page")
           ($assert ($str/contains? initial "(check_source text)") "the prompt must name check_source")
           ($assert ($str/contains? initial "(register_plugin ^^replace") "the prompt must say how to update a plugin")
-          ($assert ($str/contains? initial "never copy one") "the prompt must say history stubs are display only")
+          ($assert ($str/contains? initial "Never copy them into a new attachment") "the prompt must say history stubs are display only")
           ($assert ($str/contains? initial "no search index") "the prompt must say what to do when search is unavailable")
           ($assert ($str/contains? initial "keeps the effects of every form that ran before a failure"))
           # The sheet is its own row; everything else must stay short orientation.

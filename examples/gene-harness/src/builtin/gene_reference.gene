@@ -9,7 +9,7 @@
     ^activate (fn [host]
       (host .PluginHost:contribute "prompt"
         {^name "gene_reference"
-         ^text "Write Gene with the working sheet below. Verify code you deliver with focused tests; answer a question about data by computing it in a response, without building a module for it. For anything the sheet lacks, the Gene book and library reference are ($docs/index), ($docs/search \"name\") and ($docs/show \"book/<chapter>\"). A complete tested UI starter is harness/ui/quickstart. Focused chapters are discoverable by topic."})
+         ^text "Write Gene with the working sheet below. Verify code you deliver with focused tests. For anything the sheet lacks, the Gene book and library reference are ($docs/index), ($docs/search \"name\") and ($docs/show \"book/<chapter>\"). A complete tested UI starter is harness/ui/quickstart. Focused chapters are discoverable by topic."})
       # The language a model needs every turn sits in the prompt; manuals stay on demand.
       (host .PluginHost:contribute "prompt"
         {^name "gene_sheet" ^text (gene_sheet_text)

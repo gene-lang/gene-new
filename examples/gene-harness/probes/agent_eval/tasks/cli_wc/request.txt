@@ -1,0 +1,1 @@
+Write a Gene script tools/wc.gene that prints the line, word and byte counts of the file named by its first argument, separated by spaces, the way wc does. Run it on notes/README.md to check it.

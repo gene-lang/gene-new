@@ -2,6 +2,18 @@
 # evaluated, so the page cannot teach a name or a result the language does not give.
 (import $test/[describe it run])
 (import evaluate_response ^from "../../../src/agents/eval_site")
+(import gene_sheet_markdown ^from "../../../src/builtin/gene_reference/sheet")
+
+(fn idiom_table []
+  # The table's own lines, header included, as the page has them.
+  (let path ($path/join this_pkg/root "docs" "book" "responses.md"))
+  (let lines [])
+  (var inside false)
+  (for line in ($str/split ($fs/read_text path) "\n")
+    (if ($str/starts_with? line "## ")
+      (set inside (== line "## Gene idioms for responses")))
+    (if (&& inside ($str/starts_with? line "| ")) (lines .push line)))
+  ($str/join lines "\n"))
 
 (fn idiom_rows []
   # Rows of `| To | `code` | `result` |` in the idioms section.
@@ -17,9 +29,10 @@
         (let note ($str/slice_bytes (cells .get 0) 2 (- ($str/byte_size (cells .get 0)) 2)))
         (let code_cell (cells .get 1))
         (let result_cell ($str/slice_bytes (cells .get 2) 0 (- ($str/byte_size (cells .get 2)) 2)))
+        # A pipe inside a cell is written \| in the table.
         (rows .push {^note note
-                     ^code ($str/slice_bytes code_cell 1 (- ($str/byte_size code_cell) 2))
-                     ^result ($str/slice_bytes result_cell 1 (- ($str/byte_size result_cell) 2))}))))
+                     ^code ($str/replace ($str/slice_bytes code_cell 1 (- ($str/byte_size code_cell) 2)) "\\|" "|")
+                     ^result ($str/replace ($str/slice_bytes result_cell 1 (- ($str/byte_size result_cell) 2)) "\\|" "|")}))))
   rows)
 
 (fn evaluate_text [text : Str]
@@ -34,6 +47,13 @@
       (let got (evaluate_text row/code))
       (let want (evaluate_text row/result))
       ($assert (== got want) $"${row/note}: ${row/code} gave ${($to_str got)}, the page says ${row/result}")))
+
+  (it "is the working sheet the system prompt carries" []
+    # One source: src/builtin/gene_reference/sheet.gene. Regenerate the table from
+    # (gene_sheet_markdown) when a row changes.
+    (let page (idiom_table))
+    (let sheet (gene_sheet_markdown))
+    ($assert (== page sheet) ($to_str "docs/book/responses.md idioms table differs from the sheet; replace it with:\n" sheet)))
 
   (it "teaches the rules the agents broke" []
     (let page ($fs/read_text ($path/join this_pkg/root "docs" "book" "responses.md")))

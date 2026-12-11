@@ -1,0 +1,3 @@
+[{"name": "Cy", "email": "cy@example.org", "active": true},
+ {"name": "Bob", "email": "bob@example.org", "active": false},
+ {"name": "Ann", "email": "ann@example.org", "active": true}]

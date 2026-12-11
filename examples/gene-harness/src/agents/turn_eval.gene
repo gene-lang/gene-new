@@ -47,11 +47,9 @@
 (const push_fix "push is a message, not a function: write (items .push item).")
 (const path_fix "Path helpers live in the $path namespace: ($path/join dir name).")
 (const text_size_fix "Text has no length function: ($size ($chars text)) counts characters and ($str/byte_size text) counts bytes. $size itself is for lists and maps.")
-(const math_fix "Numeric functions live in the $math namespace: ($math/floor x), ($math/round x), ($math/max a b).")
 (const float_fix "$parse has parse_int only. Read a decimal from text with (let forms (($parse/read_all text) -> $into [])) and use forms/0.")
 (const fold_fix "There is no reduce, fold or sum. Add up with a var and a loop: (do (var total 0) (for x in items (set total (+ total x))) total).")
-(const replace_fix "Replace literal text with ($str/replace text \"old\" \"new\"), or a pattern with a regex: (#\"-\" .replace_all text \"+\").")
-(const remainder_fix "% is not an operator in Gene: (% x) reads as unquote. The remainder is (// a b), and ($math/mod a b) is the modulo whose result takes the divisor's sign, as hue arithmetic wants.")
+(const remainder_fix "% is not an operator in Gene: (% x) reads as unquote. The remainder is (// a b), and ($math/mod a b) is the modulo whose result takes the divisor's sign.")
 (const get_fix "There is no get function. Read a computed list index with (items .get i) and a computed map key with (m .get key); a literal one is a path, items/0 or m/name.")
 (const keys_fix "A map's keys are ($map_keys m) and its values ($map_values m); (map_for [key value] in m body...) walks its entries.")
 (const idioms_page "book/responses/gene_idioms_for_responses")
@@ -69,12 +67,10 @@
 (const mkdir_fix "There is no mkdir. ($fs/write_text path text) already creates the directories above the file, and ($fs/make_dir path) makes a directory with every missing level.")
 
 (let name_fixes
-  [["println" "Console output is ($println value). Do not call bare println."]
-   ["str" "Use ($to_str value) for string conversion, not (str value)."]
+  [["str" "Use ($to_str value) for string conversion, not (str value)."]
    ["count" "There is no bare count. Use ($size collection) or collection/.size for the size of a collection."]
    ["len" "There is no bare len. Use ($size collection) or collection/.size for the size of a collection."]
    ["length" "There is no bare length. Use ($size collection) or collection/.size for the size of a collection."]
-   ["$fs/exists" "Predicates end in ?: write ($fs/exists? path)."]
    ["$fs/mkdir" mkdir_fix]
    ["$fs/mkdirs" mkdir_fix]
    ["$fs/create_dir" mkdir_fix]
@@ -91,14 +87,6 @@
    ["$str/length" text_size_fix idioms_page]
    ["$str/len" text_size_fix idioms_page]
    ["$str/size" text_size_fix idioms_page]
-   ["$floor" math_fix idioms_page]
-   ["$ceil" math_fix idioms_page]
-   ["$round" math_fix idioms_page]
-   ["$abs" math_fix idioms_page]
-   ["$sqrt" math_fix idioms_page]
-   ["$pow" math_fix idioms_page]
-   ["$max" math_fix idioms_page]
-   ["$min" math_fix idioms_page]
    ["$parse/parse_float" float_fix idioms_page]
    ["$parse/float" float_fix idioms_page]
    ["$parse/parse_number" float_fix idioms_page]
@@ -107,22 +95,17 @@
    ["$fold" fold_fix idioms_page]
    ["$sum" fold_fix idioms_page]
    ["$runtime/type" "Inspect a value with ($head value). There is no $runtime/type function." idioms_page]
-   ["$replace" replace_fix idioms_page]
    ["and" logic_fix idioms_page]
    ["or" logic_fix idioms_page]
    ["nil?" absent_fix idioms_page]
    ["null?" absent_fix idioms_page]
    ["unquote" remainder_fix idioms_page]
    ["%" remainder_fix idioms_page]
-   ["$mod" remainder_fix idioms_page]
    ["mod" remainder_fix idioms_page]
    ["$get" get_fix idioms_page]
    ["get" get_fix idioms_page]
    ["$keys" keys_fix idioms_page]
    ["keys" keys_fix idioms_page]
-   ["$str/chars" "Split text into characters with ($chars text) and into user-perceived characters with ($graphemes text); $graphemes gives Str items." idioms_page]
-   ["sort" "Sorting lives in $order and returns a new list: (let sorted ($order/sort items)), or ($order/sort_by items key_fn)." idioms_page]
-   ["$sort" "Sorting lives in $order and returns a new list: (let sorted ($order/sort items)), or ($order/sort_by items key_fn)." idioms_page]
    ["_" "Gene has no _ placeholder. A step in a => or -> pipeline takes a function: (items => (fn [x] (* x 2))). Name every parameter."]])
 
 (fn missing_name [message : Str]
@@ -149,6 +132,134 @@
   (if ($absent? found) (return nil))
   {^label found/groups/0 ^kind found/groups/1})
 
+# Names the runtime actually has. A hint built from them answers every spelling a
+# model invents, where a table answers only the ones a model has already tried.
+(fn ^^private edit_distance [a : Str, b : Str] : Int
+  (let xs ($graphemes a))
+  (let ys ($graphemes b))
+  (var previous [])
+  (for j in ($range 0 (+ ys/.size 1)) (previous .push j))
+  (for i in ($range 1 (+ xs/.size 1))
+    (let current [i])
+    (for j in ($range 1 (+ ys/.size 1))
+      (let cost (if (== (xs .get (- i 1)) (ys .get (- j 1))) 0 else 1))
+      (current .push ($math/min ($math/min (+ (current .get (- j 1)) 1) (+ (previous .get j) 1))
+                                (+ (previous .get (- j 1)) cost))))
+    (set previous current))
+  (previous .get ys/.size))
+
+(fn ^^private nearest_names [names, wanted : Str, limit : Int] : List
+  # Names within a small edit distance of `wanted`, or that contain it or are contained
+  # in it, closest first.
+  (let scored [])
+  (let allowed ($math/max 2 (/ ($str/byte_size wanted) 3)))
+  (for name in names
+    (let distance (edit_distance name wanted))
+    (if (|| (<= distance allowed)
+            (&& (>= ($str/byte_size wanted) 3) (|| ($str/contains? name wanted) ($str/contains? wanted name))))
+      (scored .push {^name name ^distance distance})))
+  (let ordered ($order/sort scored ^compare (fn [p q]
+    (if (!= p/distance q/distance) ($order/compare p/distance q/distance)
+      else ($order/compare p/name q/name)))))
+  ($map ($take ordered limit) (fn [item] item/name)))
+
+(fn ^^private binding_names [bindings] : List
+  # Function and value names; type names (capitalized) are left out of a listing.
+  (let names [])
+  (map_for [key value] in bindings
+    (let name ($to_str key))
+    (if ($absent? (#"^[A-Z]" .match name)) (names .push name)))
+  ($order/sort names))
+
+(fn ^^private namespace_bindings [segments]
+  # The bindings of $a/b for segments ["a" "b"], or nil when that is not a namespace.
+  (var current (try (gene .bindings) catch Throwable nil))
+  (for segment in segments
+    (if ($absent? current) (return nil))
+    (let value (current .get segment))
+    (if (|| ($absent? value) (!= ($head value) Namespace)) (return nil))
+    (set current (try (value .bindings) catch Throwable nil)))
+  current)
+
+(fn ^^private leaf_owners [leaf : Str] : List
+  # Every $name or $ns/name whose last segment is `leaf`.
+  (let root (namespace_bindings []))
+  (if ($absent? root) (return []))
+  (let owners [])
+  (if ($present? (root .get leaf)) (owners .push $"$${leaf}"))
+  (map_for [key value] in root
+    (if (== ($head value) Namespace)
+      (let inner (try (value .bindings) catch Throwable nil))
+      (if (&& ($present? inner) ($present? (inner .get leaf)))
+        (owners .push $"$${($to_str key)}/${leaf}"))))
+  owners)
+
+(fn ^^private name_listing [label : Str, names] : Str
+  ($to_str label " " ($str/join names ", ") "."))
+
+(fn ^^private runtime_name_hint [name : Str] : Str
+  # What the runtime has near a name it lacks: the namespace's own names, every
+  # namespace that defines the same last segment, and the closest root names.
+  (let bare (if ($str/starts_with? name "$") ($str/slice_bytes name 1 (- ($str/byte_size name) 1)) else name))
+  (if (|| (== bare "") ($present? (#"[^A-Za-z0-9_/?!]" .match bare))) (return ""))
+  (let segments ($str/split bare "/"))
+  (let leaf ($last segments))
+  (let parts [])
+  (let owners (leaf_owners leaf))
+  (if_not owners/.empty?
+    (parts .push (name_listing ($to_str "The runtime has " leaf " as") owners)))
+  (if (> segments/.size 1)
+    (let prefix ($take segments (- segments/.size 1)))
+    (let bindings (namespace_bindings prefix))
+    (let label ($to_str "$" ($str/join prefix "/")))
+    (if ($present? bindings)
+      (let names (binding_names bindings))
+      (if (<= names/.size 40)
+        (parts .push (name_listing ($to_str label " has") names))
+        else
+        (let close (nearest_names names leaf 8))
+        (if_not close/.empty? (parts .push (name_listing ($to_str "Close names in " label ":") close))))
+      else
+      (let root (namespace_bindings []))
+      (if ($present? root)
+        (let spaces [])
+        (map_for [key value] in root (if (== ($head value) Namespace) (spaces .push ($to_str key))))
+        (let close (nearest_names spaces ($first prefix) 5))
+        (parts .push ($to_str label " is not a namespace."
+          (if close/.empty? "" else ($to_str " Close namespaces: $" ($str/join close ", $") ".")))))))
+  (if (&& (== segments/.size 1) owners/.empty?)
+    (let root (namespace_bindings []))
+    (if ($present? root)
+      (let close (nearest_names (binding_names root) leaf 6))
+      (if_not close/.empty?
+        (parts .push ($to_str "Close built-ins: $" ($str/join close ", $") ".")))))
+  ($str/join parts " "))
+
+# A sample value per built-in type, for listing the messages that type accepts.
+(let message_samples {^Str "" ^List [] ^Map {} ^Int 0 ^Float 0.0 ^Bool true})
+
+(fn ^^private message_hint [message : Str] : Str
+  # `no message 'X' on T` -> the messages T does accept.
+  (let found (#"^no message '([^']+)' on ([A-Za-z]+)" .match message))
+  (if ($absent? found) (return ""))
+  (let sample (message_samples .get found/groups/1))
+  (if ($absent? sample) (return ""))
+  (let names [])
+  (for item in (try ($runtime/messages sample) catch Throwable [])
+    (let name ($to_str item/name))
+    (if_not (names .contains? name) (names .push name)))
+  (if names/.empty? (return ""))
+  ($to_str found/groups/1 " has no ." found/groups/0 " message. It accepts: ."
+    ($str/join ($order/sort names) ", .") ". Send one as (value .name args...), or use a $ function on it."))
+
+(fn ^^private signature_of [subject : Str] : Str
+  # The first signature line of the function's reference page, or "".
+  (if ($present? (#"[^A-Za-z0-9_/?!]" .match subject)) (return ""))
+  (let page (try ($to_str ($docs/show ($to_str "lib/gene/" subject))) catch Throwable ""))
+  (if (|| (== page "") ($str/starts_with? page "no page")) (return ""))
+  (let found (#"```gene\n([^\n]+)\n" .match page))
+  (if ($absent? found) "" else found/groups/0))
+
 (fn wait_mode_symbol? [forms, name : Str] : Bool
   # `(Outcome ^wait all)` writes the mode as a bare symbol; it is a string.
   (if (|| ($absent? forms) forms/.empty?) (return false))
@@ -165,8 +276,9 @@
   (let first_line (?? (($str/split message "\n") .get 0) ""))
   (let parts ($str/split first_line " expects "))
   (if (== parts/.size 2)
-    (let subject ($str/trim (?? (parts .get 0) "")))
-    (if (&& (!= subject "") (! ($str/contains? subject " "))) (return subject)))
+    # `str/join item expects a Str` names the function first and then the argument.
+    (let subject ($first ($str/split ($str/trim (?? (parts .get 0) "")) " ")))
+    (if (&& ($present? subject) (!= subject "")) (return subject)))
   nil)
 
 (fn fault_message? [message : Str] : Bool
@@ -260,7 +372,7 @@
   (if ($str/contains? message "module/namespace has no export:")
     (return
       ($to_str
-        "import takes names from a file, not the file's name: (import word_counts top_words ^from \"../text_stats\"). To bind the whole file as a namespace, write (import *:ts ^from \"../text_stats\") and call (ts/word_counts text). A file's top-level fns are importable without an export list."
+        "import takes names from a file, not the file's name: (import area perimeter ^from \"../geometry\"). To bind the whole file as a namespace, write (import *:geo ^from \"../geometry\") and call (geo/area 2 3). A file's top-level fns are importable without an export list."
         (repair_page "book/modules/importing"))))
   (if ($str/starts_with? message "View not found:")
     (return
@@ -303,6 +415,9 @@
       ($to_str
         "A value you called a message on is nil: a path to a key that is not there gives nil, not an error. Append the whole value with (append_prompt \"label\" value) to see its real keys before calling a message such as .filter on a part of it."
         (repair_page idioms_page))))
+  (let messages_known (if in_response (message_hint message) else ""))
+  (if (!= messages_known "")
+    (return ($to_str messages_known (repair_page "book/objects/send_messages"))))
   (if ($str/starts_with? message "unknown or expired recall id")
     (return
       ($to_str
@@ -352,8 +467,10 @@
       (if (!= (#"^[A-Za-z_][A-Za-z0-9_?]*$" .match term) nil)
         ($to_str " Look up its signature with ($docs/search \"" term "\").")
         else ""))
+    (let signature (signature_of subject))
     (return
-      ($to_str subject " was given a value of the wrong type." lookup
+      ($to_str subject " was given a value of the wrong type."
+        (if (== signature "") lookup else ($to_str " Its signature is " signature "."))
         " Bind the argument with let and print its type, ($head value), before using it again."
         (repair_page "book/responses/repair_hints"))))
   (if ($present? name)
@@ -374,9 +491,12 @@
       (return ($to_str
         "List published workspace views with (discover \"\" ^kind \"web_components\"). Use the exact name of a view or panel. When you just registered a plugin, wait for its [N.plugins] result before previewing it."
         (repair_page "book/ui/publication"))))
+    (let known (runtime_name_hint name))
     (return
       ($to_str
-        ($to_str name " is not bound in a response. For active Harness and plugin functions, use (discover \"" name "\" ^kind \"functions\"). For Gene standard-library names use ($docs/search \"" name "\"); built-ins carry their $ prefix, for example $to_str and $size.")
+        ($to_str name " is not bound in a response. "
+          (if (== known "") "" else ($to_str known " "))
+          "For active Harness and plugin functions, use (discover \"" name "\" ^kind \"functions\"). For Gene standard-library names use ($docs/search \"" name "\"); built-ins carry their $ prefix, for example $to_str and $size.")
         (repair_page "book/responses/names_bound_in_a_response"))))
   (if (&& ($str/contains? message "not callable") ($str/contains? message "session/"))
     (return ($to_str "Property paths are values, not calls: write session/id, not (session/id)." (repair_page "book/objects/read_by_property_path"))))

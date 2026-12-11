@@ -1,0 +1,16 @@
+(import verdict file_text ^from "../../check_support")
+(fn main [args] : Int
+  (let report (file_text (args .get 0) "report.md"))
+  (if ($absent? report) (return (verdict ["report.md is missing"])))
+  (let text ($str/lower report))
+  (let problems [])
+  (for amount in ["32.25" "30.00" "17.50" "79.75"]
+    (if (! ($str/contains? text amount)) (problems .push $"missing ${amount}")))
+  (let east ($str/index_of text "east"))
+  (let south ($str/index_of text "south"))
+  (let north ($str/index_of text "north"))
+  (if (|| ($absent? east) ($absent? south) ($absent? north))
+    (problems .push "a region is missing")
+    elif (! (&& (< east south) (< south north)))
+      (problems .push "regions are not ordered by revenue"))
+  (verdict problems))

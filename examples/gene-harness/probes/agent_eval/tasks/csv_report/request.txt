@@ -1,0 +1,1 @@
+Summarize data/sales.csv in report.md: one line per region with its total revenue (units times unit_price) to two decimals, highest revenue first, then a total line.
