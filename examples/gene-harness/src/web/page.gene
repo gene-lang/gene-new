@@ -55,7 +55,6 @@
                  (button ^id "ui_cancel" ^type "button" ^^hidden "Cancel action")
                  (button ^id "ui_dismiss_pending" ^type "button" ^^hidden "Dismiss"))
                (div ^id "ui_action_status" ^role "status")
-               (div ^id "notice" ^class "notice" ^role "status" ^aria-live "polite")
                (details ^id "command_receipt_discard" ^^hidden
                  (summary "Forget unresolved command…")
                  (p "Inspect the conversation and host first. This command may already have run. Forgetting only removes this tab's saved request; it does not cancel or replay it.")
@@ -214,5 +213,8 @@
                  (h2 "Workspace status")
                  (button ^id "close_status" ^class "drawer_close" ^type "button" ^aria-label "Close workspace status" (span ^class "icon" ^data-icon "close" ^aria-hidden "true")))
                (div ^id "status_content")
-               (div ^id "web_status" ^class "web_components")))
+               (div ^id "web_status" ^class "web_components"))
+             # Floating toasts. Kept outside the host bar so hiding the bar
+             # never hides feedback, and fixed so a notice never moves content.
+             (div ^id "notice" ^class "toaster" ^role "status" ^aria-live "polite"))
            %(script ^mount "harness_root" harness_ui))))))
