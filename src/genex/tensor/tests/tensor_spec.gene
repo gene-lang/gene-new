@@ -1,0 +1,55 @@
+(import $test/[assert_equal assert_raises describe it])
+(import TensorError tensor add sub mul slice sum transpose matmul relu ^from "../src/tensor")
+
+(fn check [x shape values]
+  (assert_equal x/shape shape)
+  (assert_equal x/data/.to_list values))
+
+(describe "F32 tensors"
+  (it "copies dimensions and rounds values to F32" []
+    (let shape [2])
+    (let x (tensor shape [0.1 -1]))
+    (shape .set 0 5)
+    (check x [2] [0.10000000149011612 -1.0])
+    (check (relu x) [2] [0.10000000149011612 0.0]))
+  (it "rejects invalid shapes and arithmetic overflow" []
+    (assert_raises (fn [] (tensor [2 3] [1])) TensorError)
+    (assert_raises (fn [] (tensor [0] [])) TensorError)
+    (assert_raises (fn [] (tensor [-2 -1] [1 2])) TensorError)
+    (assert_raises (fn [] (tensor [] [1e40])) TensorError)
+    (let big (tensor [] [1e30]))
+    (assert_raises (fn [] (mul big big)) TensorError))
+  (it "rechecks the storage invariant after field replacement" []
+    (let x (tensor [1] [1]))
+    (set x/shape [2])
+    (assert_raises (fn [] (sum x)) TensorError))
+  (it "broadcasts across singleton and missing axes in both operands" []
+    (let x (tensor [2 1 2] [1 2 3 4]))
+    (let y (tensor [3 1] [10 20 30]))
+    (check (add x y) [2 3 2] [11.0 12.0 21.0 22.0 31.0 32.0 13.0 14.0 23.0 24.0 33.0 34.0])
+    (check (sub (tensor [] [5]) x) [2 1 2] [4.0 3.0 2.0 1.0])
+    (assert_raises (fn [] (add x (tensor [3] [1 2 3]))) TensorError))
+  (it "bounds expanded outputs before allocating" []
+    (let v (($buffer F32 1025) .to_list))
+    (assert_raises (fn [] (add (tensor [1025 1] v) (tensor [1025] v))) TensorError))
+  (it "copies slices along an internal axis" []
+    (let x (tensor [2 3 2] [1 2 3 4 5 6 7 8 9 10 11 12]))
+    (let y (slice x -2 1 3))
+    (check y [2 2 2] [3.0 4.0 5.0 6.0 9.0 10.0 11.0 12.0])
+    (y/data .set 0 0.0)
+    (assert_equal (x/data .get 2) 3.0)
+    (assert_raises (fn [] (slice x 0 0 3)) TensorError)
+    (assert_raises (fn [] (slice x 1 1 1)) TensorError))
+  (it "reduces along any axis or to a scalar" []
+    (let x (tensor [2 2 2] [1 2 3 4 5 6 7 8]))
+    (check (sum x 0) [2 2] [6.0 8.0 10.0 12.0])
+    (check (sum x 1) [2 2] [4.0 6.0 12.0 14.0])
+    (check (sum x -1) [2 2] [3.0 7.0 11.0 15.0])
+    (check (sum x) [] [36.0])
+    (assert_raises (fn [] (sum x -4)) TensorError))
+  (it "multiplies rectangular matrices and broadcasts a bias" []
+    (let x (tensor [2 3] [1 2 3 4 5 6]))
+    (check (transpose x) [3 2] [1.0 4.0 2.0 5.0 3.0 6.0])
+    (check (x -> matmul (transpose x) -> add (tensor [2] [1 -1])) [2 2] [15.0 31.0 33.0 76.0])
+    (assert_raises (fn [] (matmul x x)) TensorError)
+    (assert_raises (fn [] (transpose (sum x))) TensorError)))

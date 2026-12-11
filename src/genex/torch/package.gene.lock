@@ -1,0 +1,31 @@
+{
+  ^lock_format 1
+  ^root_manifest_digest "sha256:658d130af08b7011b92127a7b0a1170167e1d72329f8796b08355a19c86c2e10"
+  ^workspace_digest "sha256:fc2162cc3f53253d71cefe2b0b1aff86e38baedf5c3e230b17d47d035a38ca06"
+  ^registry_snapshots [
+  ]
+  ^roots [ "workspace:genex/torch@0.1.0#sha256:dd442efa80fed1700c7f905c93d482ec193e83a130bcd60fb98dc2b99c7a82f1"]
+  ^packages [
+    (locked_package
+      ^id "path:genex/tensor@0.1.0#sha256:c087a51c44538a0dd6e209c0120fba4f887a2c98de2d8e7eae619d27e7b0fbf5"
+      ^name "genex/tensor"
+      ^version "0.1.0"
+      ^manifest_digest "sha256:2cd904b5b80b6207f736be01700f747b4ea091a024dd90d6bd6f48abda64dd06"
+      ^source (path ^path "../tensor")
+      ^features []
+      ^dependencies {
+      }
+      ^compatibility (compatibility ^package_format 1 ^runtime ">=0.1.0 <0.2.0"))
+    (locked_package
+      ^id "workspace:genex/torch@0.1.0#sha256:dd442efa80fed1700c7f905c93d482ec193e83a130bcd60fb98dc2b99c7a82f1"
+      ^name "genex/torch"
+      ^version "0.1.0"
+      ^manifest_digest "sha256:658d130af08b7011b92127a7b0a1170167e1d72329f8796b08355a19c86c2e10"
+      ^source (workspace ^path ".")
+      ^features []
+      ^dependencies {
+        ^tensor (locked_edge ^scope runtime ^target "path:genex/tensor@0.1.0#sha256:c087a51c44538a0dd6e209c0120fba4f887a2c98de2d8e7eae619d27e7b0fbf5")
+      }
+      ^compatibility (compatibility ^package_format 1 ^runtime ">=0.1.0 <0.2.0"))
+  ]
+}

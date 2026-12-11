@@ -1,0 +1,6 @@
+(mod torch @doc "Synchronous LibTorch inference for two dense layers with a hidden ReLU.")
+{^for "torch/Session" ^doc "Holds a snapshot of the weights. Send predict with a matrix and close the session in ensure."}
+{^for "torch/InferenceError" ^doc "A loading, device, dimension, capacity, lifecycle or execution error."}
+{^for "torch/open" ^doc "Load a trusted bridge library and copy w1, b1, w2, b2 to the requested device. The default is cpu. Use mps for Apple GPU execution."}
+{^for "torch/Session/predict" ^doc "Run one matrix of input rows and return an independent matrix of scores. Blocks until readback finishes."}
+{^for "torch/Session/close" ^doc "Release native weights and close the library. Repeated calls are safe."}

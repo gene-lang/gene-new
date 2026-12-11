@@ -798,7 +798,8 @@
 (fn prose_candidate? [span]
   (let text ($str/trim span))
   (&& (> ($str/byte_size text) 1)
-      (|| (starts_with? text "$") (contains? text "gene/"))
+      # A path such as ~/.gene/artifacts contains gene/ inside a directory name.
+      (|| (starts_with? text "$") (starts_with? text "gene/"))
       (not (contains? text "{"))
       (not (contains? text "\""))
       (not (contains? text "("))

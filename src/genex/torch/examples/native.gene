@@ -1,0 +1,17 @@
+(import open ^from "../src/torch")
+(import inputs train predict ^from "./xor")
+
+(fn main [args]
+  (let model (train 100))
+  (let device (?? args/0 "cpu"))
+  (let path ($path/join this_pkg/root "build" "gene_torch.dylib"))
+  (let session (open path model/w1 model/b1 model/w2 model/b2 ^device device))
+  (try
+    (let ref (predict model inputs))
+    (let scores (session .predict inputs))
+    ($println "Gene" ref/data/.to_list)
+    ($println "LibTorch" device scores/data/.to_list)
+    (repeat i in ref/data/.len
+      ($assert (< ($math/abs (- (scores/data .get i) (ref/data .get i))) 0.0001)))
+    ensure session/.close)
+  0)

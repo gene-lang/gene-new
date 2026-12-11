@@ -1,0 +1,2 @@
+{^format 1 ^title "genex/torch" ^book ["overview"]
+ ^reference [{^title "Reference" ^namespaces ["torch"]}]}

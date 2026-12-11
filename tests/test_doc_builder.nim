@@ -1233,13 +1233,16 @@ suite "doc builder — no VM linked":
     built.writeOutputs()
     docTestWriteHeads(copyRoot, @["let"])
     writeFile(copyRoot / "AGENTS.md",
-      "```gene\n`(do %x)\n```\n\nUse `$str/no_such_name` here.\n")
+      "```gene\n`(do %x)\n```\n\nUse `$str/no_such_name` and `gene/str/bad_name` here.\n" &
+      "The local cache lives under `~/.gene/artifacts`.\n")
     var failed = false
     try:
       docTestRunGenerator(copyRoot)
     except GeneError as error:
       failed = true
       check "no_such_name" in error.msg
+      check "gene/str/bad_name" in error.msg
+      check "~/.gene/artifacts" notin error.msg
     check failed
 
   test "check 2: an import does not hide a stale qualified name":
@@ -1492,7 +1495,7 @@ suite "doc builder — package corpora":
     let index = readFile(root / "build" / "docs" / "llms.txt")
     let rows = docTestPackageRows(index)
     let dirs = docTestPackageDirs()
-    check dirs.len == 12
+    check dirs.len == 14
     check rows.len == dirs.len
     for dir in dirs:
       let name = docTestManifestField(dir, "name")

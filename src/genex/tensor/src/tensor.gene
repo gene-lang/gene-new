@@ -1,0 +1,160 @@
+(mod tensor @doc "Row-major F32 tensors for small numerical programs.")
+
+(type TensorError : Error)
+(type Tensor ^props {^shape (List Int) ^data (Buffer F32)})
+
+(fn ^^private count_elements [shape] : Int ^errors [TensorError]
+  (var n 1)
+  (for dim in shape
+    (if (< dim 1) (fail (TensorError ^_msg $"expected positive dimensions, got ${shape}")))
+    (set n (* n dim))
+    (if (> n 1_048_576) (fail (TensorError ^_msg "tensor exceeds 1,048,576 elements"))))
+  n)
+
+(fn ^^private check_size [shape n] ^errors [TensorError]
+  (if (!= (count_elements shape) n)
+    (fail (TensorError ^_msg $"shape ${shape} does not match ${n} elements"))))
+
+(fn validate [x : Tensor] : Nil ^errors [TensorError]
+  (check_size x/shape x/data/.len))
+
+(fn tensor [shape : (List Int), values : (List (| Int F64))] : Tensor ^errors [TensorError]
+  (check_size shape values/.size)
+  (let data (try ($buffer F32 ($map values $to_float))
+    catch TypeFault (fail (TensorError ^_msg "value outside F32 range" ^_cause $err))))
+  (Tensor ^shape ($freeze shape) ^data data))
+
+(fn ^^private zeros [shape] : Tensor ^errors [TensorError]
+  (Tensor ^shape ($freeze shape) ^data ($buffer F32 (count_elements shape))))
+
+(fn ^^private store [out i value] ^errors [TensorError]
+  (try (out/data .set i value)
+    catch TypeFault (fail (TensorError ^_msg "result outside F32 range" ^_cause $err))))
+
+(fn ^^private axis_index [x axis] : Int ^errors [TensorError]
+  (validate x)
+  (let rank x/shape/.size)
+  (if (|| (< axis (- 0 rank)) (>= axis rank))
+    (fail (TensorError ^_msg $"axis ${axis} outside shape ${x/shape}")))
+  (if (< axis 0) (+ rank axis) else axis))
+
+# All elements following an axis are a single contiguous run.
+(fn ^^private inner_size [shape axis] : Int ^errors []
+  (var size 1)
+  (for dim in ($drop shape (+ axis 1)) (set size (* size dim)))
+  size)
+
+(fn slice [x : Tensor, axis : Int, start : Int, stop : Int] : Tensor ^errors [TensorError]
+  (let d (axis_index x axis))
+  (let width x/shape/%d)
+  (if (|| (< start 0) (>= start stop) (> stop width))
+    (fail (TensorError ^_msg $"invalid slice [${start}, ${stop}) for extent ${width}")))
+  (let shape ($thaw x/shape))
+  (shape .set d (- stop start))
+  (let out (zeros shape))
+  (let inner (inner_size shape d))
+  (let run (* inner (- stop start)))
+  (repeat i in (/ out/data/.len run)
+    (let offset (* inner (+ (* i width) start)))
+    (out/data .copy_from x/data offset (+ offset run) (* i run)))
+  out)
+
+(fn sum [x : Tensor, axis : Int? = nil] : Tensor ^errors [TensorError]
+  (if ($absent? axis)
+    (validate x)
+    (var total 0.0)
+    (repeat i in x/data/.len (set total (+ total (x/data .get i))))
+    (return (tensor [] [total])))
+  (let d (axis_index x axis))
+  (let shape [])
+  (repeat i in x/shape/.size (if (!= i d) (shape .push x/shape/%i)))
+  (let out (zeros shape))
+  (let inner (inner_size x/shape d))
+  (let width x/shape/%d)
+  (repeat i in out/data/.len
+    (let base (+ (* (/ i inner) width inner) (// i inner)))
+    (var acc 0.0)
+    (repeat k in width (set acc (+ acc (x/data .get (+ base (* k inner))))))
+    (store out i acc))
+  out)
+
+# Align from the right. A missing or singleton axis advances by zero elements.
+(fn ^^private combine [a b op] : Tensor ^errors [TensorError]
+  (validate a)
+  (validate b)
+  (let rank ($math/max a/shape/.size b/shape/.size))
+  (let dims [])
+  (let strides_a [])
+  (let strides_b [])
+  (var sa 1)
+  (var sb 1)
+  (repeat i in rank
+    (let pos (- -1 i))
+    (let m (?? a/shape/%pos 1))
+    (let n (?? b/shape/%pos 1))
+    (if (&& (!= m n) (!= m 1) (!= n 1))
+      (fail (TensorError ^_msg $"cannot broadcast ${a/shape} and ${b/shape}")))
+    (dims .push ($math/max m n))
+    (strides_a .push (if (== m 1) 0 else sa))
+    (strides_b .push (if (== n 1) 0 else sb))
+    (set sa (* sa m))
+    (set sb (* sb n)))
+  (let out (zeros ($reverse dims)))
+  (repeat i in out/data/.len
+    (var ia 0)
+    (var ib 0)
+    (var remaining i)
+    (repeat j in rank
+      (let coord (// remaining dims/%j))
+      (set remaining (/ remaining dims/%j))
+      (set ia (+ ia (* coord strides_a/%j)))
+      (set ib (+ ib (* coord strides_b/%j))))
+    (store out i (op (a/data .get ia) (b/data .get ib))))
+  out)
+
+(fn add [a : Tensor, b : Tensor] : Tensor ^errors [TensorError]
+  (combine a b (fn [x y] (+ x y))))
+
+(fn sub [a : Tensor, b : Tensor] : Tensor ^errors [TensorError]
+  (combine a b (fn [x y] (- x y))))
+
+(fn mul [a : Tensor, b : Tensor] : Tensor ^errors [TensorError]
+  (combine a b (fn [x y] (* x y))))
+
+(fn ^^private matrix [x] ^errors [TensorError]
+  (validate x)
+  (if (!= x/shape/.size 2)
+    (fail (TensorError ^_msg $"expected a matrix, got shape ${x/shape}"))))
+
+(fn transpose [x : Tensor] : Tensor ^errors [TensorError]
+  (matrix x)
+  (let [rows cols] x/shape)
+  (let out (zeros [cols rows]))
+  (repeat i in rows
+    (repeat j in cols
+      (store out (+ (* j rows) i) (x/data .get (+ (* i cols) j)))))
+  out)
+
+(fn matmul [a : Tensor, b : Tensor] : Tensor ^errors [TensorError]
+  (matrix a)
+  (matrix b)
+  (let [rows inner] a/shape)
+  (let cols b/shape/1)
+  (if (!= inner b/shape/0)
+    (fail (TensorError ^_msg $"incompatible matrix shapes ${a/shape} and ${b/shape}")))
+  (let out (zeros [rows cols]))
+  (repeat i in rows
+    (repeat j in cols
+      (var acc 0.0)
+      (repeat k in inner
+        (let lhs (a/data .get (+ (* i inner) k)))
+        (let rhs (b/data .get (+ (* k cols) j)))
+        (set acc (+ acc (* lhs rhs))))
+      (store out (+ (* i cols) j) acc)))
+  out)
+
+(fn relu [x : Tensor] : Tensor ^errors [TensorError]
+  (validate x)
+  (let out (zeros x/shape))
+  (repeat i in x/data/.len (store out i ($math/max 0.0 (x/data .get i))))
+  out)

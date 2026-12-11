@@ -1,0 +1,13 @@
+(mod tensor @doc "Small, dense, row-major F32 tensors implemented in Gene.")
+{^for "tensor/Tensor" ^doc "A shape and packed F32 data. Use tensor to validate and copy the inputs."}
+{^for "tensor/TensorError" ^doc "Invalid shape, axis, bounds, size or F32 range."}
+{^for "tensor/tensor" ^doc "Construct a tensor from dimensions and a flat list of Int or F64 values. The empty shape holds one scalar."}
+{^for "tensor/validate" ^doc "Check positive extents, the size limit and agreement between shape and storage."}
+{^for "tensor/slice" ^doc "Copy a nonempty interval along one axis, including start and excluding stop. Negative axes count from the end."}
+{^for "tensor/sum" ^doc "Sum all elements to a scalar, or remove the given axis by summation. Negative axes count from the end."}
+{^for "tensor/add" ^doc "Add elementwise with trailing-axis broadcasting."}
+{^for "tensor/sub" ^doc "Subtract the second tensor from the first with trailing-axis broadcasting."}
+{^for "tensor/mul" ^doc "Multiply elementwise with trailing-axis broadcasting."}
+{^for "tensor/transpose" ^doc "Return a new matrix with rows and columns exchanged."}
+{^for "tensor/matmul" ^doc "Multiply matrices of shapes [m k] and [k n] to produce [m n]."}
+{^for "tensor/relu" ^doc "Replace negative elements with zero in a fresh tensor."}

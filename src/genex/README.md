@@ -1,5 +1,11 @@
 # Genex optional libraries
 
+[tensor](tensor/README.md) implements small dense F32 tensors in Gene.
+[torch](torch/README.md) runs two-layer inference with LibTorch on macOS
+CPU or Apple GPU. Its [XOR example](torch/examples/xor.gene) trains in
+Gene and needs no native build. The [numerical pilot](torch/RECOMMENDATIONS.md)
+records the results and recommendations.
+
 Pure Gene packages also live here. [tzdb](tzdb/README.md) carries pinned IANA
 zone resources and uses the standard `gene/temporal` arithmetic and TZif
 reader; it does not need the native-library build task below.

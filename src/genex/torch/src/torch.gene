@@ -1,0 +1,92 @@
+(mod torch @doc "LibTorch inference for two dense layers with a hidden ReLU.")
+(import Tensor TensorError validate tensor ^from "." ^pkg "tensor")
+
+(type InferenceError : Error)
+(const ^^private limit 65_536)
+
+(fn ^^private check_status [status detail state] : Nil ^errors [InferenceError]
+  (if (!= status 0) (fail (InferenceError ^_msg (detail state)))))
+
+(fn ^^private append_data [parts x] : Nil ^errors []
+  (repeat i in x/data/.len
+    (parts .push ($binary/put_f32 (x/data .get i)))))
+
+(fn ^^private frame [parts] : (Buffer C/UInt8) ^errors []
+  ($buffer C/UInt8 ($binary/to_list ($binary/concat parts))))
+
+(fn ^^private infer [state run detail dims x] : Tensor ^errors [InferenceError TensorError]
+  (validate x)
+  (let [inputs hidden outputs] dims)
+  (if (|| (!= x/shape/.size 2) (!= x/shape/1 inputs))
+    (fail (InferenceError ^_msg $"expected a matrix with ${inputs} columns")))
+  (let rows x/shape/0)
+  (if (> (* rows ($math/max inputs ($math/max hidden outputs))) limit)
+    (fail (InferenceError ^_msg "batch exceeds 65,536 elements in one layer")))
+  (let parts [($binary/put_u32 rows)])
+  (append_data parts x)
+  # The same temporary buffer carries the input and the returned scores.
+  (if (> outputs inputs)
+    (parts .push (($buffer U8 (* 4 rows (- outputs inputs))) .to_bytes)))
+  (let batch (frame parts))
+  (check_status (run state batch) detail state)
+  (let bytes ($binary/from_list batch/.to_list))
+  (let values [])
+  (repeat i in (* rows outputs)
+    (values .push ($binary/get_f32 bytes (* 4 (+ i 1)))))
+  (tensor [rows outputs] values))
+
+# Keep the owned pointer and its library together behind the two operations.
+(type Session ^props {^predict_fn Any ^close_fn Any}
+  (message predict [x : Tensor] : Tensor ^errors [InferenceError TensorError]
+    (self/predict_fn x))
+  (message close [] : Nil ^errors [InferenceError]
+    (self/close_fn)))
+
+(fn ^^private connect [library model dims] : Session ^errors [InferenceError NativeLibraryError]
+  (let owner (quote (C/OwnedPtr C/Void)))
+  (let bytes (quote (Buffer C/UInt8)))
+  (let create ($ffi/bind library "gene_mlp_v1_create" [] owner "gene_mlp_v1_release"))
+  (let load ($ffi/bind library "gene_mlp_v1_load" [owner bytes] C/Int))
+  (let run ($ffi/bind library "gene_mlp_v1_predict" [owner bytes] C/Int))
+  (let detail ($ffi/bind library "gene_mlp_v1_error" [owner] C/CStr))
+  (let state (create))
+  (let closed ($cell false))
+  (try
+    (check_status (load state model) detail state)
+    (Session
+      ^predict_fn (fn [x]
+        (if closed/.get (fail (InferenceError ^_msg "session closed")))
+        (infer state run detail dims x))
+      ^close_fn (fn []
+        (if_not closed/.get
+          (closed .set true)
+          ($C/close state)
+          ($ffi/Library/close library))))
+    unwind ($C/close state)))
+
+(fn open [path : Str, w1 : Tensor, b1 : Tensor, w2 : Tensor, b2 : Tensor,
+          ^device : Str = "cpu"] : Session ^errors [InferenceError TensorError]
+  (let backend (match device
+    when "cpu" 0
+    when "mps" 1
+    else (fail (InferenceError ^_msg $"unknown device ${device}"))))
+  (let params [w1 b1 w2 b2])
+  (var count 0)
+  (for t in params
+    (validate t)
+    (set count (+ count t/data/.len)))
+  (if (> count limit) (fail (InferenceError ^_msg "model exceeds 65,536 parameters")))
+  (if (|| (!= w1/shape/.size 2) (!= w2/shape/.size 2)
+          (!= w1/shape/1 w2/shape/0) (!= b1/shape [w1/shape/1]) (!= b2/shape [w2/shape/1]))
+    (fail (InferenceError ^_msg "expected weights [in hidden], [hidden], [hidden out], [out]")))
+  (let dims [w1/shape/0 w1/shape/1 w2/shape/1])
+  (let parts [($binary/put_u32 backend)])
+  (for d in dims (parts .push ($binary/put_u32 d)))
+  (for t in params (append_data parts t))
+  (let model (frame parts))
+  (try
+    (let library ($ffi/open path))
+    (try (connect library model dims)
+      unwind ($ffi/Library/close library))
+    catch NativeLibraryError
+      (fail (InferenceError ^_msg $err/.message ^_cause $err))))

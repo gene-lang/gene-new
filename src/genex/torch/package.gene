@@ -1,0 +1,5 @@
+{^format 1 ^name "genex/torch" ^version "0.1.0"
+ ^description "Small two-layer inference sessions backed by LibTorch"
+ ^library {^entry "src/torch.gene"}
+ ^dependencies {^tensor (dep "genex/tensor" "0.1.0" ^path "../tensor")}
+ ^files {^include ["package.gene" "README.md" "src/**" "native/**" "tools/**"]}}

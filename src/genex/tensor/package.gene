@@ -1,0 +1,4 @@
+{^format 1 ^name "genex/tensor" ^version "0.1.0"
+ ^description "Small dense F32 tensors and reference operations in Gene"
+ ^library {^entry "src/tensor.gene"}
+ ^files {^include ["package.gene" "README.md" "src/**"]}}

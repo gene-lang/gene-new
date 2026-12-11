@@ -1,0 +1,50 @@
+(import tensor Tensor add sub mul sum matmul transpose relu ^from "." ^pkg "tensor")
+
+# A full-batch gradient step on half the mean squared error.
+(type Network ^props {^w1 Tensor ^b1 Tensor ^w2 Tensor ^b2 Tensor})
+
+(let inputs (tensor [4 2] [0 0  0 1  1 0  1 1]))
+(let labels (tensor [4 1] [0 1 1 0]))
+
+(fn initial []
+  (Network
+    ^w1 (tensor [2 4] [0.4 -0.7 0.2 0.5  -0.5 0.3 0.8 -0.1])
+    ^b1 (tensor [4] [0.1 0.2 -0.3 0.1])
+    ^w2 (tensor [4 1] [0.4 0.1 -0.2 0.3])
+    ^b2 (tensor [1] [0.2])))
+
+(fn hidden [model x]
+  (x -> matmul model/w1 -> add model/b1 -> relu))
+
+(fn predict [model x]
+  ((hidden model x) -> matmul model/w2 -> add model/b2))
+
+(fn loss [model]
+  (let delta (sub (predict model inputs) labels))
+  (let total (sum (mul delta delta)))
+  (/ (total/data .get 0) (* 2.0 inputs/shape/0)))
+
+(fn step [model]
+  (let h (hidden model inputs))
+  (let y (h -> matmul model/w2 -> add model/b2))
+  (let rate (tensor [] [(/ 0.4 inputs/shape/0)]))
+  (let dy (mul (sub y labels) rate))
+  (let mask (tensor h/shape ($map h/data/.to_list (fn [v] (if (> v 0.0) 1 else 0)))))
+  (let dh (mul (matmul dy (transpose model/w2)) mask))
+  (Network
+    ^w1 (sub model/w1 (matmul (transpose inputs) dh))
+    ^b1 (sub model/b1 (sum dh 0))
+    ^w2 (sub model/w2 (matmul (transpose h) dy))
+    ^b2 (sub model/b2 (sum dy 0))))
+
+(fn train [steps]
+  (var model (initial))
+  (repeat steps (set model (step model)))
+  model)
+
+(fn main [args]
+  (let model (train 100))
+  (let scores (predict model inputs))
+  ($println "Loss" (loss (initial)) "->" (loss model))
+  ($println "Gene" scores/data/.to_list)
+  0)
