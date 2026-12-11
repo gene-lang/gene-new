@@ -5,7 +5,7 @@
 # registry does, because startup diagnostics happen first. `log_start` runs at
 # process entry; `log_configure` selects the writer once options are parsed.
 #
-# A log call never throws into its caller. An unknown core type, a missing
+# A log call never throws into its caller. A malformed type, a missing
 # required target key or an unbounded record becomes a `log/invalid` record
 # instead. Specs reset the facade in strict mode, where the same conditions
 # raise so a broken call fails the test rather than disappearing.
@@ -15,7 +15,7 @@
 (import bound_record log_line_budget make_record render_text serialize_line serialize_record
   ^from "../public/log_record")
 (import read_secrets redact_text ^from "../public/log_redaction")
-(import default_level known_type? log_levels missing_target ^from "./log_catalog")
+(import default_level log_levels missing_target ^from "./log_catalog")
 
 (const ring_limit 2048)
 
@@ -283,8 +283,6 @@
   (let attempts (try
     (if (|| (!= ($head type) Str) (! ($str/contains? type "/")))
       (fail (Error ^_msg "a log type is family/name")))
-    (if_not (known_type? type)
-      (fail (Error ^_msg $"unknown log type ${type}")))
     (let missing (missing_target type merged))
     (if (!= missing "")
       (fail (Error ^_msg $"${type} requires target key ${missing}")))

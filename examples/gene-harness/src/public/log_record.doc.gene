@@ -26,10 +26,12 @@
 
 {^for "src/public/log_record/pad3" ^doc "Returns an integer as text padded with leading zeros to three digits."}
 
+{^for "src/public/log_record/date_text" ^doc "Formats a millisecond Unix timestamp as the UTC date with its weekday, `YY-MM-DD DOW`, for example `26-10-10 SAT`. The weekday is `SUN` to `SAT`. It is decoration only; the pair `(run, seq)` is the ordering."}
+
 {^for "src/public/log_record/time_text" ^doc "Formats a millisecond Unix timestamp as the UTC time of day `HH:MM:SS.mmm`, for example `14:03:22.418`. It is decoration only; the pair `(run, seq)` is the ordering."}
 
-{^for "src/public/log_record/level_text" ^doc "Returns the level as a five-character column label (`ERROR`, `WARN `, `INFO `, `DEBUG`, `TRACE`); an unknown level renders as `INFO `."}
+{^for "src/public/log_record/level_text" ^doc "Returns the level as a five-character column label (`ERROR`, `WARN `, `INFO `, `DEBUG`, `TRACE`) so the type column lines up; an unknown level renders as `INFO `."}
 
 {^for "src/public/log_record/target_text" ^doc "Renders the present keys of a target map in a fixed order as space-separated words: `session`, `round`, `t<turn>`, `call <id>`, `cmd <id>`, `plugin <id>`, `trigger <id>`, `req <id>` and `client <id>`. A nil target or one without those keys gives the empty string."}
 
-{^for "src/public/log_record/render_text" ^doc "Renders a record as one console line: time, level, type, target and message, for example `14:03:22.418 INFO   turn/start  s_7 r_3 t3  turn 3 started`. The target and message parts are left out when empty."}
+{^for "src/public/log_record/render_text" ^doc "Renders a record as one console line: date, weekday, time, level and type separated by spaces, then the target and the message, each after a ` | `, for example `26-10-10 SAT 14:03:22.418 INFO  turn/start | s_7 r_3 t3 | turn 3 started`. The target and message parts are left out when empty."}

@@ -100,8 +100,8 @@
   (if (!= ($head parsed/message) Str) (return nil))
   parsed)
 
-# Console presentation. Time is UTC because the runtime has no local-time
-# formatter; it is decoration only, never an ordering source.
+# Console presentation. Date and time are UTC because the runtime has no
+# local-time formatter; they are decoration only, never an ordering source.
 (fn pad2 [value : Int] : Str
   (if (< value 10) $"0${value}" else ($to_str value)))
 
@@ -117,6 +117,24 @@
   (let second (// (/ time_ms 1000) 60))
   (let millis (// time_ms 1000))
   ($str/join [(pad2 hour) ":" (pad2 minute) ":" (pad2 second) "." (pad3 millis)] ""))
+
+# `YY-MM-DD DOW`, for example `26-10-10 SAT`, from the civil calendar of the
+# proleptic Gregorian UTC day. Days are counted from 1970-01-01, a Thursday.
+(const weekday_names ["SUN" "MON" "TUE" "WED" "THU" "FRI" "SAT"])
+
+(fn date_text [time_ms : Int] : Str
+  (let days (/ time_ms 86400000))
+  (let shifted (+ days 719468))
+  (let era (/ shifted 146097))
+  (let day_of_era (- shifted (* era 146097)))
+  (let year_of_era (/ (- (+ (- day_of_era (/ day_of_era 1460)) (/ day_of_era 36524)) (/ day_of_era 146096)) 365))
+  (let day_of_year (- day_of_era (- (+ (* 365 year_of_era) (/ year_of_era 4)) (/ year_of_era 100))))
+  (let shifted_month (/ (+ (* 5 day_of_year) 2) 153))
+  (let day (+ (- day_of_year (/ (+ (* 153 shifted_month) 2) 5)) 1))
+  (let month (if (< shifted_month 10) (+ shifted_month 3) else (- shifted_month 9)))
+  (let year (+ year_of_era (* era 400) (if (<= month 2) 1 else 0)))
+  (let weekday (// (+ days 4) 7))
+  ($str/join [(pad2 (// year 100)) "-" (pad2 month) "-" (pad2 day) " " weekday_names/%weekday] ""))
 
 (fn level_text [level : Str] : Str
   (match level
@@ -151,9 +169,9 @@
   ($str/join parts " "))
 
 (fn render_text [record] : Str
-  (let parts [$"${(time_text record/time_ms)} ${(level_text record/level)}"
-              ($to_str record/type)])
+  (let head ($str/join [(date_text record/time_ms) (time_text record/time_ms) (level_text record/level) ($to_str record/type)] " "))
+  (let rest [])
   (let target (target_text record/target))
-  (if (!= target "") (parts .push target))
-  (if (!= ($to_str record/message) "") (parts .push ($to_str record/message)))
-  ($str/join parts "  "))
+  (if (!= target "") (rest .push target))
+  (if (!= ($to_str record/message) "") (rest .push ($to_str record/message)))
+  (if rest/.empty? head else ($str/join [head ($str/join rest " | ")] " | ")))

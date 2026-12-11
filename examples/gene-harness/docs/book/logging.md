@@ -28,10 +28,10 @@ gene-harness logs --json                       # records and cursor instead of l
 Each line is the console rendering of a record:
 
 ```text
-14:03:22.418 INFO   turn/start  s_7 r_3 t3  turn 3 started
+26-10-10 SAT 14:03:22.418 INFO  turn/start | s_7 r_3 t3 | turn 3 started
 ```
 
-Time is UTC and decoration only. `(run, seq)` identifies a record.
+A line starts with the date (`YY-MM-DD`), the weekday and the time. Date and time are UTC and decoration only. `(run, seq)` identifies a record.
 
 The command reads the Logs route `GET /api/v9/logs?source=host`, which also accepts `type`, `level`, `since`, `lines`, `cursor` and any target key as a filter (`workspace`, `session`, `round`, `turn`, `call`, `command`, `input`, `plugin`, `view`, `revision`, `trigger`, `delegation`, `channel`, `request`, `client`). The editor's Logs tab uses the same route. A reply has `state` (`ok`, `gap` when records were lost between polls, `absent` when no file exists, `unreadable`), `lines`, `records` and an opaque `cursor`. Pass the cursor back to read only newer records.
 
@@ -76,7 +76,7 @@ A serialized record, with its newline, is at most 8192 bytes. An oversized recor
 
 ## Types and targets
 
-Core types are a closed list. A type has a default level and requires target keys; a plugin's types are free-form under `plugin/<id>/` and need a `plugin` target.
+A type is `family/name`, and the vocabulary is open: a module or plugin defines a type by logging it, with no registration. The table below lists the well-known types that have a default level and required target keys. Any other type logs at `info` and requires no target key; pass `^level` to choose another. A plugin's types are free-form under `plugin/<id>/` and need a `plugin` target.
 
 | Family | Types (default level) | Required target |
 | --- | --- | --- |
@@ -93,11 +93,12 @@ Core types are a closed list. A type has a default level and requires target key
 | `output` | `print` (info) | `session` and `turn` or `command` |
 | `mode` | `cleanup_failed` (error) | `session` |
 | `housekeeping` | `failed` (error) | `workspace` |
+| `docs` | `corpus_failed` (warn) | none |
 | `trigger` | `fired` (info); `tick_failed` (error) | `trigger` |
 | `channel` | `status` (info) | `channel` |
 | `log` | `dropped` (warn); `invalid` (error) | `workspace` |
 
-An unknown type, a missing required target key or a value that cannot be represented is recorded as `log/invalid` and the original is dropped. A log call never raises into its caller.
+A type that is not `family/name`, a missing required target key or a value that cannot be represented is recorded as `log/invalid` and the original is dropped. A log call never raises into its caller.
 
 Core types with a durable counterpart carry `^event {^stream ^seq}` pointing at the committed event (`turn/start` and `turn/end`, `model/result`, `command/start` and `command/end`, `composition/changed`, `plugin/state`, `channel/status`). A command's streamed `output/print` is not one durable event per chunk and carries no `event`.
 

@@ -17,7 +17,7 @@
   log_subscription
   log_unsubscribe
   ^from "../../../src/kernel/log")
-(import log_line_budget parse_record render_text serialize_line
+(import date_text log_line_budget make_record parse_record render_text serialize_line
   ^from "../../../src/public/log_record")
 
 (fn reset [] : Nil
@@ -55,6 +55,43 @@
         catch Error (do (set message $err/.message) true)))
     ($assert failed "strict mode accepted a missing target")
     ($assert ($str/contains? message "session") message))
+
+  (it "accepts a type nobody registered and keeps the defaults of a known one" []
+    (reset)
+    # Any family/name is a type, so a module defines its own by using it.
+    (log_event "billing/invoice_sent" "sent" ^data {^id "inv_1"})
+    (log_event "docs/corpus_failed" "build failed" ^target {^state_root "/tmp/x"})
+    (let records (log_recent))
+    ($assert (== records/.size 2))
+    ($assert (== records/0/type "billing/invoice_sent"))
+    ($assert (== records/0/level "info"))
+    ($assert (== records/0/data/id "inv_1"))
+    ($assert (== records/1/type "docs/corpus_failed"))
+    ($assert (== records/1/level "warn"))
+    ($assert (== records/1/target/state_root "/tmp/x"))
+    # A level can still be chosen per call.
+    (log_event "billing/invoice_failed" "failed" ^level "error")
+    (let all (log_recent))
+    ($assert (== all/2/level "error"))
+    # Known types keep their required target keys.
+    (let failed (try (do (log_event "turn/start" "no target") false) catch Error true))
+    ($assert failed "a known type lost its required target"))
+
+  (it "formats the UTC date with its weekday across calendar edges" []
+    ($assert (== (date_text 0) "70-01-01 THU"))
+    ($assert (== (date_text 1791641002418) "26-10-10 SAT"))
+    # Leap day, the day after it, year ends and a century that is not a leap year.
+    ($assert (== (date_text 1835481599999) "28-02-29 TUE"))
+    ($assert (== (date_text 951868800001) "00-03-01 WED"))
+    ($assert (== (date_text 1798718400000) "26-12-31 THU"))
+    ($assert (== (date_text 1798761600000) "27-01-01 FRI"))
+    ($assert (== (date_text 4107542400000) "00-03-01 MON")))
+
+  (it "still requires a family and a name" []
+    (reset)
+    (for bad in ["nofamily" "" "plain text"]
+      (let failed (try (do (log_event bad "x") false) catch Error true))
+      ($assert failed $"accepted malformed type ${bad}")))
 
   (it "records an invalid call outside strict mode" []
     (log_reset ^quiet true ^strict false)
@@ -205,6 +242,19 @@
     ($assert (<= ($str/byte_size (serialize_line record)) log_line_budget))
     ($assert ($present? (parse_record (serialize_line record))))
     ($assert ($str/contains? (render_text record) "turn/start")))
+
+  (it "renders one console line with a padded level and the target and message after a bar" []
+    # 2026-10-10 14:03:22.418 UTC, a Saturday.
+    (let time_ms 1791641002418)
+    (let record (make_record "r" 1 time_ms "info" "turn/start"
+      {^session "s_7" ^round "r_3" ^turn 3} "turn 3 started"))
+    ($assert (== (render_text record) "26-10-10 SAT 14:03:22.418 INFO  turn/start | s_7 r_3 t3 | turn 3 started"))
+    (let warned (make_record "r" 2 time_ms "warn" "log/dropped" {} "dropped 2 log records"))
+    ($assert (== (render_text warned) "26-10-10 SAT 14:03:22.418 WARN  log/dropped | dropped 2 log records"))
+    (let bare (make_record "r" 3 time_ms "error" "log/invalid" {} ""))
+    ($assert (== (render_text bare) "26-10-10 SAT 14:03:22.418 ERROR log/invalid"))
+    (let targeted (make_record "r" 4 time_ms "debug" "turn/end" {^session "s_7" ^turn 3} ""))
+    ($assert (== (render_text targeted) "26-10-10 SAT 14:03:22.418 DEBUG turn/end | s_7 t3")))
 
   (it "redacts known secrets before the ring and the console" []
     (let root ($path/join this_pkg/root $"tmp/log-spec-${($crypto/random_hex 4)}"))

@@ -1,10 +1,12 @@
-# The closed catalog of core Harness log types.
+# Defaults for well-known Harness log types.
 #
 # A type names what happened (`turn/start`, `web/request_failed`). The family
-# is its first segment. Core types carry a default level and the target keys
-# they require; `log.gene` validates against this table and reports an invalid
-# call as `log/invalid`. Plugin types live under `plugin/<id>/...` and are not
-# registered here, but they still carry the contributing plugin in their target.
+# is its first segment. The vocabulary is open: any `family/name` is a valid
+# type, so a module or plugin defines its own by using it. This table only
+# supplies a default level and the target keys for the types listed here;
+# `log.gene` checks those keys and reports a violation as `log/invalid`. Any
+# other type logs at `info` and requires nothing. Plugin types live under
+# `plugin/<id>/...` and always carry the contributing plugin in their target.
 
 (mod log_catalog)
 
@@ -45,6 +47,7 @@
    ^"trigger/fired" {^level "info" ^target ["trigger"]}
    ^"trigger/tick_failed" {^level "error" ^target ["trigger"]}
    ^"channel/status" {^level "info" ^target ["channel"]}
+   ^"docs/corpus_failed" {^level "warn" ^target []}
    ^"log/dropped" {^level "warn" ^target ["workspace"]}
    ^"log/invalid" {^level "error" ^target ["workspace"]}})
 
@@ -57,9 +60,6 @@
 
 (fn ^^private core_entry [type : Str] : Any
   (core_types .get type))
-
-(fn known_type? [type : Str] : Bool
-  (|| ($present? (core_entry type)) (plugin_type? type)))
 
 (fn default_level [type : Str] : Str
   (let entry (core_entry type))
