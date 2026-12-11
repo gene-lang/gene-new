@@ -8,7 +8,7 @@
 (const component_slots ["sidebar" "conversation_sidebar" "toolbar" "composer" "composer_actions" "status" "welcome" "status_summary" "panel" "view" "settings_section"])
 (const sidebar_widgets ["brand" "new_conversation" "filters" "attention" "extensions" "conversations" "workspace_tools"])
 (const interactive_tags ["form" "label" "input" "textarea" "select" "option" "table" "thead" "tbody" "tr" "th" "td"])
-(const interactive_attributes ["key" "field" "state" "action" "args" "positional" "success_state" "name" "placeholder" "checked" "selected" "for" "rows" "required" "record_chord"])
+(const interactive_attributes ["key" "field" "state" "action" "args" "positional" "success_state" "name" "placeholder" "checked" "selected" "for" "rows" "required" "record_chord" "dismiss"])
 # Conversation cards (docs/book/cards.md) use the keyed controls without view-state
 # or function actions, plus their own card actions.
 (const card_attributes ["key" "field" "args" "name" "placeholder" "checked" "selected" "for" "rows" "required" "update" "send" "answer"])
@@ -250,6 +250,13 @@
         (component_error "record_chord is true on an input field"))
       (attributes .put "data-record-chord" "")
       (continue))
+    # Escape in a modal dialog presses its dismiss button, which closes the
+    # dialog through view state like any other state button.
+    (if (== name "dismiss")
+      (if (|| (!= item true) (!= tag "button"))
+        (component_error "dismiss is true on a view state button"))
+      (attributes .put "data-dismiss" "")
+      (continue))
     (if_not ([Str Int Float Bool Nil] .contains? ($head item))
       (component_error "web component attributes must be scalar data"))
     (if (|| ($absent? item) (== item false)) (continue))
@@ -330,6 +337,8 @@
       (component_error "function actions require a button or form"))
     (if (&& ($present? attributes/state) (! (["button" "input" "textarea" "select"] .contains? tag)))
       (component_error "view state requires a button or input"))
+    (if (&& ($present? attributes/data-dismiss) ($absent? attributes/state))
+      (component_error "dismiss is true on a view state button"))
     (if (&& ($present? attributes/field) (! (["input" "textarea" "select"] .contains? tag)))
       (component_error "form fields require an input"))
     (if (&& ($present? attributes/field) ($present? attributes/state))

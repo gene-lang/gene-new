@@ -144,9 +144,19 @@
             {^component "workspaces" ^revision view/revision ^instance "manager-test"
              ^sequence "2" ^state {^selected "create"}}))
           ($assert ($absent? create_view/error) ($to_str create_view))
-          (let create_form (/0 ($filter create_view/view/children
-            (fn [node] (== node/props/key "register-create")))))
+          # The create form opens as a modal dialog whose Cancel is its dismiss button.
+          (let create_dialog (/0 ($filter create_view/view/children
+            (fn [node] (== node/props/key "register-create/dialog")))))
+          ($assert (== create_dialog/props/class "web_dialog"))
+          (let create_form create_dialog/children/0)
+          ($assert (== create_form/props/key "register-create"))
+          ($assert (== create_form/props/role "dialog"))
+          ($assert (== create_form/props/aria-modal "true"))
           ($assert (== create_form/props/success-state {^selected ""}))
+          (let create_actions create_form/children/.last)
+          (let create_cancel create_actions/children/.last)
+          ($assert (== create_cancel/props/key "register-create/cancel"))
+          ($assert (== create_cancel/props/data-dismiss ""))
           ($assert (exits_with_error home "manager" "--workspace" $"${root}/forbidden"))
           ($assert (! ($fs/exists? $"${root}/forbidden")))
           # A chosen root must never convert someone's workspace into a manager.

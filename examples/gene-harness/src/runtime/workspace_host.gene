@@ -3,6 +3,7 @@
 (import require_service service_binding ^from "./service_handles")
 (import immutable_view ^from "./composition")
 (import
+  ManagerError
   manager_error
   manager_inspect
   manager_list
@@ -30,7 +31,14 @@
     elif (== ($head port) Int) port
     else ($parse/parse_int port)))
   (let checked (values .assoc "port" selected_port))
-  (immutable_view (manager_operation manager operation checked ^confirmed (== values/confirm_busy true))))
+  (let result (manager_operation manager operation checked ^confirmed (== values/confirm_busy true)))
+  (if (!= operation "create") (return (immutable_view result)))
+  # A workspace created in the view starts right away. Creation stands when
+  # startup fails: its row shows the failure, and Start retries it.
+  (try
+    (immutable_view (manager_operation manager "start" {^id result/id}))
+  catch ManagerError
+    (immutable_view result)))
 
 (type HostedWorkspaces ^^private ^props {^token Any}
   (impl WorkspaceHost

@@ -171,7 +171,7 @@ Plain elements and the shared classes need no CSS of your own; they follow the a
       (button ^class_name "web_secondary" ^prompt "Summarize the last deploy." "Explain"))))
 ```
 
-Headings, paragraphs, lists, links, code, preformatted text, rules, progress bars, forms and tables get theme defaults. A custom widget (`web_listbox`, `web_tabs`, a dialog) still implements its own keyboard and accessibility behavior.
+Headings, paragraphs, lists, links, code, preformatted text, rules, progress bars, forms and tables get theme defaults. A custom widget (`web_listbox`, `web_tabs`) still implements its own keyboard and accessibility behavior. A modal dialog in a stateful view gets its keyboard behavior from the host; see [Modal dialogs](#modal-dialogs).
 
 ## Add CSS
 
@@ -219,9 +219,29 @@ Extra elements in a stateful view: `form`, `label`, `input`, `textarea`, `select
 | `action` | A function from the row's `actions`, called by a form submission or a button. |
 | `args`, `positional` | Static named arguments (map) and positional arguments (list). A button's `args` override the form's; field values override both. |
 | `success_state` | A scalar `view_state` patch on an action form, applied after the action succeeds. |
+| `dismiss` | `true` on the `state` button that closes a modal dialog; Escape presses it. |
 | `value`, `checked`, `selected`, `required`, `placeholder`, `rows`, `for`, `name` | Ordinary control attributes. |
 
 Input `type` is `text`, `search`, `checkbox`, `number` or `hidden`. A textarea's plain-text children become its initial `value`; an explicit `value` wins. `^record_chord true` on a text field with a `field` records a key chord such as `Ctrl+Shift+KeyK` instead of typing.
+
+### Modal dialogs
+
+A node with `^role "dialog"` and `^aria_modal "true"` is a modal dialog. View state opens and closes it: render it while a state field selects it, and omit it otherwise. Wrap it in a `web_dialog` backdrop and give it the `web_dialog_panel` class. While it is open, the browser focuses its first control, keeps Tab and Shift+Tab inside it, and presses its `dismiss` button on Escape. When it closes, focus returns to the control that opened it.
+
+```gene
+(quote
+  (div ^key "edit/dialog" ^class_name "web_dialog"
+    (form ^key "edit" ^class_name "web_dialog_panel" ^role "dialog" ^aria_modal "true"
+      ^aria_label "Rename job" ^action "rename_job" ^success_state {^selected ""}
+      (h3 "Rename job")
+      (label "Title" (input ^key "title" ^field "title" ^^required))
+      (div ^class_name "web_actions"
+        (button ^key "edit/save" ^type "submit" ^class_name "web_primary" "Save")
+        (button ^key "edit/cancel" ^type "button" ^class_name "web_secondary"
+          ^state "selected" ^value "" ^^dismiss "Cancel")))))
+```
+
+A dialog owns the feedback for the action its form submits. While the action runs, the dialog is marked busy, its dismiss button and Escape wait, and no page notice appears. `success_state` clears the selection after the action succeeds, so the dialog closes with no notice. A failed action leaves the dialog open with the entered values and shows the error inside it, below its controls, until the next submission. Only an uncertain outcome, which needs Resolve, becomes a page notice.
 
 > **Watch out:** the validator refuses ambiguous controls with these messages: `interactive controls and forms require stable keys`, `view keys must be nonempty and unique`, `draft fields must belong to a form`, `duplicate form field`, `nested forms are unsupported`, `a control cannot be both a draft and view state`, `unsupported interactive input type`. Fix the tree; the host never guesses.
 

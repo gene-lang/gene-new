@@ -46,7 +46,7 @@ A new name (Create, Rename) is 1-64 letters, digits, dots, hyphens or underscore
 
 | Operation | Behavior |
 | --- | --- |
-| Create | creates `ROOT/workspaces/NAME` with its configured port; refuses an existing name (`already_exists`). Starts nothing and creates no conversation. |
+| Create | creates `ROOT/workspaces/NAME` with its configured port; refuses an existing name (`already_exists`). Creates no conversation. `workspace_create` starts nothing; the view's Create also starts the new workspace. |
 | List / inspect | name, configured port, actual port, status, startup error, plus the names in `ROOT/archive`. Inspect adds bounded diagnostics. |
 | Edit port | saves the configured port. A running host keeps its listener until restarted and shows `restart to apply`. |
 | Start | launches the host in a detached launcher, or reuses an already running one. Waits up to 30 s for it to be ready. |
@@ -82,7 +82,7 @@ The manager flags a configured port that equals the manager's own port or anothe
 
 ## The Workspaces view
 
-The manager's default view is `workspaces`: a table with **Name**, **Port**, **Status** and **Actions**, a **Create workspace** button, and a collapsed **Archived** list with Restore. Each row offers Open (when running or in recovery) or Start, Stop, Restart and Edit (port); its **More** menu has Diagnostics, Rename, Archive and Delete permanently. Classic Harness, the conversation, stays available through the View picker, docked beside the view, so you can ask the model to do the same operations.
+The manager's default view is `workspaces`: a table with **Name**, **Port**, **Status** and **Actions**, a **Create workspace** button, and a collapsed **Archived** list with Restore. Create, Edit and Rename open as dialogs. Create starts the new workspace as soon as it exists; if startup fails, the workspace stays created and its row shows the failure, so Start retries it. Each row offers Open (when running or in recovery) or Start, Stop, Restart and Edit (port); its **More** menu has Diagnostics, Rename, Archive and Delete permanently. Classic Harness, the conversation, stays available through the View picker, docked beside the view, so you can ask the model to do the same operations.
 
 A workspace's status is one of `checking`, `stopped`, `starting`, `running`, `recovery`, `unavailable`, `error` or `missing`. The list refreshes every 1.5 s and reads only the directory, the lock files and the host's status endpoint, so one broken workspace never blocks the rest and the list survives replacing the `workspace_manager` plugin.
 

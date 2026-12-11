@@ -42,6 +42,24 @@
       ""
     catch Error $err/.message))
     ($assert ($str/contains? message "Repeated key \"book-1\"") message))
+  (it "mark a dialog's dismiss button only on a view state button" []
+    (let accepted (bounded_component_view ^^interactive (quote
+      (div ^class_name "web_dialog"
+        (form ^key "edit" ^role "dialog" ^aria_modal "true" ^aria_label "Edit" ^action "save"
+          (button ^key "cancel" ^type "button" ^state "selected" ^value "" ^^dismiss "Cancel"))))))
+    (let form accepted/children/0)
+    ($assert (== form/props/aria-modal "true"))
+    ($assert (== form/children/0/props/data-dismiss ""))
+    ($assert ($absent? form/children/0/props/dismiss))
+    (let refused (fn [tree]
+      (try (bounded_component_view ^^interactive tree) "" catch Error $err/.message)))
+    (for tree in [(quote (button ^key "b" ^^dismiss "Close"))
+                  (quote (input ^key "i" ^state "selected" ^^dismiss))
+                  (quote (button ^key "b" ^state "selected" ^value "" ^dismiss "yes" "Close"))]
+      (let message (refused tree))
+      ($assert ($str/contains? message "dismiss is true on a view state button") message))
+    (let plain (try (bounded_component_view (quote (button ^^dismiss "Close"))) "" catch Error $err/.message))
+    ($assert ($str/contains? plain "unsupported web component attribute dismiss") plain))
   (it
     "unifies full and docked views and validates explicit navigation"
     []

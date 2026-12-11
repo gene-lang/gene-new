@@ -1,7 +1,7 @@
 # Keyed DOM reconciliation. The controller supplies edit and submission handlers.
 (mod harness_ui_tree ^profile web)
 (import BrowserAppearance appearance_control ^from "../appearance.gene")
-(import UiClient UiNode copy_map flag sync_controls text ^from "./model.gene")
+(import UiClient UiNode copy_map flag modal? sync_controls text ^from "./model.gene")
 (import event_chord format_chord modifier_code? ^from "./chords.gene")
 (import set_chord_recorder ^from "../overlays.gene")
 
@@ -12,6 +12,34 @@
 
 (fn input_tag [tag : Str] : Bool
   (|| (== tag "input") (== tag "textarea") (== tag "select")))
+
+# The dialog keeps the keyboard while it is open: Tab cycles inside it and
+# Escape presses its dismiss button, so it closes through view state. While
+# its own action runs, that button is disabled and Escape waits too.
+(fn bind_modal [ui : UiClient, node : UiNode, changed : (Fn [UiNode] Nil)] : Nil
+  ($dom/add_event_listener node/element "keydown" (fn [event : Any] : Nil
+    (if ($event/is_composing event) (return))
+    (var key ($event/key event))
+    (if (== key "Escape")
+      ($dom/prevent_default event)
+      ($dom/stop_propagation event)
+      (if (|| (! ui/ready) ui/loading) (return))
+      (map_for [name raw] in ui/nodes
+        (var item : UiNode raw)
+        (if (&& ($present? item/props/data-dismiss) ($dom/contains? node/element item/element))
+          (if_not (flag item/element/disabled) (changed item))
+          (return)))
+      (return))
+    (if (!= key "Tab") (return))
+    (var choices ($dom/focusables node/element))
+    (if (== choices/.size 0) (return))
+    (var last (- choices/.size 1))
+    (var backward ($event/shift_key event))
+    (var current ($dom/active_element))
+    (var edge (if backward choices/0 else choices/%last))
+    (if (|| (== current edge) (! ($dom/contains? node/element current)))
+      ($dom/prevent_default event)
+      ($dom/focus (if backward choices/%last else choices/0))))))
 
 (fn patch_node [ui : UiClient, tree : Any, parent : EventTarget, at : Int, path : Str, form : Str,
   changed : (Fn [UiNode] Nil), submit : (Fn [UiNode] Nil)] : Nil
@@ -76,7 +104,8 @@
           "submit"
           (fn [event : Any] : Nil
             ($dom/prevent_default event)
-            (submit node)))))
+            (submit node))))
+      (if (modal? props) (bind_modal ui node changed)))
     (var children : (List Any) tree/children)
     (var index 0)
     (for child in children
@@ -123,10 +152,34 @@
 (fn apply_tree [ui : UiClient, tree : Any,
   changed : (Fn [UiNode] Nil), submit : (Fn [UiNode] Nil)] : Nil
   (set ui/generation (+ ui/generation 1))
+  # A render disables controls while it loads, so the control the user last
+  # changed, not the active element, is what opened a new dialog.
+  (var opener ($dom/active_element))
+  (var last_key ui/navigation/focus)
+  (var last : Any ui/nodes/%last_key)
+  (if ($present? last)
+    (var control : UiNode last)
+    (set opener control/element))
   (patch_node ui tree ui/target 0 "@root" "" changed submit)
+  (var restore : Any nil)
   (map_for [key raw] in ui/nodes
     (var node : UiNode raw)
     (if (!= node/seen ui/generation)
+      (if (modal? node/props) (set restore node/element/harness_opener))
       ($dom/remove node/element)
       (ui/nodes .delete key)))
-  (sync_controls ui))
+  # Controls are enabled again before any of them takes focus.
+  (sync_controls ui)
+  # A closed dialog returns focus to the control that opened it.
+  (if ($present? restore)
+    (var target : EventTarget restore)
+    (set opener target)
+    (if ($dom/connected? target) ($dom/focus target)))
+  # A newly shown dialog takes focus on its first control.
+  (map_for [key raw] in ui/nodes
+    (var node : UiNode raw)
+    (if (&& (modal? node/props) ($absent? node/element/harness_opener))
+      (set node/element/harness_opener opener)
+      (set ui/navigation/focus_pending false)
+      (var choices ($dom/focusables node/element))
+      (if (> choices/.size 0) ($dom/focus choices/0)))))

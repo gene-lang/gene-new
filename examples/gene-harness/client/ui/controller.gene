@@ -16,6 +16,7 @@
   field_value
   flag
   notice
+  pending_dialog
   pending_key
   persist_pending
   persist_view
@@ -76,6 +77,34 @@
     ui
     message))
 
+# A dialog shows the error of the action it submitted, after its controls,
+# until the next submission or until it closes.
+(fn dialog_error [dialog : Any, message : Str] : Nil
+  (if ($absent? dialog) (return))
+  (var node : UiNode dialog)
+  (var saved : Any node/element/harness_error)
+  (if (== message "")
+    (if ($present? saved)
+      (var old : EventTarget saved)
+      ($dom/remove old))
+    (return))
+  (var element : EventTarget ($dom/render `(p ^class_name "web_notice web_notice_error" ^role "alert")))
+  (if ($present? saved)
+    (var kept : EventTarget saved)
+    (set element kept))
+  ($dom/set_text element message)
+  (set node/element/harness_error element)
+  ($dom/append node/element element))
+
+# An action error stays in the open dialog that submitted it; elsewhere it is
+# a notice.
+(fn action_failed [ui : UiClient, pending : Any, dialog : Any, message : Str] : Nil
+  (if ($absent? dialog)
+    (action_notice ui pending message "error")
+    (return))
+  (action_notice ui pending "")
+  (dialog_error dialog message))
+
 (fn action_progress [ui : UiClient, pending : Any] : Nil
   (var id (text pending/request/input_id))
   ($time/after 500.0
@@ -85,6 +114,8 @@
       (if (|| ($absent? ui/pending) (!= id (text ui/pending/request/input_id))) (return))
       (var current : Any ui/pending)
       (if (|| (flag current/settled) (flag current/uncertain) (flag current/unknown)) (return))
+      # A dialog shows its own action as busy.
+      (if ($present? (pending_dialog ui)) (return))
       (action_notice ui current "Working…"))))
 
 (fn accept_receipt [ui : UiClient, record : Any] : Nil
@@ -101,12 +132,13 @@
   (if (|| (== status "accepted") (== status "running"))
     (action_progress ui pending)
   else
+    (var dialog (pending_dialog ui))
     (set pending/settled true)
     (if (== status "done")
       (clear_saved_drafts ui pending)
       (action_notice ui pending "")
     else
-      (action_notice ui pending (text record/display status) "error"))
+      (action_failed ui pending dialog (text record/display status)))
     (storage_remove (pending_key ui))
     (set ui/pending nil)
     (set ui/last_data "")
@@ -139,13 +171,10 @@
       (if (== code 202)
         (accept_receipt ui data)
         elif (&& (>= code 400) (< code 500) (! uncertain) (== (text pending/command_id) ""))
+          (var dialog (pending_dialog ui))
           (storage_remove (pending_key ui))
           (set ui/pending nil)
-          (action_notice
-            ui
-            pending
-            (text data/message "Action refused. Refresh the view.")
-            "error")
+          (action_failed ui pending dialog (text data/message "Action refused. Refresh the view."))
           (set ui/last_data "")
           (refresh ui)
         else
@@ -225,6 +254,7 @@
     {^format "2" ^request request ^form form ^version ui/version ^form_context ui/forms/%form
      ^success_state (copy_map node/props/success-state)
      ^command_id "" ^view_state (copy_map ui/state) ^!uncertain ^!attempted})
+  (dialog_error (pending_dialog ui) "")
   (persist_view ui)
   (post_action ui))
 

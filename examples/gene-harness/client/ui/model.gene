@@ -32,6 +32,25 @@
   (var result : (List Any) raw)
   result)
 
+# A modal dialog is a node with role "dialog" and aria-modal "true".
+(fn modal? [props : Any] : Bool
+  (&& (== (text props/role) "dialog") (== (text props/aria-modal) "true")))
+
+# The open modal dialog holding the pending action's form, or nil. That dialog
+# shows the action's progress and error itself, so the page stays quiet.
+(fn pending_dialog [ui : UiClient] : Any
+  (if ($absent? ui/pending) (return nil))
+  (var form (text ui/pending/form))
+  (if (== form "") (return nil))
+  (var raw : Any ui/nodes/%form)
+  (if ($absent? raw) (return nil))
+  (var owner : UiNode raw)
+  (map_for [key item] in ui/nodes
+    (var node : UiNode item)
+    (if (&& (modal? node/props) ($dom/contains? node/element owner/element))
+      (return node)))
+  nil)
+
 (fn notice [ui : UiClient, value : Str, ^key key : Str = "feedback", ^origin origin : Any = nil, ^sticky sticky : Bool = false, ^severity severity : Str = "info", ^action action : Any = nil] : Nil
   (var captured
     :
@@ -42,7 +61,7 @@
   (var scope ($json/stringify [(text captured/session) (text captured/component)]))
   (put_notice ^action action
     ui/notices
-    ($dom/element "ui_action_status")
+    ($dom/element "notice")
     "panel"
     scope
     key
@@ -102,6 +121,14 @@
       (! ui/loading)
       (! ui/render_error)
       (== ui/rendered_revision (text ui/descriptor/revision))))
+  # An action running in its dialog needs no page-level pending controls
+  # unless its outcome becomes uncertain. The dialog stays open until then.
+  (var dialog : Any (pending_dialog ui))
+  (var dialog_key "")
+  (if ($present? dialog)
+    (var found : UiNode dialog)
+    (set dialog_key found/key))
+  (var quiet (&& (!= dialog_key "") (! (flag ui/pending/uncertain)) (! (flag ui/pending/unknown))))
   (map_for [key raw] in ui/nodes
     (var node : UiNode raw)
     (if (== node/tag "button")
@@ -109,21 +136,28 @@
         (||
           (&& (! enabled) ($absent? node/props/switch-view))
           ($present? node/props/disabled)
+          (&& quiet ($present? node/props/data-dismiss))
           (&& ($present? ui/pending) ($absent? node/props/state) ($absent? node/props/switch-view) ($absent? node/props/prompt))))))
+  (map_for [key raw] in ui/nodes
+    (var node : UiNode raw)
+    (if (modal? node/props)
+      (if (&& quiet (== node/key dialog_key))
+        ($dom/set_attribute node/element "aria-busy" "true")
+        else ($dom/remove_attribute node/element "aria-busy"))))
   (var resolve_button ($dom/element "ui_resolve"))
   (var cancel_button ($dom/element "ui_cancel"))
   (var retry_button ($dom/element "ui_retry"))
   (set retry_button/hidden (! ui/render_error))
   (set retry_button/disabled (|| (! ui/ready) ui/loading))
-  (set resolve_button/hidden ($absent? ui/pending))
+  (set resolve_button/hidden (|| ($absent? ui/pending) quiet))
   (set resolve_button/disabled (|| (! ui/ready) ui/resolving))
-  (set cancel_button/hidden (|| ($absent? ui/pending) (== (text ui/pending/command_id) "")))
+  (set cancel_button/hidden (|| ($absent? ui/pending) quiet (== (text ui/pending/command_id) "")))
   (set cancel_button/disabled (! ui/ready))
   (var dismiss ($dom/element "ui_dismiss_pending"))
   (set dismiss/hidden (|| ($absent? ui/pending) (! (flag ui/pending/unknown))))
   (var owner (text ui/pending/request/component "previous view"))
   ($dom/set_text ($dom/element "ui_pending_owner")
-    (if ($absent? ui/pending) "" else $"Pending action · ${owner}")))
+    (if (|| ($absent? ui/pending) quiet) "" else $"Pending action · ${owner}")))
 
 (fn clear_saved_drafts [ui : UiClient, pending : Any] : Nil
   (var form (text pending/form))

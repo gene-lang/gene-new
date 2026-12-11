@@ -54,7 +54,6 @@
                  (button ^id "ui_resolve" ^type "button" ^^hidden "Resolve action")
                  (button ^id "ui_cancel" ^type "button" ^^hidden "Cancel action")
                  (button ^id "ui_dismiss_pending" ^type "button" ^^hidden "Dismiss"))
-               (div ^id "ui_action_status" ^role "status")
                (details ^id "command_receipt_discard" ^^hidden
                  (summary "Forget unresolved command…")
                  (p "Inspect the conversation and host first. This command may already have run. Forgetting only removes this tab's saved request; it does not cancel or replay it.")

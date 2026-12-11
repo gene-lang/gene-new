@@ -9,6 +9,19 @@
   (manager .WorkspaceHost:action operation
     {^id id ^name name ^port port ^confirm_dir confirm_dir ^confirm_busy confirm_busy ^expected expected}))
 
+# Create and update forms open as modal dialogs over the list. Cancel, Escape
+# and a successful save all clear the selection, which closes the dialog.
+(fn dialog [key : Str, title : Str, form_args, submit : Str, body...]
+  `(div ^key %$"${key}/dialog" ^class_name "web_dialog"
+     (form ^key %key ^class_name "web_dialog_panel" ^role "dialog" ^aria_modal "true" ^aria_label %title
+       ^action "manager_workspace_action" ^args %form_args ^success_state {^selected ""}
+       (h3 %title)
+       %body...
+       (div ^class_name "web_actions"
+         (button ^key %$"${key}/submit" ^type "submit" ^class_name "web_primary" %submit)
+         (button ^key %$"${key}/cancel" ^type "button" ^class_name "web_secondary"
+           ^state "selected" ^value "" ^^dismiss "Cancel")))))
+
 (fn manager_view [manager, context]
   (let snapshot manager/.WorkspaceHost:snapshot)
   (let selected (?? context/view_state/selected ""))
@@ -54,22 +67,20 @@
              %$"Confirm ${item/confirmation}"))))
     (if (== selected $"edit/${item/id}")
       (panels .push
-        `(form ^key %$"edit/${item/id}" ^action "manager_workspace_action" ^args %{^operation "settings" ^id item/id ^expected item/metadata_revision}
-           (h3 %$"Edit ${item/name}")
-           (p (code %item/dir))
-           (label
+        (dialog $"edit/${item/id}" $"Edit ${item/name}"
+          {^operation "settings" ^id item/id ^expected item/metadata_revision} "Save settings"
+          `(p (code %item/dir))
+          `(label
              "Port (0 for automatic)"
-             (input ^key %$"port/${item/id}" ^field "port" ^type "number" ^value %($to_str item/port) ^^required))
-           (button ^key %$"save/${item/id}" ^type "submit" "Save settings"))))
+             (input ^key %$"port/${item/id}" ^field "port" ^type "number" ^value %($to_str item/port) ^^required)))))
     (if (== selected $"rename/${item/id}")
       (panels .push
-        `(form ^key %$"rename/${item/id}" ^action "manager_workspace_action" ^args %{^operation "rename" ^id item/id}
-           (h3 %$"Rename ${item/name}")
-           (p "Renaming moves the workspace directory. Stop the workspace first.")
-           (label
+        (dialog $"rename/${item/id}" $"Rename ${item/name}"
+          {^operation "rename" ^id item/id} "Rename"
+          `(p "Renaming moves the workspace directory. Stop the workspace first.")
+          `(label
              "Name"
-             (input ^key %$"name/${item/id}" ^field "name" ^value %item/name ^^required))
-           (button ^key %$"save-name/${item/id}" ^type "submit" "Rename"))))
+             (input ^key %$"name/${item/id}" ^field "name" ^value %item/name ^^required)))))
     (if (== selected $"archive/${item/id}")
       (panels .push
         `(section
@@ -99,13 +110,10 @@
       (panels .push `(p ^role "status" %message))))
   (if (== selected "create")
     (panels .push
-      `(form ^key "register-create" ^action "manager_workspace_action" ^args %{^operation "create"} ^success_state {^selected ""}
-         (h3 "Create workspace")
-         (p %$"New workspaces are created in ${snapshot/workspaces_dir}.")
-         (label "Name" (input ^key "name" ^field "name" ^placeholder "todo-app" ^^required))
-         (label "Port (0 or blank for automatic)" (input ^key "port" ^field "port" ^type "number"))
-         (button ^key "register-submit" ^type "submit" "Create")
-         (button ^key "register-cancel" ^type "button" ^state "selected" ^value "" "Cancel"))))
+      (dialog "register-create" "Create workspace" {^operation "create"} "Create"
+        `(p %$"New workspaces are created in ${snapshot/workspaces_dir} and started right away.")
+        `(label "Name" (input ^key "name" ^field "name" ^placeholder "todo-app" ^^required))
+        `(label "Port (0 or blank for automatic)" (input ^key "port" ^field "port" ^type "number")))))
   (let archived [])
   (for name in snapshot/archived
     (archived .push

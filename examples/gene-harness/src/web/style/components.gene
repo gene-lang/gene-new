@@ -295,8 +295,6 @@ body:has(#notification_center:not([hidden])) .toaster { top: auto; bottom: max(v
 .ui_layout_controls { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-8) var(--space-2); font-size: var(--text-xs); }
 #ui_workspace_link { color: var(--muted); font-size: var(--text-xs); }
 #ui_workspace_link:hover { color: var(--accent); }
-#ui_action_status { font-size: var(--text-sm); overflow-wrap: anywhere; }
-#ui_action_status:empty { display: none; }
 #theme_toggle { padding: var(--space-1) var(--space-2); font-size: var(--text-xs); }
 select:not([multiple]) { appearance: none; -webkit-appearance: none; background-image: var(--select-chevron); background-repeat: no-repeat; background-position: right var(--select-chevron-inset) center; background-size: var(--icon-size-sm) var(--icon-size-sm); padding-right: var(--space-6); }
 select:not([multiple]):not([size]), select:not([multiple])[size="1"] { height: var(--control-height); min-height: var(--control-height); line-height: var(--line-tight); padding-block: 0; padding-left: var(--space-1); vertical-align: middle; }

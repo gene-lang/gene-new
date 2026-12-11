@@ -372,6 +372,24 @@
             process/.join)
           (stop_project project/dir)
           (close_session_service service))))))
+
+(describe "Creating from the Workspaces view"
+  (it "starts the new workspace" []
+    (isolated this_mod/.path "starts the new workspace"
+      (fn [root]
+        (let service (manager_service root))
+        (let manager service/runtime/services/values/manager)
+        (let project $"${service/runtime/root}/workspaces/started")
+        (try
+          (let created (browser_action service {^operation "create" ^name "started"}))
+          ($assert (== created/status "done") created/display)
+          (let listed (/workspaces/0 (manager_list manager)))
+          ($assert (== listed/id "started"))
+          ($assert (== listed/status "running") ($to_str listed))
+        ensure
+          (stop_project project)
+          (close_session_service service))))))
+
 (describe "Manager filesystem failures"
   (it "keeps a workspace listed after a partial deletion error and permits a later retry" []
     (isolated this_mod/.path "keeps a workspace listed after a partial deletion error and permits a later retry"
