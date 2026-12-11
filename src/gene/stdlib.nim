@@ -1371,6 +1371,28 @@ when not defined(geneWasm):
     if result == nil:
       raise newException(GeneError, label & " expects a web_module or web/load asset")
 
+  proc webAssetCacheDir(): string =
+    ## Compiled client assets live beside the other build artifacts.
+    let configured = getEnv("GENE_ARTIFACT_STORE")
+    let root =
+      if configured.len > 0: normalizedPath(absolutePath(configured))
+      else: normalizedPath(getHomeDir() / ".gene" / "artifacts")
+    root / "web_assets"
+
+  var webCompilerDigestMemo: string
+  var webCompilerDigestLock: Lock
+  initLock(webCompilerDigestLock)
+
+  proc webCompilerDigest(): string =
+    ## The running executable is the web compiler. Hashing it costs tens of
+    ## milliseconds, so once per process.
+    withLock webCompilerDigestLock:
+      if webCompilerDigestMemo.len == 0:
+        webCompilerDigestMemo =
+          try: sha256File(getAppFilename())
+          except CatchableError: ""
+      result = webCompilerDigestMemo
+
   proc biWebLoad(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
     requireOne("web/load", args)
     requireStr("web/load path", args[0])
@@ -1378,7 +1400,8 @@ when not defined(geneWasm):
     let readSource = proc(path: string): string =
       fsReadBytes(path)
     let asset = try:
-      compileWebFileAsset(args[0].strVal, readSource)
+      compileWebFileAssetCached(args[0].strVal, readSource,
+                                webAssetCacheDir(), webCompilerDigest())
     except GeneError, GeneCancel:
       raise
     except WebProfileError as error:

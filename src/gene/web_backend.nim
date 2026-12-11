@@ -3,7 +3,7 @@
 ## This module owns a web-only semantic IR. It deliberately does not consume or
 ## mutate GIR; unsupported forms fail while building the IR, before emission.
 
-import std/[json, os, sequtils, sets, strutils, tables]
+import std/[algorithm, json, os, sequtils, sets, strutils, tables, times]
 import ./[clause_syntax, compiler, digest, gir, import_spec, printer, reader,
           types, type_contracts]
 
@@ -11003,3 +11003,112 @@ proc compileWebFileAsset*(sourcePath: string,
       result.dependencies.add WebAssetRoute(fileName: mapFile,
         contentType: "application/json; charset=utf-8", body: emitted[i].sourceMap,
         isSourceMap: true)
+
+const webAssetCacheFormat = 1
+
+const webAssetCacheLimit* = 64
+  ## Entries kept. A source tree that is run from content-addressed snapshots
+  ## names a new entry path for every change, so the oldest entries go.
+
+proc pruneWebAssetCache(cacheDir, keep: string) =
+  var entries: seq[(Time, string)]
+  try:
+    for kind, path in walkDir(cacheDir):
+      if kind == pcFile and path.endsWith(".json"):
+        entries.add (getLastModificationTime(path), path)
+  except OSError:
+    return
+  if entries.len <= webAssetCacheLimit: return
+  entries.sort(proc (a, b: (Time, string)): int = cmp(b[0], a[0]))
+  for i in webAssetCacheLimit ..< entries.len:
+    if entries[i][1] != keep:
+      try: removeFile(entries[i][1])
+      except OSError: discard
+
+proc webAssetToJson(asset: WebAsset, entry, compiler: string,
+                    sources: seq[(string, string)]): JsonNode =
+  var dependencies = newJArray()
+  for route in asset.dependencies:
+    dependencies.add %*{"file": route.fileName, "type": route.contentType,
+                        "body": route.body, "map": route.isSourceMap}
+  var files = newJArray()
+  for (path, digest) in sources:
+    files.add %*{"path": path, "sha256": digest}
+  %*{"format": webAssetCacheFormat, "compiler": compiler, "entry": entry,
+     "name": asset.name, "identity": asset.identity,
+     "entryFile": asset.entryFile, "mapFile": asset.mapFile,
+     "js": asset.js, "sourceMap": asset.sourceMap,
+     "entryName": asset.entryName, "entryAsync": asset.entryAsync,
+     "dependencies": dependencies, "sources": files}
+
+proc cachedField(node: JsonNode, key: string, kind: JsonNodeKind): JsonNode =
+  ## A stored value of exactly the expected kind. A file that parses but has
+  ## the wrong shape must never reach the page as an empty or partial script.
+  if node == nil or node.kind != JObject or not node.hasKey(key) or
+      node[key].kind != kind:
+    raise newException(ValueError, "damaged web asset cache entry: " & key)
+  node[key]
+
+proc webAssetFromJson(node: JsonNode): WebAsset =
+  result = WebAsset(
+    name: node.cachedField("name", JString).getStr(),
+    identity: node.cachedField("identity", JString).getStr(),
+    entryFile: node.cachedField("entryFile", JString).getStr(),
+    mapFile: node.cachedField("mapFile", JString).getStr(),
+    js: node.cachedField("js", JString).getStr(),
+    sourceMap: node.cachedField("sourceMap", JString).getStr(),
+    entryName: node.cachedField("entryName", JString).getStr(),
+    entryAsync: node.cachedField("entryAsync", JBool).getBool())
+  for item in node.cachedField("dependencies", JArray).items:
+    result.dependencies.add WebAssetRoute(
+      fileName: item.cachedField("file", JString).getStr(),
+      contentType: item.cachedField("type", JString).getStr(),
+      body: item.cachedField("body", JString).getStr(),
+      isSourceMap: item.cachedField("map", JBool).getBool())
+
+proc compileWebFileAssetCached*(sourcePath: string,
+                                readSource: proc(path: string): string {.closure.},
+                                cacheDir, compilerDigest: string): WebAsset =
+  ## `compileWebFileAsset` with the finished asset remembered on disk. Loading
+  ## and emitting a client's module graph is the slow part of starting an
+  ## application, and its output is a pure function of the compiler and of the
+  ## source text it read, so an entry is reused only while the same compiler
+  ## runs and every source file it read still hashes to what it did. Anything
+  ## else, including an unreadable, partial or stale file, compiles again. One
+  ## file per entry path, so a new compiler replaces its predecessor's output
+  ## instead of leaving it behind.
+  if cacheDir.len == 0 or compilerDigest.len == 0 or readSource == nil:
+    return compileWebFileAsset(sourcePath, readSource)
+  let entry = normalizedPath(absolutePath(sourcePath))
+  let file = cacheDir / (webContentHash(entry) & ".json")
+  try:
+    if fileExists(file):
+      let node = parseJson(readFile(file))
+      if node.cachedField("format", JInt).getInt() == webAssetCacheFormat and
+          node.cachedField("compiler", JString).getStr() == compilerDigest and
+          node.cachedField("entry", JString).getStr() == entry:
+        var fresh = true
+        for item in node.cachedField("sources", JArray).items:
+          if sha256Hex(readSource(item.cachedField("path", JString).getStr())) !=
+              item.cachedField("sha256", JString).getStr():
+            fresh = false
+            break
+        if fresh: return webAssetFromJson(node)
+  except CatchableError:
+    discard
+  var sources: seq[(string, string)]
+  var seen = initHashSet[string]()
+  let recording = proc(path: string): string =
+    result = readSource(path)
+    if path notin seen:
+      seen.incl path
+      sources.add (path, sha256Hex(result))
+  result = compileWebFileAsset(sourcePath, recording)
+  try:
+    createDir(cacheDir)
+    let temporary = file & ".tmp-" & $getCurrentProcessId()
+    writeFile(temporary, $webAssetToJson(result, entry, compilerDigest, sources))
+    moveFile(temporary, file)
+    pruneWebAssetCache(cacheDir, file)
+  except CatchableError:
+    discard

@@ -999,7 +999,8 @@ proc selectedResources(engine: BuildEngine, request: BuildRequest,
       # SDK choice must precede compiler/system-library fingerprints. The Nim
       # build's environment selection does not survive into a later gene run.
       if engine.environment.toolchains.cCompilerEvidenceOverride.len == 0:
-        ensureCompatibleMacSdk(engine.environment.toolchains.cCompilerPath)
+        ensureCompatibleMacSdk(engine.environment.toolchains.cCompilerPath,
+                               sdkSelectionCachePath())
       let identity = engine.environment.toolchains.compilerIdentity
       var evidence: seq[string]
       for systemAlias in recipe.systemAliases:

@@ -1,5 +1,5 @@
 import gene/c_sdk
-import std/unittest
+import std/[os, tempfiles, unittest]
 
 suite "native macOS SDK selection":
   test "respects an explicitly configured SDK without probing":
@@ -44,3 +44,60 @@ suite "native macOS SDK selection":
       true
     check compatibleMacSdk("", "", ["/sdks/MacOSX26.5.sdk"], probe) == ""
     check calls == 0
+
+suite "native macOS SDK selection cache":
+  var root = ""
+  var sdks = ""
+  var compiler = ""
+  var cache = ""
+
+  proc remember(selected: string) =
+    writeSdkSelection(cache, SdkSelection(defaultSdk: sdks / "MacOSX.sdk",
+      selected: selected, stamp: sdkStamp(compiler, sdks / "MacOSX.sdk")))
+
+  setup:
+    root = createTempDir("gene-c-sdk-cache-", "")
+    sdks = root / "sdks"
+    createDir(sdks / "MacOSX.sdk")
+    createDir(sdks / "MacOSX26.5.sdk")
+    compiler = root / "cc"
+    writeFile(compiler, "#!/bin/sh\n")
+    cache = root / "selection.json"
+
+  teardown:
+    removeDir(root)
+
+  test "reuses a remembered choice while the toolchain is unchanged":
+    remember(sdks / "MacOSX26.5.sdk")
+    check cachedMacSdk(cache, compiler) == (true, sdks / "MacOSX26.5.sdk")
+
+  test "remembers that the default works, which needs no SDKROOT at all":
+    remember("")
+    check cachedMacSdk(cache, compiler) == (true, "")
+
+  test "forgets the choice when an SDK is installed":
+    remember(sdks / "MacOSX26.5.sdk")
+    createDir(sdks / "MacOSX27.0.sdk")
+    check not cachedMacSdk(cache, compiler).hit
+
+  test "forgets the choice when the selected SDK is removed":
+    remember(sdks / "MacOSX26.5.sdk")
+    removeDir(sdks / "MacOSX26.5.sdk")
+    check not cachedMacSdk(cache, compiler).hit
+
+  test "forgets the choice when the compiler changes":
+    remember(sdks / "MacOSX26.5.sdk")
+    writeFile(compiler, "#!/bin/sh\nexec clang \"$@\"\n")
+    check not cachedMacSdk(cache, compiler).hit
+
+  test "is a miss for a missing, corrupt or unrelated file":
+    check not cachedMacSdk(cache, compiler).hit
+    writeFile(cache, "{not json")
+    check not cachedMacSdk(cache, compiler).hit
+    writeFile(cache, "{\"format\": 2, \"default\": \"x\", \"selected\": \"\", \"stamp\": \"y\"}")
+    check not cachedMacSdk(cache, compiler).hit
+
+  test "a failed write leaves no cache and does not raise":
+    writeSdkSelection(root / "cc" / "selection.json",
+      SdkSelection(defaultSdk: "x", selected: "", stamp: "y"))
+    check not cachedMacSdk(root / "cc" / "selection.json", compiler).hit

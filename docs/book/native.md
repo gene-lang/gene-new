@@ -91,6 +91,13 @@ manifest, and load the result with `$pkg/native_binary` or
 Gene to C. It is experimental, and [the native
 example](../../examples/native/README.md) shows the whole workflow.
 
+On macOS, if the default SDK cannot link, Gene tries the other installed SDKs,
+newest first, and exports the first that links as `SDKROOT` before it plans a
+native build. Finding it takes a trial link per SDK, so the choice is kept in
+`~/.gene/c-sdk-selection.json` and reused until the compiler, the selected
+developer directory, or the contents of the SDK directory change. Set
+`SDKROOT` yourself to choose an SDK; Gene never probes or overrides it.
+
 > **Watch out:** native code runs in your process with your permissions.
 > Loading a library is trusting it; nothing in Gene can sandbox native code.
 

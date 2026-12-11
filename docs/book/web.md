@@ -135,6 +135,13 @@ which runs with the element it mounts on. A server publishes the entry with
 `($web/script asset ^mount "root")`. The compiled files are served at
 content-addressed URLs, so a browser caches them safely.
 
+Compiling a client is the slow part of starting a server, so `$web/load` keeps
+the finished asset under `web_assets` in the artifact store (`~/.gene/artifacts`,
+or `GENE_ARTIFACT_STORE`) and reuses it while the same `gene` executable runs
+and every source file it read still has the same contents. A changed file, a
+new `gene` build, or a damaged entry compiles again. The newest 64 entries
+are kept.
+
 `web_module` marks a block of browser code inside a server module. The block
 is compiled for the web profile and served as its own module. It must be an
 unconditional top-level declaration, and its name is an asset value that a

@@ -1,5 +1,5 @@
 import gene/[web, vm, types]
-import std/[algorithm, os, osproc, strutils, tempfiles, unittest]
+import std/[algorithm, json, os, osproc, sequtils, strutils, tempfiles, times, unittest]
 when defined(posix):
   import std/posix
 
@@ -1064,3 +1064,138 @@ suite "web map-family operations":
     let ran = execCmdEx("node " & quoteShell(root / "out" / "check.mjs"))
     checkpoint ran.output
     check ran.exitCode == 0
+
+suite "web asset cache":
+  proc entryBody(asset: WebAsset): string =
+    for route in asset.webAssetRoutes():
+      if route.fileName == asset.webAssetEntryFile(): return route.body
+
+  proc everything(asset: WebAsset): string =
+    ## The entry and every module it imports; a string a dependency defines is
+    ## not in the entry's own file.
+    for route in asset.webAssetRoutes(): result.add route.body
+
+  test "a repeat load reuses the compiled asset until a source or the compiler changes":
+    let root = createTempDir("gene-web-asset-cache-", "")
+    defer: removeDir(root)
+    let cache = root / "cache"
+    writeFile(root / "dep.gene", "(mod dep ^profile web)\n(fn label [] : Str \"one\")\n")
+    writeFile(root / "entry.gene", "(mod entry ^profile web)\n" &
+      "(import label ^from \"./dep.gene\")\n" &
+      "(fn main [root : EventTarget] : Nil ($dom/set_text root (label)))\n")
+    var reads: seq[string]
+    let read = proc(path: string): string =
+      reads.add extractFilename(path)
+      readFile(path)
+    let first = compileWebFileAssetCached(root / "entry.gene", read, cache, "compiler-a")
+    check first.everything.contains("one")
+    let files = toSeq(walkFiles(cache / "*.json"))
+    check files.len == 1
+    check "dep.gene" in reads and "entry.gene" in reads
+
+    # Mark the stored asset so that a reuse cannot be mistaken for a recompile.
+    var stored = parseJson(readFile(files[0]))
+    stored["js"] = %"/* from the cache */"
+    writeFile(files[0], $stored)
+    let again = compileWebFileAssetCached(root / "entry.gene", read, cache, "compiler-a")
+    check again.entryBody == "/* from the cache */"
+    check again.webAssetIdentity == first.webAssetIdentity
+    check again.webAssetRoutes.len == first.webAssetRoutes.len
+
+    # A changed dependency is noticed, not just a changed entry.
+    writeFile(root / "dep.gene", "(mod dep ^profile web)\n(fn label [] : Str \"two\")\n")
+    let edited = compileWebFileAssetCached(root / "entry.gene", read, cache, "compiler-a")
+    check edited.everything.contains("two")
+    check edited.webAssetIdentity != first.webAssetIdentity
+    check toSeq(walkFiles(cache / "*.json")).len == 1
+
+    # Another compiler never reuses the entry and replaces it in place.
+    var stamped = parseJson(readFile(files[0]))
+    stamped["js"] = %"/* stale compiler */"
+    writeFile(files[0], $stamped)
+    let upgraded = compileWebFileAssetCached(root / "entry.gene", read, cache, "compiler-b")
+    check upgraded.everything.contains("two")
+    check not upgraded.entryBody.contains("stale compiler")
+    check toSeq(walkFiles(cache / "*.json")).len == 1
+    check parseJson(readFile(files[0]))["compiler"].getStr() == "compiler-b"
+
+  test "an unreadable, truncated or emptied cache entry compiles again":
+    let root = createTempDir("gene-web-asset-cache-bad-", "")
+    defer: removeDir(root)
+    let cache = root / "cache"
+    writeFile(root / "entry.gene", "(mod entry ^profile web)\n" &
+      "(fn main [root : EventTarget] : Nil ($dom/set_text root \"ok\"))\n")
+    let read = proc(path: string): string = readFile(path)
+    discard compileWebFileAssetCached(root / "entry.gene", read, cache, "c")
+    let file = toSeq(walkFiles(cache / "*.json"))[0]
+    for damage in ["", "{\"format\":1", "[]", "{\"format\":1,\"compiler\":\"c\"}"]:
+      writeFile(file, damage)
+      check compileWebFileAssetCached(root / "entry.gene", read, cache, "c").entryBody.contains("ok")
+
+  test "an entry whose fields have the wrong type is rebuilt, never served":
+    let root = createTempDir("gene-web-asset-cache-shape-", "")
+    defer: removeDir(root)
+    let cache = root / "cache"
+    writeFile(root / "dep.gene", "(mod dep ^profile web)\n(fn label [] : Str \"ok\")\n")
+    writeFile(root / "entry.gene", "(mod entry ^profile web)\n" &
+      "(import label ^from \"./dep.gene\")\n" &
+      "(fn main [root : EventTarget] : Nil ($dom/set_text root (label)))\n")
+    let read = proc(path: string): string = readFile(path)
+    discard compileWebFileAssetCached(root / "entry.gene", read, cache, "c")
+    let file = toSeq(walkFiles(cache / "*.json"))[0]
+    let valid = parseJson(readFile(file))
+    for key in ["name", "identity", "entryFile", "mapFile", "js", "sourceMap",
+                "entryName", "entryAsync", "dependencies", "sources"]:
+      for wrong in [%5, %*{}, %*[5], newJNull()]:
+        var damaged = valid.copy()
+        damaged[key] = wrong
+        writeFile(file, $damaged)
+        let asset = compileWebFileAssetCached(root / "entry.gene", read, cache, "c")
+        check asset.everything.contains("ok")
+        check asset.entryBody.len > 4            # not the damaged value
+        check parseJson(readFile(file))[key].kind == valid[key].kind  # rewritten
+    var element = valid.copy()
+    element["dependencies"] = %*[5]
+    writeFile(file, $element)
+    check compileWebFileAssetCached(root / "entry.gene", read, cache, "c").everything.contains("ok")
+
+  test "a failing module is reported every time and caches nothing":
+    let root = createTempDir("gene-web-asset-cache-fail-", "")
+    defer: removeDir(root)
+    let cache = root / "cache"
+    writeFile(root / "invalid.gene", "(mod invalid ^profile web)\n" &
+      "(fn main [root : EventTarget] : Nil (undefined_function root))\n")
+    let read = proc(path: string): string = readFile(path)
+    for _ in 0 ..< 2:
+      expect WebProfileError:
+        discard compileWebFileAssetCached(root / "invalid.gene", read, cache, "c")
+    check not dirExists(cache) or toSeq(walkFiles(cache / "*.json")).len == 0
+
+  test "the oldest entries are dropped past the limit, never the one just written":
+    let root = createTempDir("gene-web-asset-cache-limit-", "")
+    defer: removeDir(root)
+    let cache = root / "cache"
+    createDir(cache)
+    for i in 0 ..< webAssetCacheLimit + 6:
+      let old = cache / ("old-" & $i & ".json")
+      writeFile(old, "{}")
+      setLastModificationTime(old, fromUnix(1_000_000 + i))
+    writeFile(root / "entry.gene", "(mod entry ^profile web)\n" &
+      "(fn main [root : EventTarget] : Nil ($dom/set_text root \"ok\"))\n")
+    let read = proc(path: string): string = readFile(path)
+    discard compileWebFileAssetCached(root / "entry.gene", read, cache, "c")
+    let left = toSeq(walkFiles(cache / "*.json"))
+    check left.len == webAssetCacheLimit
+    check not fileExists(cache / "old-0.json")      # the oldest went first
+    check fileExists(cache / ("old-" & $(webAssetCacheLimit + 5) & ".json"))
+    check left.anyIt(not it.extractFilename.startsWith("old-"))  # the new one stayed
+
+  test "an empty cache directory or digest turns the cache off":
+    let root = createTempDir("gene-web-asset-cache-off-", "")
+    defer: removeDir(root)
+    writeFile(root / "entry.gene", "(mod entry ^profile web)\n" &
+      "(fn main [root : EventTarget] : Nil ($dom/set_text root \"ok\"))\n")
+    let read = proc(path: string): string = readFile(path)
+    check compileWebFileAssetCached(root / "entry.gene", read, "", "c").entryBody.contains("ok")
+    check compileWebFileAssetCached(root / "entry.gene", read, root / "cache", "").entryBody.contains("ok")
+    check not dirExists(root / "cache")
