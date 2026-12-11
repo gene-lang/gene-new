@@ -215,6 +215,20 @@ suite "fastLoop":
       discard fastLoopOutcome(fastLoopPrograms[0], false)
       check fastLoopRuns == before
 
+    test "zero-argument calls through local slots run inside fastLoop":
+      let source = """(var step (fn [] 7))
+        (var i 0) (var total 0)
+        (while (< i 100)
+          (set total (+ total (step)))
+          (set i (+ i 1)))
+        total"""
+      let runs = fastLoopRuns
+      let inlined = fastLoopInlineCalls
+      check fastLoopOutcome(source, true) == "700"
+      check fastLoopRuns == runs + 1
+      check fastLoopInlineCalls == inlined + 100
+      check fastLoopOutcome(source, false) == "700"
+
     test "calls run inside fastLoop, and a loop that cannot is demoted":
       # A scopeless leaf runs in place, without a frame.
       let leaf = """(fn add1 [x] (+ x 1))

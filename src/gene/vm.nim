@@ -19323,7 +19323,7 @@ const fastLoopOps = {opPushConst, opLoadLocal, opLoadLocalFast, opPop, opNot,
   opIntGt2, opIntLe2, opIntGe2, opNativeFastConst, opIntAddConst,
   opIntSubConst, opIntMulConst, opIntLtConst, opIntGtConst, opIntLeConst,
   opIntGeConst, opCompareConstJumpIfFalse, opCompareLocalsJumpIfFalse,
-  opForInlineNext, opCallLocal1, opCallLocalN, opCallParentLocal0,
+  opForInlineNext, opCallLocal0, opCallLocal1, opCallLocalN, opCallParentLocal0,
   opCallParentLocal1, opCallOuterLocal0, opCallOuterLocal1, opCall0, opCall1,
   opCall2, opCall, opLoadOuterLocal}
   ## The instructions `fastLoop` runs. The calls run only a callee that
@@ -19374,7 +19374,7 @@ proc scanInlineLeaf(proto: FunctionProto): bool {.noinline.} =
   body.fastLoopJumps = @[if ok: 1'u8 else: 2'u8]
   ok
 
-const fastLoopCallOps = {opCallLocal1, opCallLocalN, opCallParentLocal0,
+const fastLoopCallOps = {opCallLocal0, opCallLocal1, opCallLocalN, opCallParentLocal0,
   opCallParentLocal1, opCallOuterLocal0, opCallOuterLocal1, opCall0, opCall1,
   opCall2, opCall, opLoadOuterLocal}
   ## The calls in `fastLoopOps`. A loop holding one takes the variant of
@@ -19586,20 +19586,20 @@ proc fastLoopForScope(loopChunk: Chunk, scope: Scope, stack: var seq[Value],
         push outer.slots[slot]
         inc ip
         continue
-      of opCallLocal1, opCallLocalN, opCallParentLocal0, opCallParentLocal1,
-         opCallOuterLocal0, opCallOuterLocal1, opCall0, opCall1, opCall2,
-         opCall:
+      of opCallLocal0, opCallLocal1, opCallLocalN, opCallParentLocal0,
+         opCallParentLocal1, opCallOuterLocal0, opCallOuterLocal1, opCall0,
+         opCall1, opCall2, opCall:
         # runLoop's calls, for two kinds of callee. A small-Int closure
         # (`trySmallIntClosure`) answers directly. A scopeless leaf whose body
         # `scanInlineLeaf` accepted runs here, in place of the frame runLoop
         # would push. Anything else, and any miss, is left to runLoop
         # untouched; a loop whose first call misses is demoted. The callee is
-        # in a slot (the first six) or on the stack below its arguments.
+        # in a slot or on the stack below its arguments.
         if inlineDepth != 0 or inst[].tail:
           break
         let argc =
           case op
-          of opCallParentLocal0, opCallOuterLocal0, opCall0: 0
+          of opCallLocal0, opCallParentLocal0, opCallOuterLocal0, opCall0: 0
           of opCallLocalN: inst[].depth
           of opCall2: 2
           of opCall: inst[].intArg
