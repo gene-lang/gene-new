@@ -171,7 +171,7 @@ Plain elements and the shared classes need no CSS of your own; they follow the a
       (button ^class_name "web_secondary" ^prompt "Summarize the last deploy." "Explain"))))
 ```
 
-Headings, paragraphs, lists, links, code, preformatted text, rules, progress bars, forms and tables get theme defaults. A custom widget (`web_listbox`, `web_tabs`) still implements its own keyboard and accessibility behavior. A modal dialog in a stateful view gets its keyboard behavior from the host; see [Modal dialogs](#modal-dialogs).
+Headings, paragraphs, lists, links, code, preformatted text, rules, progress bars, forms and tables get theme defaults. A custom widget (`web_listbox`, `web_tabs`) still implements its own keyboard and accessibility behavior. A modal dialog in a stateful view gets its keyboard behavior from the host; see the modal dialogs part of [Keyed controls and forms](#keyed-controls-and-forms).
 
 ## Add CSS
 
