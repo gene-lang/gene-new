@@ -612,6 +612,7 @@ type
     captureMirror*: bool    # a closure's copy of values from an activation scope
     captureTop*: bool       # the copy's parent is the first static scope
     closureHeld*: bool      # a closure holds this call scope; never pool it
+    weakCaptureEdge: bool   # a function or namespace may reach it weakly
     nativeTouched*: bool    # a native that is handed the scope ran with it;
                             # a loop reusing the scope then resets all of it
     typeBoundarySnapshot*: bool
@@ -4346,6 +4347,14 @@ proc scopeIsUniquelyOwned*(scope: Scope): bool {.inline.} =
   when nimRefCountReadable and not defined(gcAtomicArc):
     scope != nil and retirementSupported() and
       nimStrongRefs(cast[pointer](scope)) == 1
+  else:
+    false
+
+proc scopeCanSkipCaptureWalk*(scope: Scope): bool {.inline.} =
+  ## A counted path would hold another reference. Functions and namespaces
+  ## can also reach this scope through weak edges, which the count cannot see.
+  when nimRefCountReadable and not defined(gcAtomicArc):
+    scope != nil and not scope.weakCaptureEdge and scope.scopeIsUniquelyOwned
   else:
     false
 
@@ -9185,13 +9194,14 @@ proc cloneFunctionCapture(v: Value, scope: Scope, weak: bool,
   p.name = src.name
   p.params = src.params
   p.code = src.code
-  if weak:
+  if weak or weakable:
+    # A weakable binding can drop its strong reference later.
     p.weakScope = cast[pointer](scope)
-  else:
+    when nimRefCountReadable and not defined(gcAtomicArc):
+      if scope != nil:
+        scope.weakCaptureEdge = true
+  if not weak:
     p.scope = scope
-    if weakable:
-      # Remember the owner, so the binding can drop back to weak.
-      p.weakScope = cast[pointer](scope)
   p.checksErrors = src.checksErrors
   p.syntaxFn = src.syntaxFn
   p.capturesCallerEnv = src.capturesCallerEnv
@@ -11125,6 +11135,9 @@ proc newScopeOwnedNamespace*(name: string, scope: Scope, modulePath = "",
   ## reads there. It holds that scope weakly until it has an owner outside it
   ## (`promoteNamespaceScope`, or an escape); a strong edge would close a cycle
   ## through the scope's binding that nothing can collect.
+  when nimRefCountReadable and not defined(gcAtomicArc):
+    if scope != nil:
+      scope.weakCaptureEdge = true
   boxObject(NamespaceData(objKind: okNamespace, name: name,
                           weakScope: cast[pointer](scope),
                           moduleRoot: moduleRoot, modulePath: modulePath,

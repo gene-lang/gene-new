@@ -330,6 +330,38 @@ suite "VM — scope ownership and reuse":
     check missing.strVal == "unchanged"
 
 suite "VM — proper tail calls":
+  when defined(geneScopeReuseTests):
+    test "a failed refcount layout probe keeps the tail capture walk":
+      let scope = newScope()
+      if scope.scopeIsUniquelyOwned:
+        check scope.scopeCanSkipCaptureWalk
+      withUnsupportedScopeRefcounts:
+        check not scope.scopeCanSkipCaptureWalk
+
+  test "a tail argument can reach its caller through a namespace born weak":
+    proc installNamespace(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.} =
+      let owner {.cursor.} = call[].dispatchScope
+      owner.define("answer", newInt(7))
+      owner.define("owned_ns", newScopeOwnedNamespace("tail-test", owner))
+      NIL
+
+    let root = newGlobalScope()
+    root.define("install_namespace", newNativeCallFn("install_namespace", installNamespace))
+    # The local type keeps outer on the non-pooled call path.
+    let chunk = compileSource("""
+      (fn read [space] (space .lookup "answer"))
+      (fn outer []
+        (type Marker)
+        (install_namespace)
+        (read owned_ns))
+      (outer)
+    """)
+    beginTailCallStats()
+    let answer = run(chunk, root)
+    let stats = finishTailCallStats()
+    check answer == newInt(7)
+    check stats.fallbackByReason[tfrCapturedScope] >= 1
+
   test "tail chains whose arguments are maps or lists keep physical frames flat":
     # Both functions run on their defining scope, so each call could keep its
     # argument on the operand stack; a map or list that might hold a scope must

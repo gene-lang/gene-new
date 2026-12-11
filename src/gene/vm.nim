@@ -20638,7 +20638,7 @@ proc runLoop(chunkArg: Chunk, scopeArg: Scope, stackArg: var seq[Value],
     false
 
   proc scopeValuesCaptureScope(candidate, target: Scope): bool =
-    if candidate == nil or target == nil:
+    if candidate == nil or target == nil or target.scopeCanSkipCaptureWalk:
       return false
     var seen: ValueGraphVisited
     # The walk only reads and runs nothing that could start another one, so
