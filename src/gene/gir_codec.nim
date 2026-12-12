@@ -17,7 +17,7 @@ import ./[gir, printer, reader, types]
 # so the strict object decoder needs the format to say so.
 const GirArtifactFormat* = 47
 
-proc validateModuleSourcePath(path: string) =
+proc validateModuleSourcePath*(path: string) =
   # Empty remains available to host-created, explicitly path-bound chunks.
   # Packaged artifacts require this field when admitted by the launcher.
   if path.len == 0: return
@@ -46,7 +46,7 @@ proc fromJsonHook(cache: var CompilerPreparationCache, node: JsonNode) =
     raise newException(ValueError, "encoded GIR must not contain a compiler cache")
   cache = CompilerPreparationCache()
 
-proc validateInertValue(value: Value, seen: var HashSet[uint64]) =
+proc validateInertValue*(value: Value, seen: var HashSet[uint64]) =
   if value.kind > vkPipeline:
     raise newException(ValueError, "executable GIR contains a runtime value: " & $value.kind)
   if value.kind notin {vkNode, vkList, vkMap, vkSet, vkHashMap, vkPipeline}: return
@@ -81,7 +81,7 @@ proc validateInertValue(value: Value, seen: var HashSet[uint64]) =
 proc toJsonHook(value: Value): JsonNode
 proc fromJsonHook(value: var Value, node: JsonNode)
 
-proc needsSyntaxTree(value: Value, seen: var HashSet[uint64]): bool =
+proc needsSyntaxTree*(value: Value, seen: var HashSet[uint64]): bool =
   ## Constructed symbols need not have a reader spelling: "a/b", "$err", "true",
   ## and compiler-private labels are examples. Detect these before using text.
   if value.kind in {vkNode, vkList, vkMap, vkSet, vkHashMap, vkPipeline} and
@@ -491,7 +491,7 @@ proc fromJsonHook(table: var Table[int, Value], node: JsonNode,
 
 proc toJsonHook(fn: FunctionProto, options = initToJsonOptions()): JsonNode
 
-proc validateUnlinkedFunction(fn: FunctionProto) =
+proc validateUnlinkedFunction*(fn: FunctionProto) =
   if fn == nil: return
   if fn.fastBindPositionalScalars and not fn.supportsScalarBinding():
     raise newException(ValueError, "executable GIR contains an invalid scalar binding proof")
@@ -554,7 +554,7 @@ proc fromJsonHook(fn: var FunctionProto, node: JsonNode, options = Joptions()) =
   fn = FunctionProto()
   fromJson(fn[], fields, options)
 
-proc restoreChunkOwners(root: Chunk, allowRuntimeState = false) =
+proc restoreChunkOwners*(root: Chunk, allowRuntimeState = false) =
   var seenChunks = initHashSet[pointer]()
   var seenFunctions = initHashSet[pointer]()
 

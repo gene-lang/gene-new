@@ -1,7 +1,7 @@
 ## Deterministic pure-Gene target planning and artifact construction.
 
 import std/[algorithm, os, osproc, sets, strutils, tables]
-import ./[build_host, digest, gir, gir_codec, package, printer, process_lock, reader,
+import ./[build_host, digest, gir, gir_binary, gir_codec, package, printer, process_lock, reader,
           system_dependency, types, vm]
 import ./native_api
 import ./c_sdk
@@ -1208,7 +1208,7 @@ proc loadCachedArtifact(engine: BuildEngine, request: BuildRequest,
     result.cacheReason = "artifact object is absent"
     return
   try:
-    let executable = decodeExecutableGir(payload)
+    let executable = decodeExecutableGirBinary(payload)
     let expectedEntry = pkg.moduleIdentity(pkg.root / entry)
     if executable.entryIdentity != expectedEntry:
       raise newException(ValueError,
@@ -1253,7 +1253,7 @@ proc buildOne(engine: BuildEngine, request: BuildRequest,
       app.installCompiledModules(dependency.compiledModules)
     result.executable = app.compileFileModuleBundle(
       pkg.root / entry, pkg.id, includeLibraryModules = kind == bakGeneLibrary)
-    result.payload = encodeExecutableGir(result.executable)
+    result.payload = encodeExecutableGirBinary(result.executable)
   let compiled = compilePayload()
   let payload = compiled.payload
   result.compiledChunk = compiled.executable.entryChunk()
