@@ -28,7 +28,7 @@
 # 19	src/gene/testing.nim
 # 2	src/gene/type_contracts.nim
 # 61	src/gene/types.nim
-# 816	src/gene/vm.nim
+# 817	src/gene/vm.nim
 #
 src/gene.nim	--package-root is not a directory: 
 src/gene/aot_checked.nim	typed_native function 
@@ -1781,6 +1781,7 @@ src/gene/vm.nim	into expects a List or Map target
 src/gene/vm.nim	invalid captured macro environment
 src/gene/vm.nim	invalid local slot for symbol: 
 src/gene/vm.nim	lex_all expects a Str
+src/gene/vm.nim	list/fill expects 1 or 2 arguments
 src/gene/vm.nim	local macro '
 src/gene/vm.nim	managed Actor snapshot requires the root lane
 src/gene/vm.nim	managed Actor type adaptation requires the root lane

@@ -10,7 +10,7 @@
   {^title "Binary data" ^namespaces ["binary" "bit"]}
   {^title "Data formats" ^namespaces ["json" "csv" "serde"]}
   {^title "Numbers and ordering" ^namespaces ["math" "order"]}
-  {^title "Collections" ^namespaces ["stream" "node"]}
+  {^title "Collections" ^namespaces ["list" "stream" "node"]}
   {^title "Files and the OS"
    ^namespaces ["fs" "path" "io" "os" "terminal" "curses" "device"]}
   {^title "Time" ^namespaces ["temporal" "clock"]}

@@ -15,6 +15,37 @@ proc dataError(source: string): string =
     error.msg
 
 suite "string and list receiver methods":
+  test "list fill allocates large mutable lists with default or explicit values":
+    check evalData("""
+      (let zeros ($list/fill 1000000 0))
+      (let missing ($list/fill 3))
+      (let empty ($list/fill 0 "unused"))
+      (zeros .set -1 7)
+      (missing .set 1 "found")
+      (empty .push 5)
+      [zeros/.size zeros/0 zeros/999998 zeros/-1 missing empty
+       ($list/fill 1 nil) ($list/fill 2 false)]
+    """).print() == """[1000000 0 0 7 [nil "found" nil] [5] [nil] [false false]]"""
+
+  test "list fill evaluates the value once and shares its identity":
+    check evalData("""
+      (var calls 0)
+      (let xs ($list/fill 3 (do (set calls (+ calls 1)) [])))
+      (xs/0 .push 7)
+      (xs .set 1 [])
+      [calls (same? xs/0 xs/2) (same? xs/0 xs/1) xs]
+    """).print() == "[1 true false [[7] [] [7]]]"
+
+  test "list fill rejects invalid lengths before allocating":
+    check evalData("""
+      [(try ($list/fill -1) catch TypeFault true)
+       (try ($list/fill 3.0) catch TypeFault true)
+       (try ($list/fill 9223372036854775807) catch TypeFault true)
+       (try ($list/fill 9223372036854775808) catch TypeFault true)]
+    """).print() == "[true true true true]"
+    check "list/fill expects 1 or 2 arguments" in dataError("($list/fill)")
+    check "list/fill expects 1 or 2 arguments" in dataError("($list/fill 1 0 0)")
+
   test "trim handles empty input and mixed ASCII and Unicode whitespace":
     check evalData("""
       [($str/trim "") ($str/trim " \t\r\n ") ($str/trim "  a💡b  ")

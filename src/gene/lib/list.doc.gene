@@ -1,0 +1,8 @@
+(mod list @doc "Constructs mutable Lists.")
+
+(fn fill [length : Int, value = nil] : List
+  ^errors []
+  @doc "Returns a new mutable List of the given length, filled with value. The default is nil. A mutable value is shared by every slot. A negative length or one too large to represent raises TypeFault."
+  @see ["book/collections/lists"]
+  @for "gene/list/fill"
+  nil)

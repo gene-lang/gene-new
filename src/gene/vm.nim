@@ -7983,6 +7983,28 @@ proc biListLast(args: openArray[Value], call: ptr NativeCall): Value {.nimcall.}
   requireList("last", resolved.source)
   if resolved.source.listItems.len > 0: resolved.source.listItems[^1] else: NIL
 
+proc biListFill(args: openArray[Value]): Value {.nimcall.} =
+  if args.len notin {1, 2}:
+    raise newException(GeneError, "list/fill expects 1 or 2 arguments")
+  # Leave room for the sequence header as well as the element storage.
+  const maxLength = (high(int) - sizeof(Value)) div sizeof(Value)
+  var count: int64
+  if args[0].kind != vkInt or not args[0].tryIntVal(count) or
+      count < 0 or count > int64(maxLength):
+    raiseTypeError("list/fill length", "non-negative Int that fits in a List",
+                   args[0], nil)
+  if count == 0:
+    return newList()
+  let fill = if args.len == 2: args[1] else: NIL
+  rejectCallerEnvEscape("list/fill", fill)
+  let stored = strengthenStoredValue(fill)
+  var items = newSeq[Value](int(count))
+  if stored.kind != vkNil:
+    for slot in items.mitems:
+      slot = stored
+  result = newList(move items)
+  noteFunctionStore(result, stored)
+
 proc biListGet(args: openArray[Value]): Value {.nimcall.} =
   if args.len != 2:
     raise newException(GeneError, "List/get expects 2 arguments, got " & $args.len)

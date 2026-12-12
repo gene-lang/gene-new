@@ -11051,6 +11051,9 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   ## scope. Every namespace is also reachable under the `gene` root registered
   ## at the end of this proc.
   let errorRoot = root.vars["Error"]
+  let listScope = newScope(root)
+  listScope.define("fill", builtinNativeFn("list/fill", biListFill))
+  root.define("list", newNamespace("list", listScope))
   let urlError = newType("UrlError", errorRoot,
                          @[],
                          @[], root)
