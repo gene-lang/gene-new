@@ -19,7 +19,10 @@ gene build --all --profile release --jobs 4
 - `--locked` keeps the resolved dependency graph, `--offline` never fetches
   missing sources, and `--explain` says why each step ran or was reused.
 - `gene run --snapshot file.gene` runs a package from the same captured
-  sources instead of the files being edited, and records what ran.
+  sources instead of the files being edited, and records what ran. When
+  `file.gene` is a declared application's entry, the compiled bundle is built
+  once and reused by later starts; any other entry compiles from the captured
+  sources each time.
 
 ## Installing an application
 

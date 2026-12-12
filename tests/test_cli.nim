@@ -2753,6 +2753,41 @@ suite "cli — Gene package builds":
     check ran.exitCode == 0
     check "cache hit" in ran.output
 
+  test "run --snapshot of an application entry reuses its built bundle":
+    let root = buildCliRoot()
+    writeBuildFixture(root / "package.gene", """
+{^format 1 ^name "acme/snap" ^version "1.0.0"
+ ^applications [(application "cli" ^entry "src/main.gene")]}
+""")
+    writeBuildFixture(root / "src/main.gene",
+      "(import label ^from \"./label\") (fn main [] ($println (label)))")
+    writeBuildFixture(root / "src/label.gene", "(fn label [] \"snap-ok\")")
+    writeBuildFixture(root / "src/other.gene", "(fn main [] ($println \"other-ok\"))")
+    proc storedBundles(): int =
+      for path in walkDirRec(cliArtifactStore / "objects"):
+        if path.endsWith("artifact.gir"): inc result
+    let before = storedBundles()
+    var ran = runGene(["run", "--snapshot", "--package-root", root,
+                       root / "src/main.gene"])
+    if ran.exitCode != 0: checkpoint ran.output
+    check ran.exitCode == 0
+    check ran.output.strip == "snap-ok"
+    # The run stored its compiled bundle ...
+    let stored = storedBundles()
+    check stored > before
+    # ... and a second start loads it instead of compiling again.
+    ran = runGene(["run", "--snapshot", "--package-root", root,
+                   root / "src/main.gene"])
+    check ran.exitCode == 0
+    check ran.output.strip == "snap-ok"
+    check storedBundles() == stored
+    # An entry that is not a declared application still runs from the capture.
+    ran = runGene(["run", "--snapshot", "--package-root", root,
+                   root / "src/other.gene"])
+    if ran.exitCode != 0: checkpoint ran.output
+    check ran.exitCode == 0
+    check ran.output.strip == "other-ok"
+
   test "selected resources are readable from the pinned package":
     let root = buildCliRoot()
     writeBuildFixture(root / "package.gene", """

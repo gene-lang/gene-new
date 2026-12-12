@@ -438,6 +438,14 @@ proc applicationForEntry(absPath, packageRootOverride: string): Application =
 
 proc projectBuildEngine(): BuildEngine
 
+type SnapshotBundle = object
+  app: Application   ## nil when the entry has no verified bundle
+  chunk: Chunk
+  entryPath: string
+
+proc snapshotApplicationBundle(options: RunCli, app: Application, entry,
+                               runtimeDigest: string): SnapshotBundle
+
 proc cmdRun(path: string, args: openArray[string] = [],
             packageRootOverride = "", options = RunCli()) =
   if not fileExists(path):
@@ -449,17 +457,29 @@ proc cmdRun(path: string, args: openArray[string] = [],
     var absPath = normalizedPath(absolutePath(path))
     let runtimeDigest = if options.snapshot: runningRuntimeDigest() else: ""
     app = applicationForEntry(absPath, packageRootOverride)
+    var entryChunk: Chunk = nil
     if options.snapshot:
       let originalRoot = app.packageRoot()
       let entry = relativePath(absPath, originalRoot)
-      let graph = projectBuildEngine().snapshotSources(app.materializedGraph())
-      let provenance = executionProvenance(graph, entry, runtimeDigest = runtimeDigest)
-      app = newApplication(graph)
-      app.setExecutionProvenance(provenance, originalRoot)
-      absPath = app.packageRoot() / entry
+      # An application's entry reuses its verified, compiled bundle from the
+      # artifact store; any other entry compiles from the captured sources.
+      let bundled = snapshotApplicationBundle(options, app, entry, runtimeDigest)
+      if bundled.app != nil:
+        app = bundled.app
+        entryChunk = bundled.chunk
+        absPath = bundled.entryPath
+      else:
+        let graph = projectBuildEngine().snapshotSources(app.materializedGraph())
+        let provenance = executionProvenance(graph, entry, runtimeDigest = runtimeDigest)
+        app = newApplication(graph)
+        app.setExecutionProvenance(provenance, originalRoot)
+        absPath = app.packageRoot() / entry
     if options.errorsMode.len > 0: app.setErrorCheckingMode(options.errorsMode)
-    reportPipelineWarnings(app.compileFileModule(absPath))
-    let entryModule = app.loadFileModule(absPath)
+    let entryModule =
+      if entryChunk != nil: app.loadCompiledFileModule(absPath, entryChunk)
+      else:
+        reportPipelineWarnings(app.compileFileModule(absPath))
+        app.loadFileModule(absPath)
     let scope = entryModule.moduleRootNamespace.nsScope
     replScope = scope
     invokeEntryMain(scope, args)
@@ -891,6 +911,60 @@ proc selectedApplication(pkg: Package, name: string): ApplicationTarget =
       return application
   raise newException(ValueError,
     "package has no application target named " & name)
+
+proc snapshotApplicationBundle(options: RunCli, app: Application, entry,
+                               runtimeDigest: string): SnapshotBundle =
+  ## `run --snapshot` of a declared application's entry: build it as
+  ## `gene run <application>` does, so a repeated start loads the compiled
+  ## bundle instead of compiling every module again. Anything the build engine
+  ## cannot serve (an undeclared entry, a dependency without a library target,
+  ## a source-only request, --errors-mode) returns an empty result and the
+  ## caller compiles from the captured sources, as before.
+  if options.errorsMode.len > 0 or options.sourceOnly: return
+  let graph = app.materializedGraph()
+  let pkg = graph.packagesById[graph.activePackageId]
+  if pkg.kind != pkRegular: return
+  var application: ApplicationTarget
+  var found = false
+  for candidate in pkg.applications:
+    if normalizedPath(candidate.entry) == entry:
+      application = candidate
+      found = true
+      break
+  if not found: return
+  var built: BuildResult
+  try:
+    built = projectBuildEngine().build(BuildRequest(rootPackageId: pkg.id,
+      target: application.name, targetTriple: options.targetTriple,
+      profile: options.profile, mode: options.mode, sealed: options.sealed,
+      open: options.open, debugInfo: options.debugInfo,
+      preferBinary: options.preferBinary, sourceOnly: options.sourceOnly,
+      rebuild: options.rebuild, maxParallelism: options.jobs), graph)
+  except BuildError:
+    return
+  if built.rootArtifact.compiledChunk == nil: return
+  let executionGraph = built.executionGraph
+  let executionPackage = executionGraph.packagesById[pkg.id]
+  result.app = newApplication(executionGraph, executionPackage.root)
+  result.app.setExecutionProvenance(
+    executionProvenance(executionGraph, entry, runtimeDigest = runtimeDigest),
+    app.packageRoot())
+  for artifact in built.artifacts:
+    for resource in artifact.resources:
+      result.app.installPackageResource(artifact.packageId, resource.path,
+        resource.digest, resource.size,
+        (if resource.builtRelative.len > 0: artifact.objectPath else: ""),
+        (if resource.builtRelative.len > 0:
+          artifact.objectPath / resource.builtRelative else: ""))
+      if resource.nativeAlias.len > 0:
+        result.app.installPackageNativeBinary(artifact.packageId,
+          resource.nativeAlias, resource.nativeTarget,
+          resource.path, resource.digest,
+          resource.abiKind, resource.runtimeIdentity,
+          resource.abiVersion)
+    result.app.installCompiledModules(artifact.compiledModules)
+  result.chunk = built.rootArtifact.compiledChunk
+  result.entryPath = executionPackage.root / application.entry
 
 proc cmdProjectRun(options: RunCli) =
   let runtimeDigest = runningRuntimeDigest()
