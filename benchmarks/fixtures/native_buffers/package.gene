@@ -1,0 +1,5 @@
+{^format 1 ^name "local/buffer_bench" ^version "0.1.0"
+ ^files {^include ["package.gene" "bench.gene" "probe.c" "native_api.h"]}
+ ^applications [(application "bench" ^entry "bench.gene" ^uses ["probe"])]
+ ^build [(c_library "probe" ^sources ["probe.c"] ^abi_kind gene_api
+          ^linkage shared ^targets ["arm64-macosx" "amd64-linux"])]}

@@ -30887,66 +30887,12 @@ proc ffiSliceArg(name, label: string, typeExpr, value: Value):
     raiseTypeError(name, label, value, nil)
   (checked.cSliceAddress, csize_t(checked.cSliceLen))
 
-type FfiBufferArg = object
-  buffer: Value
-  elementLabel: string
-  bytes: seq[uint8]
-  data: pointer
-  length: csize_t
-
-proc ffiBufferArg(name, label: string, typeExpr, value: Value): FfiBufferArg =
-  let checked = adaptBoundary(name, typeExpr, value, nil)
-  if checked.kind != vkBuffer:
-    raiseTypeError(name, label, value, nil)
-  let elementLabel = ffiPointerTarget(label).print()
-  if elementLabel notin ["C/UInt8", "C/UChar", "C/Char", "C/Int8"]:
-    raise newException(GeneError,
-      name & " only supports dynamic FFI buffers of byte-compatible C types")
-  result.buffer = checked
-  result.elementLabel = elementLabel
-  result.bytes = newSeq[uint8](checked.bufferLen)
-  for i in 0 ..< result.bytes.len:
-    let item = checked.bufferItem(i)
-    let itemName = name & " item " & $i
-    result.bytes[i] =
-      case elementLabel
-      of "C/UInt8":
-        ffiCUInt8Arg(itemName, item)
-      of "C/UChar":
-        ffiCUCharArg(itemName, item)
-      of "C/Char":
-        uint8(ffiCCharArg(itemName, item))
-      else:
-        uint8(ffiCInt8Arg(itemName, item))
-  result.length = csize_t(result.bytes.len)
-  if result.bytes.len > 0:
-    result.data = cast[pointer](addr result.bytes[0])
-
-proc copyBackFfiBufferLease*(lease: FfiBufferLease) =
-  if lease.buffer.kind != vkBuffer:
-    return
-  for i, byte in lease.bytes:
-    let item =
-      case lease.elementLabel
-      of "C/Int8", "C/Char":
-        newInt(int64(cast[int8](byte)))
-      else:
-        newInt(int64(byte))
-    lease.buffer.setBufferItem(i, item)
-
-proc copyBackFfiBufferArg(arg: FfiBufferArg) =
-  copyBackFfiBufferLease(FfiBufferLease(buffer: arg.buffer,
-                                        elementLabel: arg.elementLabel,
-                                        bytes: arg.bytes,
-                                        length: arg.length))
-
-proc ffiAotSliceArg*(where, label: string, value: Value):
-    tuple[address: pointer, length: csize_t] =
-  ## `C/Slice` borrows the Gene value's own storage, so there is nothing to
-  ## release and nothing to write back.
-  if not matchesCSliceType("C/Slice", [ffiPointerTarget(label)], value, nil):
-    raiseTypeError(where, label, value, nil)
-  (value.cSliceAddress, csize_t(value.cSliceLen))
+proc isPackedFfiByteBuffer(lease: FfiBufferLease): bool =
+  # AOT may receive a different element type. Preserve the checked conversion
+  # for mixed signedness and boxed values (including Char and UChar).
+  let storage = lease.buffer.bufferStorageKind
+  (storage == bskU8 and lease.elementLabel == "C/UInt8") or
+    (storage == bskI8 and lease.elementLabel == "C/Int8")
 
 proc ffiAotBufferLease*(where, label: string, value: Value): FfiBufferLease =
   ## Builds the marshalling storage a `Buffer` argument needs. The caller must
@@ -30962,6 +30908,10 @@ proc ffiAotBufferLease*(where, label: string, value: Value): FfiBufferLease =
   result.buffer = value
   result.elementLabel = elementLabel
   result.bytes = newSeq[uint8](value.bufferLen)
+  result.length = csize_t(value.bufferLen)
+  if result.isPackedFfiByteBuffer:
+    value.copyPackedBytesOut(result.bytes)
+    return
   for i in 0 ..< result.bytes.len:
     let item = value.bufferItem(i)
     let itemName = where & " item " & $i
@@ -30970,8 +30920,38 @@ proc ffiAotBufferLease*(where, label: string, value: Value): FfiBufferLease =
       of "C/UInt8": ffiCUInt8Arg(itemName, item)
       of "C/UChar": ffiCUCharArg(itemName, item)
       of "C/Char": uint8(ffiCCharArg(itemName, item))
-      else: uint8(ffiCInt8Arg(itemName, item))
-  result.length = csize_t(result.bytes.len)
+      else: cast[uint8](ffiCInt8Arg(itemName, item))
+
+proc ffiBufferArg(name, label: string, typeExpr, value: Value): FfiBufferLease =
+  let checked = adaptBoundary(name, typeExpr, value, nil)
+  ffiAotBufferLease(name, label, checked)
+
+proc data(arg: FfiBufferLease): pointer {.inline.} =
+  # Take the address from the final lease, never from a temporary copy.
+  if arg.bytes.len > 0: result = unsafeAddr arg.bytes[0]
+
+proc copyBackFfiBufferLease*(lease: FfiBufferLease) =
+  if lease.buffer.kind != vkBuffer:
+    return
+  if lease.isPackedFfiByteBuffer:
+    lease.buffer.copyPackedBytesIn(lease.bytes)
+    return
+  for i, byte in lease.bytes:
+    let item =
+      case lease.elementLabel
+      of "C/Int8", "C/Char":
+        newInt(int64(cast[int8](byte)))
+      else:
+        newInt(int64(byte))
+    lease.buffer.setBufferItem(i, item)
+
+proc ffiAotSliceArg*(where, label: string, value: Value):
+    tuple[address: pointer, length: csize_t] =
+  ## `C/Slice` borrows the Gene value's own storage, so there is nothing to
+  ## release and nothing to write back.
+  if not matchesCSliceType("C/Slice", [ffiPointerTarget(label)], value, nil):
+    raiseTypeError(where, label, value, nil)
+  (value.cSliceAddress, csize_t(value.cSliceLen))
 
 proc applyFfiCallable(callee: Value, args: openArray[Value],
                       named: NamedArgs, dispatchScope: Scope): Value =
@@ -30994,17 +30974,17 @@ proc applyFfiCallable(callee: Value, args: openArray[Value],
     paramLabels.add typeExprLabel(param)
   let returnLabel = typeExprLabel(callee.ffiCallableReturnType)
   let releaseAddress = callee.ffiCallableReleaseAddress
-  template returnFfiBufferResult(arg: FfiBufferArg, callExpr,
+  template returnFfiBufferResult(arg: FfiBufferLease, callExpr,
                                  resultExpr: untyped): untyped =
     block:
       let nativeResult {.inject.} = callExpr
-      copyBackFfiBufferArg(arg)
+      copyBackFfiBufferLease(arg)
       return resultExpr
 
-  template returnFfiBufferVoid(arg: FfiBufferArg, callExpr: untyped): untyped =
+  template returnFfiBufferVoid(arg: FfiBufferLease, callExpr: untyped): untyped =
     block:
       callExpr
-      copyBackFfiBufferArg(arg)
+      copyBackFfiBufferLease(arg)
       return NIL
 
   if paramLabels.len == 0:
@@ -33172,7 +33152,7 @@ proc applyFfiCallable(callee: Value, args: openArray[Value],
   if paramLabels.len == 4 and returnLabel == "C/Int" and
       isFfiBufferLabel(paramLabels[0]) and isFfiBufferLabel(paramLabels[1]) and
       isFfiBufferLabel(paramLabels[2]) and isFfiBufferLabel(paramLabels[3]):
-    var buffers: array[4, FfiBufferArg]
+    var buffers: array[4, FfiBufferLease]
     var positions: array[4, int]
     for i in 0 ..< 4:
       buffers[i] = ffiBufferArg("FFI argument " & $i & " for '" &
@@ -33194,7 +33174,7 @@ proc applyFfiCallable(callee: Value, args: openArray[Value],
       buffers[b].data, buffers[b].length, buffers[c].data, buffers[c].length,
       buffers[d].data, buffers[d].length)
     for i in 0 ..< 4:
-      if positions[i] == i: copyBackFfiBufferArg(buffers[i])
+      if positions[i] == i: copyBackFfiBufferLease(buffers[i])
     return newInt(int64(nativeResult))
   if paramLabels.len == 1 and isFfiBufferLabel(paramLabels[0]):
     let arg0 = ffiBufferArg("FFI argument 0 for '" &

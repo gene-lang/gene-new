@@ -1,5 +1,19 @@
 (mod binary)
 
+(fn pack_le [buffer : Buffer] : Bytes
+  ^errors []
+  @doc "Copies a packed fixed-width numeric Buffer to little-endian Bytes. Preserves the stored bits, including signed zero. Use unpack_le to reconstruct a buffer."
+  @see ["book/native/exchanging_numeric_buffers"]
+  @for "gene/binary/pack_le"
+  nil)
+
+(fn unpack_le [element_type bytes : Bytes] : Buffer
+  ^errors [DecodeError]
+  @doc "Copies little-endian Bytes into a new packed Buffer of the given fixed-width numeric type. A partial element raises DecodeError. Use C/UInt8 for a mutable byte argument to a C function."
+  @see ["book/native/exchanging_numeric_buffers"]
+  @for "gene/binary/unpack_le"
+  nil)
+
 (fn to_str [bytes] : Str
   ^errors []
   @doc "Decodes UTF-8 `Bytes`, such as the result of `$csv/encode_row`, into a Str."

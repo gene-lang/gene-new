@@ -327,6 +327,49 @@ proc biBytesToBuffer(args: openArray[Value]): Value {.nimcall.} =
   let raw = args[0].bytesVal
   newByteBuffer(raw, newSym("U8"))
 
+# Like the scalar binary codecs, these exchange little-endian wire data.
+# Never share mutable Buffer storage with an immutable Bytes value.
+when cpuEndian == bigEndian:
+  proc reverseElements(raw: var string, width: int) =
+    if width > 1:
+      for offset in countup(0, raw.high, width):
+        for i in 0 ..< width div 2:
+          swap(raw[offset + i], raw[offset + width - 1 - i])
+
+proc biBinaryPackLe(args: openArray[Value]): Value {.nimcall.} =
+  requireOne("binary/pack_le", args)
+  let buffer = args[0]
+  if buffer.kind != vkBuffer or buffer.bufferStorageKind == bskValues:
+    raiseTypeError("binary/pack_le", "packed numeric Buffer", buffer, nil)
+  var raw = newString(buffer.bufferStorageBytes)
+  if raw.len > 0:
+    buffer.copyPackedBytesOut(raw.toOpenArray(0, raw.high))
+  when cpuEndian == bigEndian:
+    reverseElements(raw, bufferElementBytes(buffer.bufferStorageKind))
+  newBytes(move raw)
+
+proc biBinaryUnpackLe(args: openArray[Value]): Value {.nimcall.} =
+  if args.len != 2:
+    raise newException(GeneError, "binary/unpack_le expects a numeric type and Bytes")
+  let elem = bufferTypeExprArg("binary/unpack_le", args[0])
+  let storage = numericBufferStorage(elem)
+  if storage == bskValues:
+    raiseTypeError("binary/unpack_le", "fixed-width numeric type", args[0], nil)
+  requireBytes("binary/unpack_le", args[1])
+  let width = bufferElementBytes(storage)
+  let size = args[1].bytesVal.len
+  if size mod width != 0:
+    raiseBuiltinError("DecodeError",
+      "binary/unpack_le: byte count " & $size & " is not a multiple of " & $width)
+  result = newPackedBuffer(elem, storage, size div width)
+  if size > 0:
+    when cpuEndian == bigEndian:
+      var raw = args[1].bytesVal
+      reverseElements(raw, width)
+    else:
+      let raw {.cursor.} = args[1].bytesVal
+    result.copyPackedBytesIn(raw.toOpenArrayByte(0, size - 1))
+
 proc biBytesToList(args: openArray[Value]): Value {.nimcall.} =
   requireOne("binary/to_list", args)
   requireBytes("binary/to_list", args[0])
@@ -11212,6 +11255,8 @@ proc registerStdlibNamespaces(root: Scope) {.startupRegistration.} =
   bytesScope.define("to_list", builtinNativeFn("binary/to_list", biBytesToList))
   bytesScope.define("to_buffer",
                     builtinNativeFn("binary/to_buffer", biBytesToBuffer))
+  bytesScope.define("pack_le", builtinNativeFn("binary/pack_le", biBinaryPackLe))
+  bytesScope.define("unpack_le", builtinNativeFn("binary/unpack_le", biBinaryUnpackLe))
   bytesScope.define("size", builtinNativeFn("binary/size", biBytesSize))
   bytesScope.define("crc32", builtinNativeFn("binary/crc32", biBytesCrc32))
   bytesScope.define("get", builtinNativeFn("binary/get", biBytesGet))

@@ -1,5 +1,5 @@
 (mod torch @doc "LibTorch inference for two dense layers with a hidden ReLU.")
-(import Tensor TensorError validate tensor ^from "." ^pkg "tensor")
+(import Tensor TensorError validate ^from "." ^pkg "tensor")
 
 (type InferenceError : Error)
 (const ^^private limit 65_536)
@@ -7,12 +7,8 @@
 (fn ^^private check_status [status detail state] : Nil ^errors [InferenceError]
   (if (!= status 0) (fail (InferenceError ^_msg (detail state)))))
 
-(fn ^^private append_data [parts x] : Nil ^errors []
-  (repeat i in x/data/.len
-    (parts .push ($binary/put_f32 (x/data .get i)))))
-
 (fn ^^private frame [parts] : (Buffer C/UInt8) ^errors []
-  ($buffer C/UInt8 ($binary/to_list ($binary/concat parts))))
+  ($binary/unpack_le C/UInt8 ($binary/concat parts)))
 
 (fn ^^private infer [state run detail dims x] : Tensor ^errors [InferenceError TensorError]
   (validate x)
@@ -22,18 +18,17 @@
   (let rows x/shape/0)
   (if (> (* rows ($math/max inputs ($math/max hidden outputs))) limit)
     (fail (InferenceError ^_msg "batch exceeds 65,536 elements in one layer")))
-  (let parts [($binary/put_u32 rows)])
-  (append_data parts x)
+  (let parts [($binary/put_u32 rows) ($binary/pack_le x/data)])
   # The same temporary buffer carries the input and the returned scores.
   (if (> outputs inputs)
     (parts .push (($buffer U8 (* 4 rows (- outputs inputs))) .to_bytes)))
   (let batch (frame parts))
   (check_status (run state batch) detail state)
-  (let bytes ($binary/from_list batch/.to_list))
-  (let values [])
-  (repeat i in (* rows outputs)
-    (values .push ($binary/get_f32 bytes (* 4 (+ i 1)))))
-  (tensor [rows outputs] values))
+  (let scores ($binary/slice ($binary/pack_le batch) 4 (* 4 rows outputs)))
+  (try
+    (Tensor ^shape ($freeze [rows outputs]) ^data ($binary/unpack_le F32 scores))
+    catch DecodeError
+      (fail (InferenceError ^_msg "invalid native scores" ^_cause $err))))
 
 # Keep the owned pointer and its library together behind the two operations.
 (type Session ^props {^predict_fn Any ^close_fn Any}
@@ -82,7 +77,7 @@
   (let dims [w1/shape/0 w1/shape/1 w2/shape/1])
   (let parts [($binary/put_u32 backend)])
   (for d in dims (parts .push ($binary/put_u32 d)))
-  (for t in params (append_data parts t))
+  (for t in params (parts .push ($binary/pack_le t/data)))
   (let model (frame parts))
   (try
     (let library ($ffi/open path))

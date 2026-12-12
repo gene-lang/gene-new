@@ -107,3 +107,71 @@ suite "packed numeric buffers":
     let buffer = newPackedBuffer(newSym("U8"), bskU8, 1)
     check getCheckedBufferItem(buffer, high(int64)).kind == vkNil
     check getCheckedBufferItem(buffer, low(int64)).kind == vkNil
+
+  test "little-endian packing agrees with scalar codecs and preserves bits":
+    check evalBuffer("""
+      (let data ($buffer F32 [-0.0 1.0 -2.5]))
+      (== ($binary/pack_le data)
+          ($binary/concat ($map data/.to_list $binary/put_f32)))""").print() == "true"
+    check evalBuffer("""
+      ($binary/to_list ($binary/pack_le ($buffer U32 [305419896 4294967295])))"""
+      ).print() == "[120 86 52 18 255 255 255 255]"
+    for kind in ["I8", "U8", "I16", "U16", "I32", "U32", "I64", "U64",
+                 "F32", "F64", "C/Int8", "C/UInt8", "C/Float", "C/Double"]:
+      check evalBuffer("(let raw ($binary/from_list [255 128 63 0 1 2 3 4])) " &
+        "(let x ($binary/unpack_le " & kind & " raw)) " &
+        "[(== ($binary/pack_le x) raw) " &
+        "(($binary/unpack_le " & kind & " ($binary/from_list [])) .len)]"
+        ).print() == "[true 0]"
+
+  test "packed conversions own their storage and reject partial elements":
+    check evalBuffer("""
+      (let source ($buffer U16 [258 65535]))
+      (let raw ($binary/pack_le source))
+      (let copy ($binary/unpack_le C/UInt8 raw))
+      (source .set 0 1)
+      (copy .set 2 0)
+      [($binary/to_list raw) copy/.to_list source/.to_list]"""
+      ).print() == "[[2 1 255 255] [2 1 0 255] [1 65535]]"
+    check evalBuffer("""
+      [(try ($binary/unpack_le F32 ($binary/from_list [1 2 3])) catch DecodeError true)
+       (try ($binary/unpack_le Int ($binary/from_list [])) catch TypeFault true)
+       (try ($binary/pack_le ($buffer Int [0])) catch TypeFault true)]"""
+      ).print() == "[true true true]"
+
+  test "FFI staging isolates mutations until finalize, including negative I8":
+    let signed = evalBuffer("($buffer C/Int8 [-128 -1 0 127])")
+    var lease = ffiAotBufferLease("input", "(Buffer C/Int8)", signed)
+    check lease.bytes == @[128'u8, 255, 0, 127]
+    lease.bytes[0] = 255
+    check signed.bufferItem(0).intVal == -128
+    copyBackFfiBufferLease(lease)
+    check signed.bufferItem(0).intVal == -1
+    let empty = evalBuffer("($buffer C/UInt8 [])")
+    let zero = ffiAotBufferLease("input", "(Buffer C/UInt8)", empty)
+    check zero.length == 0
+    copyBackFfiBufferLease(zero)
+    expect GeneError:
+      discard ffiAotBufferLease("input", "(Buffer C/UInt8)", signed)
+    expect GeneError:
+      discard ffiAotBufferLease("input", "(Buffer C/Float)", signed)
+
+  test "a repeated dynamic argument aliases one native view and writes back once":
+    proc mutate(a: pointer, an: csize_t, b: pointer, bn: csize_t,
+                c: pointer, cn: csize_t, d: pointer, dn: csize_t): cint {.cdecl.} =
+      if a != c or a != d or a == b or an != 1 or bn != 1 or cn != 1 or dn != 1:
+        return -1
+      cast[ptr byte](a)[] = 128
+      cast[ptr byte](b)[] = 255
+      return cint(cast[ptr byte](d)[])
+    let address = cast[pointer](mutate)
+    let library = newFfiLibrary(address, "test", nil)
+    let typ = evalBuffer("(quote (Buffer C/UInt8))")
+    let scope = newGlobalScope()
+    scope.define("mutate", newFfiCallable("mutate", "mutate", address, library,
+      @[typ, typ, typ, typ], newSym("C/Int")))
+    check run(compileSource("""
+      (let a ($buffer C/UInt8 [0]))
+      (let b ($buffer C/UInt8 [0]))
+      [(mutate a b a a) a/.to_list b/.to_list]"""), scope).print() ==
+      "[128 [128] [255]]"

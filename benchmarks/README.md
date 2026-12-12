@@ -1,5 +1,30 @@
 # Benchmarks
 
+## Native buffer exchange
+
+Run `bin/gene run benchmarks/native_buffers.gene` from the repository root.
+The driver stages the [C fixture](fixtures/native_buffers/probe.c) with
+the runtime's current header under `build/native-buffers` and installs it
+locally under `build/native-buffers-installed`. Use a release host and a C
+compiler. The fixture targets macOS arm64 and Linux amd64.
+
+Both paths toggle the first byte. The dynamic FFI call updates a prebuilt
+mutable C byte buffer. The managed module calls `copy_bytes` into reusable
+scratch storage and returns a new immutable value with `new_bytes`. The
+driver checks the returned contents outside the timed loop. These timings
+include the Gene loop, calls and data movement. They exclude setup, numeric
+conversion, GPU work and model execution.
+
+For an end-to-end CPU measurement, first [build the LibTorch adapter](../src/genex/torch/README.md).
+From `src/genex/torch`, run `gene run examples/bench_exchange.gene`.
+It predicts nonnegative F32 inputs through two one-dimensional identity
+layers with a hidden ReLU. Each timed call includes packing, inference
+and output conversion. Model creation and checking the scores are untimed.
+Both benchmarks warm up, double the call count until a sample takes at
+least 25 ms, and report five sample durations and the median µs per call.
+
+## Other benchmarks
+
 Build the host in portable release mode with `nimble build`. Check
 `bin/gene --version`; `nimble debug` is for debugging, not performance baselines.
 

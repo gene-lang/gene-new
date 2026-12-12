@@ -1,0 +1,28 @@
+# Time an identity model with a nonnegative input. Includes Gene packing,
+# prediction and output conversion, excluding model creation and setup.
+(import open ^from "../src/torch")
+(import tensor ^from "." ^pkg "tensor")
+
+(fn sample [session input calls]
+  (let start ($os/monotonic_ms))
+  (repeat calls (session .predict input))
+  (- ($os/monotonic_ms) start))
+
+(fn main [args]
+  (let w (tensor [1 1] [1]))
+  (let b (tensor [1] [0]))
+  (let session (open ($path/join this_pkg/root "build" "gene_torch.dylib") w b w b))
+  (try
+    (for rows in [1024 16384 65536]
+      (let input (tensor [rows 1] (($buffer F32 rows) .to_list)))
+      (input/data .set 0 2.5)
+      (input/data .set -1 3.5)
+      (let scores (session .predict input))
+      ($assert (== scores/data/.to_list input/data/.to_list))
+      (var calls 1)
+      (while (< (sample session input calls) 25) (set calls (* calls 2)))
+      (let intervals [])
+      (repeat 5 (intervals .push (sample session input calls)))
+      ($println rows calls intervals (/ (* 1000.0 (($order/sort intervals) .get 2)) calls)))
+    ensure session/.close)
+  0)

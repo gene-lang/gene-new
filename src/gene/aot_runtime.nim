@@ -283,7 +283,7 @@ proc geneFfiArgBuffer(ctx: ptr AotContext, call: ptr AotCall, index: csize_t,
                       outValue: ptr AotBufferView,
                       leaseOut: ptr csize_t): cint
                      {.exportc: "gene_ffi_arg_buffer", cdecl, dynlib.} =
-  ## `Buffer`: marshalled, not borrowed. Every element is unpacked into storage
+  ## `Buffer`: marshalled, not borrowed. The payload is copied into storage
   ## the context owns, the callee writes through it, and
   ## `gene_ffi_buffer_finalize` copies the bytes back.
   ##

@@ -29,6 +29,9 @@
   {^name "$C/Int" ^why "native FFI type; no host reflection"}
   {^name "C/Int" ^why "native FFI type; no host reflection"}
   {^name "gene/C/Int" ^why "native FFI type; no host reflection"}
+  {^name "$C/UInt8" ^why "native byte type in book/native has no host reflection"}
+  {^name "C/UInt8" ^why "native byte type in book/native has no host reflection"}
+  {^name "gene/C/UInt8" ^why "native byte type in book/native has no host reflection"}
   {^name "$ffi/struct" ^why "native FFI binding; no host reflection"}
   {^name "ffi/struct" ^why "native FFI binding; no host reflection"}
   {^name "gene/ffi/struct" ^why "native FFI binding; no host reflection"}

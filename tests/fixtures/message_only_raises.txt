@@ -24,11 +24,11 @@
 # 5	src/gene/macro_runtime.nim
 # 47	src/gene/native_api.nim
 # 187	src/gene/native_managed.nim
-# 243	src/gene/stdlib.nim
+# 244	src/gene/stdlib.nim
 # 19	src/gene/testing.nim
 # 2	src/gene/type_contracts.nim
 # 61	src/gene/types.nim
-# 817	src/gene/vm.nim
+# 816	src/gene/vm.nim
 #
 src/gene.nim	--package-root is not a directory: 
 src/gene/aot_checked.nim	typed_native function 
@@ -911,6 +911,7 @@ src/gene/stdlib.nim	Store/has? expects (store, key)
 src/gene/stdlib.nim	Store/put expects (store, key, value)
 src/gene/stdlib.nim	aot/load expects one Str path
 src/gene/stdlib.nim	base64/encode expects Bytes or a Str
+src/gene/stdlib.nim	binary/unpack_le expects a numeric type and Bytes
 src/gene/stdlib.nim	bit/shl expects 2 arguments
 src/gene/stdlib.nim	bit/shr expects 2 arguments
 src/gene/stdlib.nim	bytes/concat expects a List of Bytes
@@ -1326,7 +1327,6 @@ src/gene/vm.nim	<expr name & " is out of C/UShort range")>
 src/gene/vm.nim	<expr name & " missing intermediate path segment")>
 src/gene/vm.nim	<expr name & " missing intermediate path segment")>
 src/gene/vm.nim	<expr name & " must be a map")>
-src/gene/vm.nim	<expr name & " only supports dynamic FFI buffers of byte-compatibl>
 src/gene/vm.nim	<expr name & " received an invalid SandboxGeneration")>
 src/gene/vm.nim	<expr name & " received an invalid SandboxTransaction")>
 src/gene/vm.nim	<expr name & " receiver must be an enum variant")>

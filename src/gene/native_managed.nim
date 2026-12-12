@@ -634,14 +634,17 @@ proc geneManagedText*(borrow: GeneNativeBorrow): string =
   result = newStringOfCap(source.len)
   result.add source
 
-proc geneManagedBytes*(borrow: GeneNativeBorrow): seq[byte] =
-  let value = borrow.requireBorrow().value
-  if value.kind != vkBytes:
+proc checkedBytesValue(borrow: GeneNativeBorrow): Value =
+  result = borrow.requireBorrow().value
+  if result.kind != vkBytes:
     raise newException(GeneError, "managed native value is not Bytes")
-  let source = value.bytesVal
+
+proc geneManagedBytes*(borrow: GeneNativeBorrow): seq[byte] =
+  let value = borrow.checkedBytesValue()
+  let source {.cursor.} = value.bytesVal
   result = newSeq[byte](source.len)
-  for i in 0 ..< source.len:
-    result[i] = byte(ord(source[i]))
+  if source.len != 0:
+    copyMem(addr result[0], unsafeAddr source[0], source.len)
 
 proc geneManagedRetain*(borrow: GeneNativeBorrow): GeneManagedRoot =
   let entry = borrow.requireBorrow()
@@ -1650,13 +1653,15 @@ proc apiCopyBytes(context: pointer, id: uint64, output: ptr GeneOutBytes,
       raise newException(GeneError, "native ABI Bytes output is nil")
     let domain = apiDomain(context, rootOnly = false)
     let root = GeneManagedRoot(domain: domain, id: id)
-    let copied = geneWithNativeBorrow(root,
-      proc(b: GeneNativeBorrow): seq[byte] = geneManagedBytes(b))
-    output.required = csize_t(copied.len)
-    if output.data != nil and output.capacity > 0 and copied.len > 0:
-      let count = if output.capacity > csize_t(copied.len): copied.len
-                  else: int(output.capacity)
-      copyMem(output.data, unsafeAddr copied[0], count)
+    # Copy directly into the caller's storage while the borrow is active.
+    # A size query or a short destination never needs a full scratch copy.
+    geneWithNativeBorrow(root, proc(b: GeneNativeBorrow) =
+      let value = b.checkedBytesValue()
+      let source {.cursor.} = value.bytesVal
+      output.required = csize_t(source.len)
+      let count = min(output.capacity, output.required)
+      if output.data != nil and count > 0:
+        copyMem(output.data, unsafeAddr source[0], int(count)))
     apiDiagnostic(diagnostic, "")
     result = 0
   except GeneError as e:

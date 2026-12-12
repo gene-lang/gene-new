@@ -1,7 +1,7 @@
 # What the numerical pilot tells us about Gene
 
-**Keep the current syntax. Improve how numerical data crosses the native
-boundary first.** The same two-layer model now runs in ordinary Gene, in
+**Keep the current syntax and use packed buffers for native exchange.**
+The same two-layer model now runs in ordinary Gene, in
 LibTorch on CPU, and on an Apple GPU. This is enough evidence to recommend
 Gene for small numerical prototypes and orchestration. Larger workloads
 need separate measurements.
@@ -56,19 +56,48 @@ comparison measures correctness. A four-row batch says little about speed.
   bytes of an FFI call must never be retained by an asynchronous operation.
   The current `$device/buffer` carries metadata only.
 
+## Native exchange results
+
+The [benchmarks](../../../benchmarks/README.md#native-buffer-exchange)
+compare release builds of `a71b5d4c` and the buffer changes on the same
+M4 Pro with Nim 2.4.2 and ORC. Each cell is the median of three runs,
+each reporting the median of five warmed samples. All times are **µs per call**.
+
+| Payload | Dynamic FFI before | After | Managed module before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB | 113 | 1.19 | 1.28 | 1.13 |
+| 64 KiB | 1,875 | 5.37 | 7.08 | 3.54 |
+| 1 MiB | 30,000 | 41.0 | 74.2 | 33.2 |
+
+Both calls toggle one byte. The dynamic and compiled FFI paths now share
+a temporary buffer and copy packed C byte elements in bulk. Boxed values
+still take the checked path. A managed module copies from immutable Bytes
+into its own memory during a borrow and returns new Bytes. A size query
+or short read no longer allocates a full intermediate copy.
+
+The [LibTorch adapter](src/torch.gene) and [SDL adapter](../sdl2/src/buffers.gene)
+use [little-endian bulk conversions](../../../docs/book/native.md#exchanging-numeric-buffers)
+in place of lists of scalars and byte fragments. For a two-layer CPU
+identity model, the timed call includes Gene input conversion, native
+prediction and Gene output conversion.
+
+| F32 rows | Before (µs) | After (µs) |
+| ---: | ---: | ---: |
+| 1,024 | 750 | 14.2 |
+| 16,384 | 11,500 | 109 |
+| 65,536 | 45,000 | 438 |
+
+This model deliberately does very little arithmetic. These timings isolate
+the benefit for a transfer-heavy workload. They do not predict GPU speed
+or the improvement for a large model.
+
 ## Priorities
 
-1. **Measure and remove redundant copies.** The [Gene adapter](src/torch.gene)
-   builds a list of four-byte chunks, concatenates it, converts it to a
-   list of bytes and constructs a C byte buffer. The [VM](../../gene/vm.nim#L30897)
-   copies that buffer in and back out. The C++ shim needs its own storage
-   for persistent tensors. This is also visible in the [SDL adapter](../sdl2/src/buffers.gene).
-   First benchmark the native module API's bulk byte copies against this
-   path at 4 KiB, 64 KiB and 1 MiB. The earlier one-byte mutation probe
-   cost about 45.5 ms per 1 MiB dynamic call, excluding Gene packing.
-   Add shared bulk conversion helpers under `gene/` if both adapters benefit.
-   Test byte order, empty buffers, range checks, aliasing and mutation.
-   Specify ownership and lifetime before exposing any borrowed packed memory.
+1. **Keep call-scoped copies as the default.** The remaining temporary
+   buffers preserve ownership and write-back semantics. Profile a real
+   workload before introducing shared storage. A borrowed pointer would
+   need an explicit lifetime, mutation and aliasing rules, and a way to
+   keep asynchronous device operations from outliving their inputs.
 2. **Qualify a useful workload.** Run a small real embedding or reranking
    model on representative batches. Record warm and cold latency, peak
    memory, throughput, packing, device execution and readback. Compare a

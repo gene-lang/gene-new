@@ -632,9 +632,17 @@ uint32_t gene_module_init(const GeneApi *api,
   const uint8_t octets[] = {0, 255, 1};
   uint8_t bytes_copy[sizeof(octets)] = {0};
   GeneHandle bytes_id = 0;
+  GeneOutBytes size_only = {NULL, 0, 0};
+  uint8_t prefix[] = {42, 42, 42};
+  GeneOutBytes short_out = {prefix, 2, 0};
   GeneOutBytes bytes_out = {bytes_copy, sizeof(bytes_copy), 0};
   if (api->new_bytes(api->runtime_context, octets, sizeof(octets),
                      &bytes_id, NULL) != GENE_API_OK ||
+      api->copy_bytes(api->runtime_context, bytes_id, &size_only, NULL) != GENE_API_OK ||
+      size_only.required != sizeof(octets) ||
+      api->copy_bytes(api->runtime_context, bytes_id, &short_out, NULL) != GENE_API_OK ||
+      short_out.required != sizeof(octets) ||
+      memcmp(octets, prefix, 2) != 0 || prefix[2] != 42 ||
       api->copy_bytes(api->runtime_context, bytes_id,
                       &bytes_out, NULL) != GENE_API_OK ||
       bytes_out.required != sizeof(octets) ||

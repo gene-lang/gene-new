@@ -684,7 +684,7 @@ type
     ## Marshalling storage for one `Buffer` argument, owned by the call's
     ## `AotContext`.
     ##
-    ## A Buffer is not borrowed like a `C/Slice`: every element is unpacked into
+    ## A Buffer is not borrowed like a `C/Slice`: the payload is copied into
     ## `bytes`, the C callee writes through that storage, and the bytes are
     ## copied back into `buffer` afterwards. The storage therefore has to
     ## outlive the argument helper that built it — a view returned by value
@@ -8010,6 +8010,22 @@ proc bufferStorageBytes*(v: Value): int =
   let data {.cursor.} = bufferView(v)
   if data.storage == bskValues: data.items.len * sizeof(Value)
   else: data.packed.len
+
+proc copyPackedBytesOut*[T: byte | char](v: Value, dst: var openArray[T]) =
+  checkBuffer(v)
+  let data {.cursor.} = bufferView(v)
+  if data.storage == bskValues or data.packed.len != dst.len:
+    raise newException(FieldDefect, "packed buffer export size mismatch")
+  if dst.len != 0:
+    copyMem(addr dst[0], unsafeAddr data.packed[0], dst.len)
+
+proc copyPackedBytesIn*(v: Value, src: openArray[byte]) =
+  checkBuffer(v)
+  let data {.cursor.} = bufferView(v)
+  if data.storage == bskValues or data.packed.len != src.len:
+    raise newException(FieldDefect, "packed buffer import size mismatch")
+  if src.len != 0:
+    copyMem(addr data.packed[0], unsafeAddr src[0], src.len)
 
 proc bufferItem*(v: Value, index: int): Value {.inline.}
 proc setBufferItem*(v: Value, index: int, item: Value) {.inline.}

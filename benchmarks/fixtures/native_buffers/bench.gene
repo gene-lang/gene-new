@@ -1,0 +1,39 @@
+(import $io/[IoResource])
+
+# Keep construction and correctness checks outside the timed region.
+(fn sample [operation input n]
+  (let start ($os/monotonic_ms))
+  (repeat n (operation input))
+  (- ($os/monotonic_ms) start))
+
+(fn measure [label size operation input]
+  (operation input)
+  (var calls 2)
+  (while (< (sample operation input calls) 25) (set calls (* calls 2)))
+  (let samples [])
+  (repeat 5 (samples .push (sample operation input calls)))
+  (let median (($order/sort samples) .get 2))
+  ($println label size calls samples (/ (* 1000.0 median) calls)))
+
+(fn main [args]
+  (let owner ($pkg/native_module this_pkg "probe"))
+  (let lease ($pkg/native_binary this_pkg "probe"))
+  (let library ($ffi/open lease/.path))
+  (try
+    (let api owner/.module)
+    (let touch ($ffi/bind library "touch" [(quote (Buffer C/UInt8))] C/Int))
+    ($println "path bytes calls samples_ms median_us_per_call")
+    (for size in [4096 65536 1048576]
+      (let raw (($buffer U8 size) .to_bytes))
+      (let buf ($buffer C/UInt8 ($binary/to_list raw)))
+      (measure "ffi" size touch buf)
+      ($assert (== (buf .get 0) 1))
+      (measure "module" size api/roundtrip raw)
+      ($assert (== ($binary/get raw 0) 0))
+      ($assert (== (api/roundtrip raw) ($binary/from_list buf/.to_list))))
+    ensure
+      ($ffi/Library/close library)
+      lease/.close
+      (owner .IoResource:close)
+      (await (owner .IoResource:wait_closed)))
+  0)
